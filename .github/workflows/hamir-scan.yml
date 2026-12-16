@@ -15,7 +15,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -34,8 +34,12 @@ jobs:
       - name: Run unit tests
         run: pytest -q
 
-      - name: Run public futures market scanner
+      - name: Run read-only exchange data smoke test
         env:
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
+          T3_API_KEY: ${{ secrets.T3_API_KEY }}
+          T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
           LOG_LEVEL: INFO
+          SCANNER_MAX_SPREAD_PCT: "0.50"
+          SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
         run: python -m hamir_ai.main
