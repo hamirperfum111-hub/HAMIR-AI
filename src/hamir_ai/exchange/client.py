@@ -83,8 +83,8 @@ class TheTrueTradeClient:
         aliases = {
             "ticker_id": ("ticker_id", "tickerId", "symbol", "market"),
             "last_price": ("last_price", "lastPrice", "price", "last"),
-            "base_volume": ("base_volume", "baseVolume", "volume"),
-            "target_volume": ("target_volume", "targetVolume", "quoteVolume", "quoteVolume24h", "turnover"),
+            "base_volume": ("base_volume", "baseVolume", "volume", "volume24hBase"),
+            "target_volume": ("target_volume", "targetVolume", "quoteVolume", "quoteVolume24h", "turnover", "turnover24hQuote", "volume24hQuote"),
             "bid": ("bid", "bidPrice", "bestBid"),
             "ask": ("ask", "askPrice", "bestAsk"),
             "open_interest": ("open_interest", "openInterest"),
