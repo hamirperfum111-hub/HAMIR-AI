@@ -63,6 +63,35 @@ class OrderBook(BaseModel):
     bids: list[list[float]] = Field(default_factory=list)
     asks: list[list[float]] = Field(default_factory=list)
 
+    @field_validator("bids", "asks", mode="before")
+    @classmethod
+    def normalize_levels(cls, value):
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError("order book side must be a list")
+        normalized = []
+        for level in value:
+            if isinstance(level, dict):
+                price = level.get("price", level.get("p"))
+                quantity = level.get("quantity", level.get("size", level.get("amount", level.get("qty", level.get("q")))))
+                if price is None or quantity is None:
+                    raise ValueError("order book level is missing price or quantity")
+                normalized.append([float(price), float(quantity)])
+            elif isinstance(level, (list, tuple)) and len(level) >= 2:
+                normalized.append([float(level[0]), float(level[1])])
+            else:
+                raise ValueError("unrecognized order book level")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_sides(self):
+        for side in (self.bids, self.asks):
+            for price, quantity in side:
+                if not math.isfinite(price) or not math.isfinite(quantity) or price <= 0 or quantity < 0:
+                    raise ValueError("invalid order book price or quantity")
+        return self
+
 
 class Candle(BaseModel):
     """OHLCV candle. timestamp is Unix seconds at candle open."""
