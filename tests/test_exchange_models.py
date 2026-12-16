@@ -47,3 +47,28 @@ def test_market_alias_normalization():
     assert market.target_volume == 1200000
     assert market.bid == 49990
     assert market.ask == 50010
+
+
+def test_actual_exchange_ticker_volume_aliases():
+    row = TheTrueTradeClient._normalize_market_row({
+        "symbol": "BTCUSDT",
+        "lastPrice": "50000",
+        "turnover24hQuote": "1234567",
+        "volume24hBase": "24.5",
+        "openValue": "7654321",
+    })
+    from hamir_ai.exchange.models import Contract
+    market = Contract.model_validate(row)
+    assert market.target_volume == 1234567
+    assert market.base_volume == 24.5
+    assert market.open_interest_usd == 7654321
+
+
+def test_orderbook_accepts_object_levels():
+    from hamir_ai.exchange.models import OrderBook
+    book = OrderBook.model_validate({
+        "bids": [{"price": "99.5", "size": "2"}],
+        "asks": [{"p": "100.5", "q": "3"}],
+    })
+    assert book.bids == [[99.5, 2.0]]
+    assert book.asks == [[100.5, 3.0]]
