@@ -23,6 +23,14 @@ async def run() -> None:
     try:
         contracts = await client.get_contracts()
         logger.info("Exchange returned %d futures markets", len(contracts))
+        if contracts:
+            sample = contracts[0]
+            logger.info(
+                "Market schema diagnostic: symbol=%s normalized(last=%s,bid=%s,ask=%s,quote_volume=%s); extra_fields=%s",
+                sample.market_symbol, sample.last_price, sample.bid, sample.ask,
+                sample.target_volume,
+                sorted(sample.model_extra.keys()) if sample.model_extra else [],
+            )
         selected = eligible_contracts(
             contracts,
             ScannerConfig(
