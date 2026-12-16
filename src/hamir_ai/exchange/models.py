@@ -1,12 +1,25 @@
-"""Normalized models for The True Trade public market-data API."""
+"""Validated normalized models for TheTrueTrade market data."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from __future__ import annotations
+
+import math
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+def _optional_float(value):
+    if value is None or value == "":
+        return None
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError("numeric value must be finite")
+    return result
 
 
 class Contract(BaseModel):
     model_config = ConfigDict(extra="allow", populate_by_name=True)
 
-    ticker_id: str
+    ticker_id: str | None = None
+    symbol: str | None = None
     base_currency: str | None = None
     target_currency: str | None = None
     last_price: float | None = None
@@ -23,6 +36,25 @@ class Contract(BaseModel):
     funding_rate: float | None = None
     next_funding_rate: float | None = None
 
+    @field_validator(
+        "last_price", "base_volume", "target_volume", "bid", "ask", "high",
+        "low", "open_interest", "open_interest_usd", "index_price",
+        "funding_rate", "next_funding_rate", mode="before"
+    )
+    @classmethod
+    def parse_numeric(cls, value):
+        return _optional_float(value)
+
+    @model_validator(mode="after")
+    def require_symbol(self):
+        if not (self.ticker_id or self.symbol):
+            raise ValueError("contract must include ticker_id or symbol")
+        return self
+
+    @property
+    def market_symbol(self) -> str:
+        return self.symbol or self.ticker_id or ""
+
 
 class OrderBook(BaseModel):
     model_config = ConfigDict(extra="allow")
@@ -30,3 +62,37 @@ class OrderBook(BaseModel):
     timestamp: int | float | None = None
     bids: list[list[float]] = Field(default_factory=list)
     asks: list[list[float]] = Field(default_factory=list)
+
+
+class Candle(BaseModel):
+    """OHLCV candle. timestamp is Unix seconds at candle open."""
+    model_config = ConfigDict(extra="forbid")
+
+    timestamp: int
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float = 0.0
+
+    @field_validator("open", "high", "low", "close", "volume", mode="before")
+    @classmethod
+    def parse_number(cls, value):
+        result = float(value)
+        if not math.isfinite(result):
+            raise ValueError("candle values must be finite")
+        return result
+
+    @model_validator(mode="after")
+    def validate_ohlcv(self):
+        if self.timestamp <= 0:
+            raise ValueError("candle timestamp must be positive")
+        if min(self.open, self.high, self.low, self.close) <= 0:
+            raise ValueError("OHLC prices must be positive")
+        if self.volume < 0:
+            raise ValueError("volume cannot be negative")
+        if self.high < max(self.open, self.close, self.low):
+            raise ValueError("high is inconsistent with OHLC")
+        if self.low > min(self.open, self.close, self.high):
+            raise ValueError("low is inconsistent with OHLC")
+        return self
