@@ -31,14 +31,46 @@ async def run() -> None:
                 sample.target_volume,
                 sorted(sample.model_extra.keys()) if sample.model_extra else [],
             )
+        # The exchange ticker response has no top-of-book quotes. Fetch the
+        # order book for the 20 highest quote-volume markets before screening.
+        candidates = sorted(
+            (item for item in contracts if item.target_volume and item.target_volume > 0),
+            key=lambda item: item.target_volume or 0,
+            reverse=True,
+        )[:20]
+        semaphore = asyncio.Semaphore(5)
+
+        async def enrich_with_book(contract):
+            async with semaphore:
+                book = await client.get_orderbook(contract.market_symbol)
+            if not book.bids or not book.asks:
+                return contract
+            best_bid = max(level[0] for level in book.bids)
+            best_ask = min(level[0] for level in book.asks)
+            return contract.model_copy(update={"bid": best_bid, "ask": best_ask})
+
+        results = await asyncio.gather(
+            *(enrich_with_book(item) for item in candidates),
+            return_exceptions=True,
+        )
+        enriched = []
+        for original, result in zip(candidates, results):
+            if isinstance(result, Exception):
+                logger.warning("Order book unavailable for %s: %s", original.market_symbol, result)
+                enriched.append(original)
+            else:
+                enriched.append(result)
         selected = eligible_contracts(
-            contracts,
+            enriched,
             ScannerConfig(
                 max_spread_pct=settings.scanner_max_spread_pct,
                 require_two_sided_book=settings.scanner_require_two_sided_book,
             ),
         )
-        logger.info("%d markets passed conservative data-quality checks", len(selected))
+        logger.info(
+            "%d/%d top-volume markets passed order-book and spread checks",
+            len(selected), len(candidates),
+        )
         for contract in selected[:10]:
             logger.info(
                 "%s | last=%s | bid=%s | ask=%s | quote_volume=%s | OI_USD=%s",
