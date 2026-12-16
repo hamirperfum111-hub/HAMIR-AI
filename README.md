@@ -1,55 +1,53 @@
 # HAMIR AI
 
-Professional crypto futures signal analysis and Telegram channel automation bot.
+Read-only crypto futures market scanner foundation for TheTrueTrade.
 
-## Current scope — Version 1
+## Current status
 
-HAMIR AI is being built as a **signal-only** system. It analyzes futures markets and publishes approved signals to a Telegram channel. It does not place trades.
+This repository is **not a live signal bot and does not place trades**. The current workflow validates code, reads documented market data, and probes the 15-minute candle endpoint. Strategy, signal publishing, trade lifecycle tracking, and performance reporting remain disabled until separately implemented and tested.
 
-### Initial architecture
+## Data integration
 
-- Python 3.11+
-- Typed configuration via environment variables
-- The True Trade public market-data adapter
-- Futures contract discovery and basic spread/liquidity screening
-- Separate modules for strategy, risk, signal lifecycle, Telegram publishing, and reporting
+The exchange client supports the documented routes:
 
-### Current implementation
+- `GET /futures/markets` (legacy CoinGecko contracts route is only a 404/405 fallback)
+- `GET /futures/markets/stats`
+- `GET /futures/markets/orderbook?symbol=...`
+- `GET /futures/markets/trades?symbol=...`
+- `GET /futures/markets/funding-history?symbol=...&page=...`
+- `GET /futures/udf/history?symbol=...&resolution=...&from=...&to=...&countback=...`
 
-- [x] Project scaffold and environment template
-- [x] Documented public contracts endpoint adapter
-- [x] Documented public order-book endpoint adapter
-- [x] Initial contract scanner and unit tests
-- [ ] Validate live exchange payloads and symbol conventions
-- [ ] Verify documented candle/trade endpoints before implementing indicators
-- [ ] Multi-timeframe strategy and backtesting
-- [ ] Signal scoring, entry, TP and SL engine
-- [ ] Telegram channel publishing and status updates
-- [ ] Monitoring and weekly performance reports
+The candle parser accepts TradingView UDF columnar responses and common list/envelope responses, validates OHLCV, sorts timestamps, and removes duplicate timestamps.
 
-## Setup
+## Authentication
 
-```bash
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
-pip install -r requirements.txt
-cp .env.example .env
-```
+If TheTrueTrade requires authenticated read-only access for a route, configure repository Actions secrets:
 
-Run the initial public-market scanner:
+- `T3_API_KEY`
+- `T3_API_SECRET`
+
+The client signs requests as `timestamp_ms + UPPERCASE_METHOD + URI` using HMAC-SHA256, matching the supplied API reference. Never place secrets in source files, commits, logs, or chat. Use only `api-keys.readonly`; no trade, transfer, or withdrawal scopes are needed.
+
+## Conservative scanner
+
+A market is rejected if its last price or positive quote volume is missing, if its two-sided bid/ask quote is missing or invalid, or if spread exceeds the configured maximum. The volume units and thresholds still require verification against live exchange responses before they can be used as strategy filters.
+
+## Run locally
 
 ```bash
-PYTHONPATH=src python -m hamir_ai.main
+python -m pip install -e ".[dev]"
+pytest -q
+python -m hamir_ai.main
 ```
 
-The scanner currently uses only the documented public contracts endpoint. Candle, trade, and mark-price endpoints are intentionally not guessed; they must be verified against official API documentation or the user's read-only API specification first.
+## GitHub Actions
 
-## Secrets
+The workflow runs tests and a read-only market/candle smoke test manually or every 15 minutes. It does not publish Telegram messages or submit orders.
 
-Never commit `.env`, Telegram bot tokens, exchange API keys, or other credentials. Use environment variables or a secure deployment secret store.
+## Planned gates before strategy activation
 
-## Future version
-
-A Telegram user panel using `/start` is intentionally deferred. The architecture keeps the market engine and channel publisher separate so a user interface can be added later without rewriting the core.
-
-See [the roadmap](docs/ROADMAP.md).
+1. Confirm live response schemas and supported candle resolutions.
+2. Validate candle completeness, timezone, timestamp units, and duplicate handling.
+3. Add deterministic indicator and multi-timeframe tests.
+4. Add risk sizing, fee/slippage/funding-aware backtests, and conservative TP/SL collision handling.
+5. Run paper-only forward tests and review metrics before any signal publication.
