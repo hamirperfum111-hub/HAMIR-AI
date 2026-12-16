@@ -78,23 +78,57 @@ class TheTrueTradeClient:
                         return value[nested]
         raise ValueError("Exchange response does not contain a recognized item list")
 
+    @staticmethod
+    def _normalize_market_row(row: dict[str, Any]) -> dict[str, Any]:
+        aliases = {
+            "ticker_id": ("ticker_id", "tickerId", "symbol", "market"),
+            "last_price": ("last_price", "lastPrice", "price", "last"),
+            "base_volume": ("base_volume", "baseVolume", "volume"),
+            "target_volume": ("target_volume", "targetVolume", "quoteVolume", "quoteVolume24h", "turnover"),
+            "bid": ("bid", "bidPrice", "bestBid"),
+            "ask": ("ask", "askPrice", "bestAsk"),
+            "open_interest": ("open_interest", "openInterest"),
+            "open_interest_usd": ("open_interest_usd", "openInterestUsd", "openInterestUSD"),
+            "funding_rate": ("funding_rate", "fundingRate"),
+            "index_price": ("index_price", "indexPrice"),
+            "base_currency": ("base_currency", "baseCurrency"),
+            "target_currency": ("target_currency", "quoteCurrency", "targetCurrency"),
+            "product_type": ("product_type", "productType", "type"),
+        }
+        normalized = dict(row)
+        for target, candidates in aliases.items():
+            for candidate in candidates:
+                if candidate in row and row[candidate] is not None:
+                    normalized[target] = row[candidate]
+                    break
+        return normalized
+
     async def get_contracts(self) -> list[Contract]:
-        # Documented market catalogue. Keep legacy public route as explicit fallback
-        # only when the documented route is unavailable at the HTTP layer.
+        # Join the documented market catalogue with 24h ticker statistics.
         try:
-            payload = await self._get("/futures/markets")
-            rows = self._rows(payload)
+            market_rows = self._rows(await self._get("/futures/markets"))
+            stats_rows = self._rows(await self._get("/futures/markets/stats"))
+            stats_by_symbol = {}
+            for row in stats_rows:
+                normalized = self._normalize_market_row(row)
+                symbol = normalized.get("ticker_id")
+                if symbol:
+                    stats_by_symbol[str(symbol)] = normalized
+            contracts = []
+            for row in market_rows:
+                market = self._normalize_market_row(row)
+                symbol = market.get("ticker_id")
+                stats = stats_by_symbol.get(str(symbol), {}) if symbol else {}
+                contracts.append(Contract.model_validate({**market, **stats}))
+            return contracts
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code not in (404, 405):
                 raise
-            payload = await self._get("/futures/coingecko/contracts")
-            rows = self._rows(payload)
-        contracts = []
-        for row in rows:
-            normalized = dict(row)
-            normalized.setdefault("ticker_id", normalized.get("symbol"))
-            contracts.append(Contract.model_validate(normalized))
-        return contracts
+            legacy_rows = self._rows(await self._get("/futures/coingecko/contracts"))
+            return [
+                Contract.model_validate(self._normalize_market_row(row))
+                for row in legacy_rows
+            ]
 
     async def get_market_stats(self) -> list[dict[str, Any]]:
         return self._rows(await self._get("/futures/markets/stats"))
