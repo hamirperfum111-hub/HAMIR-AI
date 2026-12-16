@@ -1,21 +1,20 @@
-"""Small async client for documented The True Trade public endpoints.
+"""TheTrueTrade REST client: documented market-data routes only.
 
-The initial integration deliberately uses only documented public endpoints:
-- GET /futures/coingecko/contracts
-- GET /futures/coingecko/orderbook/{ticker_id}
-
-Candles/trades/mark-price endpoints are not assumed until their documentation
-or the user's read-only API specification is verified.
+No order-placement methods are implemented. Auth is optional for deployments
+where the exchange requires the documented api-keys.readonly scope.
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import time
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import httpx
 
-from hamir_ai.exchange.models import Contract, OrderBook
+from hamir_ai.exchange.models import Candle, Contract, OrderBook
 
 
 class TheTrueTradeClient:
@@ -23,26 +22,156 @@ class TheTrueTradeClient:
         self,
         base_url: str = "https://apiv2.thetruetrade.io",
         timeout: float = 15.0,
+        api_key: str | None = None,
+        api_secret: str | None = None,
+        http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.api_key = api_key
+        self.api_secret = api_secret
+        self._http_client = http_client
+        if bool(api_key) != bool(api_secret):
+            raise ValueError("API key and secret must be configured together")
 
-    async def _get(self, path: str) -> Any:
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            response = await client.get(f"{self.base_url}{path}")
-            response.raise_for_status()
-            return response.json()
+    def _headers(self, method: str, uri: str) -> dict[str, str]:
+        if not self.api_key:
+            return {}
+        timestamp = str(int(time.time() * 1000))
+        payload = f"{timestamp}{method.upper()}{uri}"
+        signature = hmac.new(
+            self.api_secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256
+        ).hexdigest()
+        return {
+            "X-API-Key": self.api_key,
+            "X-Timestamp": timestamp,
+            "X-Signature": signature,
+        }
+
+    async def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        query = urlencode([(k, v) for k, v in (params or {}).items() if v is not None])
+        uri = f"{path}?{query}" if query else path
+        headers = self._headers("GET", uri)
+        if self._http_client is not None:
+            response = await self._http_client.get(
+                f"{self.base_url}{uri}", headers=headers, timeout=self.timeout
+            )
+        else:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                response = await client.get(f"{self.base_url}{uri}", headers=headers)
+        response.raise_for_status()
+        return response.json()
+
+    @staticmethod
+    def _rows(payload: Any) -> list[dict[str, Any]]:
+        if isinstance(payload, list):
+            return payload
+        if not isinstance(payload, dict):
+            raise ValueError("Unexpected list response from exchange")
+        for key in ("items", "data", "markets", "contracts", "result"):
+            value = payload.get(key)
+            if isinstance(value, list):
+                return value
+            if isinstance(value, dict):
+                for nested in ("items", "data", "markets", "contracts"):
+                    if isinstance(value.get(nested), list):
+                        return value[nested]
+        raise ValueError("Exchange response does not contain a recognized item list")
 
     async def get_contracts(self) -> list[Contract]:
-        payload = await self._get("/futures/coingecko/contracts")
-        rows = payload if isinstance(payload, list) else payload.get("data", [])
-        return [Contract.model_validate(row) for row in rows]
+        # Documented market catalogue. Keep legacy public route as explicit fallback
+        # only when the documented route is unavailable at the HTTP layer.
+        try:
+            payload = await self._get("/futures/markets")
+            rows = self._rows(payload)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code not in (404, 405):
+                raise
+            payload = await self._get("/futures/coingecko/contracts")
+            rows = self._rows(payload)
+        contracts = []
+        for row in rows:
+            normalized = dict(row)
+            normalized.setdefault("ticker_id", normalized.get("symbol"))
+            contracts.append(Contract.model_validate(normalized))
+        return contracts
 
-    async def get_orderbook(self, ticker_id: str) -> OrderBook:
-        safe_ticker = quote(ticker_id, safe="")
-        payload = await self._get(
-            f"/futures/coingecko/orderbook/{safe_ticker}"
-        )
-        if isinstance(payload, dict) and "data" in payload:
+    async def get_market_stats(self) -> list[dict[str, Any]]:
+        return self._rows(await self._get("/futures/markets/stats"))
+
+    async def get_orderbook(self, symbol: str) -> OrderBook:
+        payload = await self._get("/futures/markets/orderbook", {"symbol": symbol})
+        if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
             payload = payload["data"]
         return OrderBook.model_validate(payload)
+
+    async def get_recent_trades(self, symbol: str) -> list[dict[str, Any]]:
+        return self._rows(await self._get("/futures/markets/trades", {"symbol": symbol}))
+
+    async def get_funding_history(
+        self, symbol: str, page: int = 1, start: str | None = None, end: str | None = None
+    ) -> list[dict[str, Any]]:
+        if page < 1:
+            raise ValueError("page must be >= 1")
+        params = {"symbol": symbol, "page": page, "start": start, "end": end}
+        return self._rows(await self._get("/futures/markets/funding-history", params))
+
+    async def get_candles(
+        self, symbol: str, resolution: str, start: int, end: int, countback: int
+    ) -> list[Candle]:
+        if not symbol.strip():
+            raise ValueError("symbol is required")
+        if not resolution.strip():
+            raise ValueError("resolution is required")
+        if start <= 0 or end <= start:
+            raise ValueError("invalid candle time range")
+        if countback < 2:
+            raise ValueError("countback must be at least 2")
+        payload = await self._get(
+            "/futures/udf/history",
+            {"symbol": symbol, "resolution": resolution, "from": start, "to": end, "countback": countback},
+        )
+        return self._parse_candles(payload)
+
+    @staticmethod
+    def _parse_candles(payload: Any) -> list[Candle]:
+        if not isinstance(payload, dict):
+            raise ValueError("Unexpected candle response")
+        status = payload.get("s")
+        if status and status != "ok":
+            if status == "no_data":
+                return []
+            raise ValueError(f"Exchange candle status: {status}")
+        # TradingView UDF columnar format.
+        if all(isinstance(payload.get(k), list) for k in ("t", "o", "h", "l", "c")):
+            columns = [payload[k] for k in ("t", "o", "h", "l", "c")]
+            if len({len(c) for c in columns}) != 1:
+                raise ValueError("Candle columns have inconsistent lengths")
+            volumes = payload.get("v", [0] * len(payload["t"]))
+            if not isinstance(volumes, list) or len(volumes) != len(payload["t"]):
+                raise ValueError("Candle volume column has inconsistent length")
+            rows = [
+                {"timestamp": t, "open": o, "high": h, "low": l, "close": c, "volume": v}
+                for t, o, h, l, c, v in zip(*columns, volumes)
+            ]
+        else:
+            rows = payload.get("items", payload.get("data", payload.get("candles")))
+            if not isinstance(rows, list):
+                raise ValueError("Unrecognized candle response format")
+            rows = [
+                {
+                    "timestamp": row.get("timestamp", row.get("time", row.get("t"))),
+                    "open": row.get("open", row.get("o")),
+                    "high": row.get("high", row.get("h")),
+                    "low": row.get("low", row.get("l")),
+                    "close": row.get("close", row.get("c")),
+                    "volume": row.get("volume", row.get("v", 0)),
+                }
+                for row in rows
+            ]
+        candles = [Candle.model_validate(row) for row in rows]
+        candles.sort(key=lambda candle: candle.timestamp)
+        unique: dict[int, Candle] = {}
+        for candle in candles:
+            unique[candle.timestamp] = candle
+        return list(unique.values())
