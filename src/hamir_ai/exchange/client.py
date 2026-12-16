@@ -88,7 +88,7 @@ class TheTrueTradeClient:
             "bid": ("bid", "bidPrice", "bestBid"),
             "ask": ("ask", "askPrice", "bestAsk"),
             "open_interest": ("open_interest", "openInterest"),
-            "open_interest_usd": ("open_interest_usd", "openInterestUsd", "openInterestUSD"),
+            "open_interest_usd": ("open_interest_usd", "openInterestUsd", "openInterestUSD", "openValue"),
             "funding_rate": ("funding_rate", "fundingRate"),
             "index_price": ("index_price", "indexPrice"),
             "base_currency": ("base_currency", "baseCurrency"),
