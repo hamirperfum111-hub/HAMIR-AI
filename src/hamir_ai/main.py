@@ -85,17 +85,32 @@ async def run() -> None:
         if selected:
             symbol = selected[0].market_symbol
             now = int(time.time())
-            candles = await client.get_candles(
-                symbol=symbol, resolution="15", start=now - 86400, end=now, countback=96
-            )
-            logger.info(
-                "15m candle endpoint OK for %s: %d candles%s",
-                symbol,
-                len(candles),
-                " (fewer than requested)" if len(candles) < 96 else "",
-            )
-            if len(candles) < 2:
-                logger.warning("Not enough 15m candles for indicator warm-up; no analysis will run")
+            for resolution in ("10", "15", "30", "60"):
+                interval_seconds = int(resolution) * 60
+                requested = 250
+                candles = await client.get_candles(
+                    symbol=symbol,
+                    resolution=resolution,
+                    start=now - interval_seconds * requested * 2,
+                    end=now,
+                    countback=requested,
+                )
+                closed = client.closed_candles(candles, resolution, now=now)
+                logger.info(
+                    "%sm candle probe for %s: received=%d closed=%d requested=%d",
+                    resolution, symbol, len(candles), len(closed), requested,
+                )
+                if closed:
+                    logger.info(
+                        "%sm history coverage: first=%s latest_closed=%s",
+                        resolution, closed[0].timestamp, closed[-1].timestamp,
+                    )
+                if resolution == "15" and len(closed) < 200:
+                    logger.warning(
+                        "15m history has %d closed bars; EMA200 warm-up needs at least 200. "
+                        "Signal engine remains disabled.",
+                        len(closed),
+                    )
         else:
             logger.warning("No market passed data-quality checks; candle probe skipped")
     except Exception:
