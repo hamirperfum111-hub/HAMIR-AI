@@ -4,7 +4,7 @@ Read-only crypto futures market scanner foundation for TheTrueTrade.
 
 ## Current status
 
-This repository is **research/paper-backtest only**. It does not publish Telegram signals or place trades. GitHub Actions runs unit tests, a read-only live market-data smoke test, and a historical HSLTC backtest. The revised structure-aware setup rules have so far produced a 30-day diagnostic of 21 trades with negative expectancy and profit factor below 1; the sample is too small to approve live signals. A 60-day run is now being executed with per-setup reporting. The strategy therefore FAILS its profitability gate and must not be used for live signals. See `docs/BACKTEST_METHODOLOGY.md` for assumptions, limitations, and activation criteria, and `docs/STRATEGY_REVIEW.md` for the Claude-reference comparison and revised setup logic.
+This repository is **research/paper-backtest only**. It does not publish Telegram signals or place trades. GitHub Actions runs unit tests, a read-only live market-data smoke test, and a historical HSLTC backtest. The strategy has been simplified to a single price-action setup: 1h EMA50/EMA200 directional context, 15m liquidity sweep and reclaim, displacement, three-candle FVG, then midpoint retest/rejection. Correlated RSI/MACD/ADX/VWAP/Bollinger/volume voting and the old multi-trigger score stack have been removed from the signal decision. This is a research candidate only; it is NOT APPROVED for live signals until fresh backtests, walk-forward and paper-forward tests establish positive net expectancy after costs. See `docs/STRATEGY_REVIEW.md` for exact rules and limitations.
 
 ## Data integration
 
