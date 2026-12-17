@@ -83,3 +83,20 @@ def test_closed_candle_filter_excludes_forming_bar():
     ]
     closed = TheTrueTradeClient.closed_candles(candles, "15", now=2600)
     assert [c.timestamp for c in closed] == [900]
+
+
+def test_candle_series_rejects_missing_intervals():
+    candles = [
+        Candle(timestamp=900, open=1, high=2, low=1, close=2, volume=10),
+        Candle(timestamp=2700, open=2, high=3, low=2, close=3, volume=10),
+    ]
+    with pytest.raises(ValueError, match="missing intervals"):
+        TheTrueTradeClient.validate_candle_series(candles, "15", minimum=2)
+
+
+def test_candle_series_accepts_aligned_contiguous_history():
+    candles = [
+        Candle(timestamp=900, open=1, high=2, low=1, close=2, volume=10),
+        Candle(timestamp=1800, open=2, high=3, low=2, close=3, volume=10),
+    ]
+    TheTrueTradeClient.validate_candle_series(candles, "15", minimum=2)
