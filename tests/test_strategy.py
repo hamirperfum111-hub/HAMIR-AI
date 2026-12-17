@@ -26,7 +26,7 @@ def test_structure_uses_only_confirmed_pivots_and_detects_higher_lows():
 
 
 def test_entry_trigger_rejects_no_breakout_or_reclaim():
-    closes = [100 + i * 0.01 for i in range(220)]
+    closes = [100 + i * 0.1 for i in range(220)]
     bars = candles_from_closes(closes)
     from hamir_ai.indicators import calculate_indicators
     snapshot = calculate_indicators(bars)
