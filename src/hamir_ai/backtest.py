@@ -130,11 +130,13 @@ def _target_metrics(trades: list[Trade], target: int) -> dict:
     losers = [value for value in returns if value <= 0]
     gross_profit = sum(winners)
     gross_loss = abs(sum(losers))
-    equity = peak = max_dd = 0.0
+    equity = peak = 1.0
+    max_dd = 0.0
     for value in returns:
-        equity += value
+        equity *= 1.0 + value / 100.0
         peak = max(peak, equity)
-        max_dd = max(max_dd, peak - equity)
+        if peak > 0:
+            max_dd = max(max_dd, (peak - equity) / peak * 100.0)
     return {
         "trades": len(trades),
         "tp_hit_count": outcomes.count("TP"),
