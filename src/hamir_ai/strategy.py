@@ -1,15 +1,19 @@
-"""Conservative, closed-candle HSLTC setup evaluator.
+"""Simple, price-action-first liquidity sweep + displacement + FVG setup.
 
-Research candidates only. Requires multi-timeframe trend, a 15m trigger,
-confirmed market structure, room to the next swing level and viable R/R.
-No order placement or signal publication occurs here.
+Research only. The setup is intentionally minimal:
+1) 1h directional bias from EMA50/EMA200 and price location.
+2) 15m sweep of a recent range extreme and close back inside.
+3) Directional displacement creating a three-candle FVG.
+4) Retest/rejection of the FVG midpoint.
+No indicator score stacking, Bollinger veto, RSI/MACD/VWAP/ADX voting,
+or synthetic order-flow proxies.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from hamir_ai.exchange.models import Candle
-from hamir_ai.indicators import IndicatorSnapshot, calculate_indicators
+from hamir_ai.indicators import atr, ema
 
 
 @dataclass(frozen=True)
@@ -24,97 +28,85 @@ class SignalCandidate:
 
 
 @dataclass(frozen=True)
-class _Structure:
-    trend: int  # +1 bullish HH/HL, -1 bearish LH/LL, 0 mixed/unknown
-    last_swing_high: float | None
-    last_swing_low: float | None
-    next_resistance: float | None
-    next_support: float | None
+class _Setup:
+    side: str
+    sweep_index: int
+    displacement_index: int
+    fvg_low: float
+    fvg_high: float
+    sweep_extreme: float
 
 
-def _snapshot(candles: list[Candle]) -> IndicatorSnapshot | None:
-    if len(candles) < 200:
-        return None
-    try:
-        return calculate_indicators(candles[-500:])
-    except ValueError:
-        return None
-
-
-def _structure(candles: list[Candle], lookback: int = 80) -> _Structure:
-    """Find only confirmed 5-bar pivots (two bars to the right are available)."""
-    sample = candles[-lookback:]
-    highs: list[tuple[int, float]] = []
-    lows: list[tuple[int, float]] = []
-    for i in range(2, len(sample) - 2):
-        bar = sample[i]
-        if all(bar.high > sample[j].high for j in (i - 2, i - 1, i + 1, i + 2)):
-            highs.append((i, bar.high))
-        if all(bar.low < sample[j].low for j in (i - 2, i - 1, i + 1, i + 2)):
-            lows.append((i, bar.low))
-
-    last_highs = highs[-2:]
-    last_lows = lows[-2:]
-    trend = 0
-    if len(last_highs) == 2 and len(last_lows) == 2:
-        higher_high = last_highs[-1][1] > last_highs[-2][1]
-        lower_high = last_highs[-1][1] < last_highs[-2][1]
-        higher_low = last_lows[-1][1] > last_lows[-2][1]
-        lower_low = last_lows[-1][1] < last_lows[-2][1]
-        if higher_high and higher_low:
-            trend = 1
-        elif lower_high and lower_low:
-            trend = -1
-
-    close = sample[-1].close
-    resistance = min((value for _, value in highs if value > close), default=None)
-    support = max((value for _, value in lows if value < close), default=None)
-    return _Structure(
-        trend=trend,
-        last_swing_high=last_highs[-1][1] if last_highs else None,
-        last_swing_low=last_lows[-1][1] if last_lows else None,
-        next_resistance=resistance,
-        next_support=support,
+def _valid_series(candles: list[Candle]) -> bool:
+    if len(candles) < 3:
+        return False
+    times = [c.timestamp for c in candles]
+    return (
+        times == sorted(times)
+        and len(times) == len(set(times))
+        and all(
+            c.open > 0 and c.high >= max(c.open, c.close, c.low)
+            and c.low <= min(c.open, c.close, c.high) and c.volume >= 0
+            for c in candles
+        )
     )
 
 
-def _entry_trigger(candles: list[Candle], snapshot: IndicatorSnapshot, side: str) -> str | None:
-    """Require a fresh five-bar break or a pullback/reclaim around EMA20."""
-    if len(candles) < 6 or snapshot.atr14 <= 0:
-        return False
-    last = candles[-1]
-    previous = candles[-2]
-    prior = candles[-6:-1]
-    if side == "LONG":
-        breakout = last.close > max(c.high for c in prior)
-        reclaim = (
-            previous.close <= snapshot.ema20
-            and last.close > snapshot.ema20
-            and last.low <= snapshot.ema20 + 0.20 * snapshot.atr14
-        )
-        pullback_hold = (
-            last.close > snapshot.ema20
-            and min(c.low for c in candles[-4:-1]) <= snapshot.ema20 + 0.20 * snapshot.atr14
-            and previous.close > snapshot.ema20
-        )
-    else:
-        breakout = last.close < min(c.low for c in prior)
-        reclaim = (
-            previous.close >= snapshot.ema20
-            and last.close < snapshot.ema20
-            and last.high >= snapshot.ema20 - 0.20 * snapshot.atr14
-        )
-        pullback_hold = (
-            last.close < snapshot.ema20
-            and max(c.high for c in candles[-4:-1]) >= snapshot.ema20 - 0.20 * snapshot.atr14
-            and previous.close < snapshot.ema20
-        )
-    if breakout:
-        return "BREAKOUT"
-    if reclaim:
-        return "EMA20_RECLAIM"
-    if pullback_hold:
-        return "EMA20_PULLBACK_HOLD"
+def _find_liquidity_setup(candles: list[Candle], atr_value: float,
+                          sweep_lookback: int = 20, max_age: int = 10) -> _Setup | None:
+    """Find a sweep -> displacement/FVG -> midpoint retest sequence."""
+    if len(candles) < sweep_lookback + 5 or atr_value <= 0:
+        return None
+
+    last_index = len(candles) - 1
+    # Search recent sweep candles, oldest first; the most recent valid setup wins.
+    for sweep_i in range(max(sweep_lookback, last_index - max_age - 3), last_index - 2):
+        sweep = candles[sweep_i]
+        prior = candles[sweep_i - sweep_lookback:sweep_i]
+        if len(prior) != sweep_lookback:
+            continue
+        prior_low = min(c.low for c in prior)
+        prior_high = max(c.high for c in prior)
+
+        side = None
+        if sweep.low < prior_low and sweep.close > prior_low:
+            side = "LONG"
+        elif sweep.high > prior_high and sweep.close < prior_high:
+            side = "SHORT"
+        if side is None:
+            continue
+
+        # A displacement candle must follow the sweep and create a 3-candle FVG.
+        for disp_i in range(sweep_i + 1, min(last_index, sweep_i + 5) + 1):
+            disp = candles[disp_i]
+            body = abs(disp.close - disp.open)
+            if body < 0.8 * atr_value:
+                continue
+            if side == "LONG":
+                if disp.close <= disp.open or disp_i < 2:
+                    continue
+                fvg_low, fvg_high = candles[disp_i - 2].high, candles[disp_i].low
+                if fvg_high <= fvg_low:
+                    continue
+                midpoint = (fvg_low + fvg_high) / 2
+                # Last closed candle must revisit the imbalance and reject below it.
+                if last_index <= disp_i:
+                    continue
+                last = candles[-1]
+                if last.low <= midpoint and last.close > midpoint and last.close > last.open:
+                    return _Setup(side, sweep_i, disp_i, fvg_low, fvg_high, sweep.low)
+            else:
+                if disp.close >= disp.open or disp_i < 2:
+                    continue
+                fvg_low, fvg_high = candles[disp_i].high, candles[disp_i - 2].low
+                if fvg_high <= fvg_low:
+                    continue
+                midpoint = (fvg_low + fvg_high) / 2
+                if last_index <= disp_i:
+                    continue
+                last = candles[-1]
+                if last.high >= midpoint and last.close < midpoint and last.close < last.open:
+                    return _Setup(side, sweep_i, disp_i, fvg_low, fvg_high, sweep.high)
     return None
 
 
@@ -130,112 +122,63 @@ def evaluate_hsltc(
     atr_stop_multiple: float = 1.2,
     min_adx: float = 18.0,
 ) -> SignalCandidate | None:
-    """Evaluate the latest closed 15m bar against closed 30m/1h context."""
-    if not candles_15m or not candles_30m or not candles_1h:
+    """Evaluate closed candles; 30m and legacy score args retained for API compatibility."""
+    del candles_30m, min_score, min_adx
+    if not candles_15m or not candles_1h:
         return None
     if not (0 < tp1_pct < tp2_pct <= tp3_pct < 0.1) or atr_stop_multiple <= 0:
         raise ValueError("invalid target or stop parameters")
-    s15, s30, s60 = map(_snapshot, (candles_15m, candles_30m, candles_1h))
-    if s15 is None or s30 is None or s60 is None:
+    if not _valid_series(candles_15m) or not _valid_series(candles_1h):
+        return None
+    if len(candles_15m) < 220 or len(candles_1h) < 200:
+        return None
+
+    closes_1h = [c.close for c in candles_1h[-500:]]
+    ema50 = ema(closes_1h, 50)
+    ema200 = ema(closes_1h, 200)
+    last_1h = candles_1h[-1]
+    if ema50 > ema200 and last_1h.close > ema50:
+        bias = "LONG"
+    elif ema50 < ema200 and last_1h.close < ema50:
+        bias = "SHORT"
+    else:
+        return None
+
+    atr_value = atr(candles_15m[-100:], 14)
+    setup = _find_liquidity_setup(candles_15m, atr_value)
+    if setup is None or setup.side != bias:
         return None
 
     last = candles_15m[-1]
-    if last.close <= 0 or s15.atr14 <= 0:
-        return None
-
-    long_regime = s60.ema50 > s60.ema200 and candles_1h[-1].close > s60.ema200
-    short_regime = s60.ema50 < s60.ema200 and candles_1h[-1].close < s60.ema200
-    long_confirm = s30.ema20 >= s30.ema50 and candles_30m[-1].close > s30.ema50
-    short_confirm = s30.ema20 <= s30.ema50 and candles_30m[-1].close < s30.ema50
-    if long_regime and long_confirm:
-        side = "LONG"
-    elif short_regime and short_confirm:
-        side = "SHORT"
-    else:
-        return None
-
-    structure = _structure(candles_15m)
-    if structure.trend == (-1 if side == "LONG" else 1):
-        return None
-    setup_type = _entry_trigger(candles_15m, s15, side)
-    if setup_type is None:
-        return None
-
-    # Reject late entries that have already expanded beyond the Bollinger envelope.
-    if side == "LONG" and last.close > s15.bollinger_upper20:
-        return None
-    if side == "SHORT" and last.close < s15.bollinger_lower20:
-        return None
-
-    volume_window = candles_15m[-21:-1]
-    average_volume = sum(c.volume for c in volume_window) / len(volume_window) if volume_window else 0
-    volume_confirm = average_volume > 0 and last.volume >= average_volume * 1.05
-
-    if side == "LONG":
-        checks = (
-            (25, long_regime, "1h bullish regime"),
-            (20, long_confirm, "30m bullish confirmation"),
-            (10, last.close > s15.ema20, "15m close above EMA20"),
-            (8, last.close > s15.vwap, "15m close above rolling 24h VWAP"),
-            (8, s15.macd_histogram > 0, "positive MACD histogram"),
-            (8, 45 <= s15.rsi14 <= 70, "RSI in bullish operating band"),
-            (8, s15.adx14 >= min_adx, "ADX trend-strength filter"),
-            (4, volume_confirm, "15m volume expansion"),
-            (5, structure.trend == 1, "15m higher-high / higher-low structure"),
-            (4, True, f"15m {setup_type.lower()} trigger"),
-        )
-        swing = structure.last_swing_low
-        obstacle = structure.next_resistance
-    else:
-        checks = (
-            (25, short_regime, "1h bearish regime"),
-            (20, short_confirm, "30m bearish confirmation"),
-            (10, last.close < s15.ema20, "15m close below EMA20"),
-            (8, last.close < s15.vwap, "15m close below rolling 24h VWAP"),
-            (8, s15.macd_histogram < 0, "negative MACD histogram"),
-            (8, 30 <= s15.rsi14 <= 55, "RSI in bearish operating band"),
-            (8, s15.adx14 >= min_adx, "ADX trend-strength filter"),
-            (4, volume_confirm, "15m volume expansion"),
-            (5, structure.trend == -1, "15m lower-high / lower-low structure"),
-            (4, True, f"15m {setup_type.lower()} trigger"),
-        )
-        swing = structure.last_swing_high
-        obstacle = structure.next_support
-
-    score = sum(weight for weight, passed, _ in checks if passed)
-    reasons = tuple(label for _, passed, label in checks if passed)
-    if score < min_score or s15.adx14 < min_adx:
-        return None
-
     entry = last.close
-    atr_risk = max(s15.atr14 * atr_stop_multiple, entry * 0.0025)
-    # Use a nearby confirmed swing for invalidation; fall back to ATR if it is
-    # stale or too distant, rather than placing an oversized structural stop.
-    if side == "LONG":
-        swing_risk = entry - (swing - 0.15 * s15.atr14) if swing is not None else float("inf")
-    else:
-        swing_risk = (swing + 0.15 * s15.atr14) - entry if swing is not None else float("inf")
-    if entry * 0.0025 <= swing_risk <= s15.atr14 * 1.8:
-        risk = max(entry * 0.0025, swing_risk)
-    else:
-        risk = atr_risk
-
-    if side == "LONG":
-        stop = entry - risk
+    buffer = max(0.10 * atr_value, entry * 0.0005)
+    if bias == "LONG":
+        stop = min(setup.sweep_extreme, last.low) - buffer
+        risk = entry - stop
         targets = tuple(entry * (1 + p) for p in (tp1_pct, tp2_pct, tp3_pct))
-        if obstacle is not None and obstacle < targets[0] + 0.10 * s15.atr14:
-            return None
     else:
-        stop = entry + risk
+        stop = max(setup.sweep_extreme, last.high) + buffer
+        risk = stop - entry
         targets = tuple(entry * (1 - p) for p in (tp1_pct, tp2_pct, tp3_pct))
-        if obstacle is not None and obstacle > targets[0] - 0.10 * s15.atr14:
-            return None
 
-    if stop <= 0:
+    if risk <= 0 or risk >= entry * 0.02:
         return None
-    risk_distance = abs(entry - stop)
-    reward_distance = abs(targets[0] - entry)
-    if reward_distance / risk_distance < 1.25:
+    if abs(targets[0] - entry) / risk < 1.2:
         return None
 
-    return SignalCandidate(side, score, entry, stop, targets, setup_type, reasons)
+    reasons = (
+        f"1h {bias.lower()} EMA50/EMA200 directional bias",
+        f"15m liquidity sweep at candle {setup.sweep_index}",
+        f"15m displacement and fair value gap at candle {setup.displacement_index}",
+        "FVG midpoint retest and directional rejection",
+        "stop placed beyond sweep extreme",
+    )
+    return SignalCandidate(
+        side=bias,
+        score=90,
+        entry_reference=entry,
+        stop=stop,
+        targets=targets,
+        setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
+        reasons=reasons,
+    )
