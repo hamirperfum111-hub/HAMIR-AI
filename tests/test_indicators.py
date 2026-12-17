@@ -50,3 +50,9 @@ def test_indicator_snapshot_is_strategy_neutral_and_complete():
     assert 0 <= snapshot.adx14 <= 100
     assert snapshot.atr14 > 0
     assert snapshot.bollinger_upper20 > snapshot.bollinger_lower20
+
+
+def test_optimized_ema_series_matches_scalar_ema():
+    from hamir_ai.indicators import _ema_series
+    values = [float((i * 7) % 19) for i in range(250)]
+    assert _ema_series(values, 26)[-1] == ema(values, 26)
