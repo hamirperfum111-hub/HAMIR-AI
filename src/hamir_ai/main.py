@@ -7,6 +7,7 @@ import time
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import ScannerConfig, eligible_contracts
+from hamir_ai.indicators import calculate_indicators
 
 
 async def run() -> None:
@@ -105,6 +106,25 @@ async def run() -> None:
                         "%sm history coverage: first=%s latest_closed=%s",
                         resolution, closed[0].timestamp, closed[-1].timestamp,
                     )
+                required_bars = 200 if resolution in ("15", "60") else 50
+                try:
+                    client.validate_candle_series(closed, resolution, minimum=required_bars)
+                    if len(closed) >= 200:
+                        snapshot = calculate_indicators(closed)
+                        logger.info(
+                            "%sm indicators OK: EMA20=%.8g EMA50=%.8g EMA200=%.8g "
+                            "RSI14=%.2f MACD_H=%.8g ATR14=%.8g ADX14=%.2f VWAP=%.8g",
+                            resolution, snapshot.ema20, snapshot.ema50, snapshot.ema200,
+                            snapshot.rsi14, snapshot.macd_histogram, snapshot.atr14,
+                            snapshot.adx14, snapshot.vwap,
+                        )
+                    else:
+                        logger.info(
+                            "%sm candle structure OK; %d bars available (indicator snapshot needs 200)",
+                            resolution, len(closed),
+                        )
+                except ValueError as exc:
+                    logger.warning("%sm candle history rejected for analysis: %s", resolution, exc)
                 if resolution == "15" and len(closed) < 200:
                     logger.warning(
                         "15m history has %d closed bars; EMA200 warm-up needs at least 200. "
