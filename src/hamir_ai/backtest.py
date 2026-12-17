@@ -178,13 +178,22 @@ def _core_metrics(trades: list[Trade]) -> dict:
 
 def metrics(trades: list[Trade]) -> dict:
     ordered = sorted(trades, key=lambda trade: trade.signal_time)
-    split = int(len(ordered) * 0.70)
+    # Keep every symbol's signals from the same timestamp on the same side
+    # of the chronological boundary; never split a simultaneous market snapshot.
+    unique_times = sorted({trade.signal_time for trade in ordered})
+    split_index = int(len(unique_times) * 0.70)
+    cutoff = unique_times[split_index] if split_index < len(unique_times) else None
+    in_sample = [trade for trade in ordered if cutoff is not None and trade.signal_time < cutoff]
+    out_of_sample = [trade for trade in ordered if cutoff is not None and trade.signal_time >= cutoff]
+    if cutoff is None:
+        in_sample = ordered
     return {
         **_core_metrics(ordered),
         "chronological_validation": {
-            "split": "first 70% in-sample; latest 30% out-of-sample; time ordered",
-            "in_sample": _core_metrics(ordered[:split]),
-            "out_of_sample": _core_metrics(ordered[split:]),
+            "split": "first 70% of unique signal timestamps in-sample; latest 30% out-of-sample; simultaneous timestamps stay together",
+            "cutoff_timestamp": cutoff,
+            "in_sample": _core_metrics(in_sample),
+            "out_of_sample": _core_metrics(out_of_sample),
         },
         "by_symbol": _group_metrics(trades, "symbol"),
         "by_direction": _group_metrics(trades, "side"),
