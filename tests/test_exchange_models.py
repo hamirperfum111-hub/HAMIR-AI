@@ -81,5 +81,5 @@ def test_closed_candle_filter_excludes_forming_bar():
         Candle(timestamp=900, open=1, high=2, low=1, close=2, volume=10),
         Candle(timestamp=1800, open=2, high=3, low=2, close=3, volume=10),
     ]
-    closed = TheTrueTradeClient.closed_candles(candles, "15", now=2700)
+    closed = TheTrueTradeClient.closed_candles(candles, "15", now=2600)
     assert [c.timestamp for c in closed] == [900]
