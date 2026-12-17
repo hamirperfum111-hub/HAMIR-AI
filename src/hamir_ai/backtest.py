@@ -15,12 +15,15 @@ from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
 from hamir_ai.strategy import evaluate_hsltc
+from hamir_ai.scanner import ScannerConfig, eligible_contracts
 
 
 @dataclass
 class Trade:
     symbol: str
     side: str
+    score: int
+    reasons: tuple[str, ...]
     signal_time: int
     entry_time: int
     entry: float
@@ -108,7 +111,8 @@ def simulate_symbol(
             for target in targets
         ]
         trades.append(Trade(
-            symbol, candidate.side, signal_bar.timestamp, entry_bar.timestamp, entry, stop,
+            symbol, candidate.side, candidate.score, candidate.reasons,
+            signal_bar.timestamp, entry_bar.timestamp, entry, stop,
             targets[0], targets[1], targets[2],
             results[0][0], results[0][1], results[1][0], results[1][1],
             results[2][0], results[2][1],
@@ -143,6 +147,22 @@ def _target_metrics(trades: list[Trade], target: int) -> dict:
     }
 
 
+def _group_metrics(trades: list[Trade], group_key: str) -> dict:
+    groups: dict[str, list[Trade]] = {}
+    for trade in trades:
+        key = str(getattr(trade, group_key))
+        groups.setdefault(key, []).append(trade)
+    return {
+        key: {
+            "signals": len(group),
+            "tp1": _target_metrics(group, 1),
+            "tp2": _target_metrics(group, 2),
+            "tp3": _target_metrics(group, 3),
+        }
+        for key, group in sorted(groups.items())
+    }
+
+
 def metrics(trades: list[Trade]) -> dict:
     return {
         "signals": len(trades),
@@ -151,6 +171,12 @@ def metrics(trades: list[Trade]) -> dict:
         "tp1_scenario": _target_metrics(trades, 1),
         "tp2_scenario": _target_metrics(trades, 2),
         "tp3_scenario": _target_metrics(trades, 3),
+        "by_symbol": _group_metrics(trades, "symbol"),
+        "by_direction": _group_metrics(trades, "side"),
+        "by_score": {
+            "75-84": _group_metrics([t for t in trades if 75 <= t.score <= 84], "symbol"),
+            "85-100": _group_metrics([t for t in trades if 85 <= t.score <= 100], "symbol"),
+        },
     }
 
 
@@ -181,10 +207,31 @@ async def run_live_historical_backtest() -> dict:
         base_url=settings.t3_api_base_url, api_key=settings.t3_api_key, api_secret=settings.t3_api_secret,
     )
     contracts = await client.get_contracts()
-    candidates = sorted(
+    top_volume = sorted(
         (c for c in contracts if c.target_volume and c.target_volume > 0),
         key=lambda c: c.target_volume or 0, reverse=True
-    )[:5]
+    )[:20]
+    semaphore = asyncio.Semaphore(5)
+
+    async def enrich(contract):
+        async with semaphore:
+            book = await client.get_orderbook(contract.market_symbol)
+        if not book.bids or not book.asks:
+            return contract
+        return contract.model_copy(update={
+            "bid": max(level[0] for level in book.bids),
+            "ask": min(level[0] for level in book.asks),
+        })
+
+    enriched_results = await asyncio.gather(
+        *(enrich(contract) for contract in top_volume), return_exceptions=True
+    )
+    enriched = [result for result in enriched_results if not isinstance(result, Exception)]
+    liquid = eligible_contracts(
+        enriched,
+        ScannerConfig(max_spread_pct=settings.scanner_max_spread_pct, require_two_sided_book=True),
+    )
+    candidates = liquid[:5]
     now = int(time.time())
     all_trades: list[Trade] = []
     errors = []
