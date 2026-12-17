@@ -4,7 +4,7 @@ Read-only crypto futures market scanner foundation for TheTrueTrade.
 
 ## Current status
 
-This repository is **not a live signal bot and does not place trades**. The current workflow validates code, reads documented market data, and probes the 15-minute candle endpoint. Strategy, signal publishing, trade lifecycle tracking, and performance reporting remain disabled until separately implemented and tested.
+This repository is **not a live signal bot and does not place trades**. The current workflow validates code, reads live market data, checks order books for the 20 highest quote-volume markets, and probes 15m/30m/1h candle history. The exchange returned HTTP 400 for a 10m candle request in the latest probe, so 10m is not treated as supported. Indicator snapshots are calculated only after closed-candle continuity checks. Strategy, signal publishing, trade lifecycle tracking, and performance reporting remain disabled until separately implemented and tested.
 
 ## Data integration
 
@@ -17,7 +17,7 @@ The exchange client supports the documented routes:
 - `GET /futures/markets/funding-history?symbol=...&page=...`
 - `GET /futures/udf/history?symbol=...&resolution=...&from=...&to=...&countback=...`
 
-The candle parser accepts TradingView UDF columnar responses and common list/envelope responses, validates OHLCV, sorts timestamps, and removes duplicate timestamps.
+The candle parser accepts TradingView UDF columnar responses and common list/envelope responses, validates OHLCV, sorts timestamps, and removes duplicate timestamps. The live smoke test has verified 15m, 30m, and 1h history with 499 returned bars per timeframe for BTCUSDT in the latest successful run. Closed-candle filtering and strict interval alignment/continuity checks run before indicator calculation. This is a point-in-time integration check, not a guarantee of future API availability.
 
 ## Authentication
 
