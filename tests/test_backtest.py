@@ -61,3 +61,26 @@ def test_empty_flat_history_does_not_create_false_signal():
         for i in range(260)
     ]
     assert simulate_symbol("FLAT", flat, h30, h60) == []
+
+
+def test_chronological_split_keeps_simultaneous_signals_together():
+    def trade(ts, symbol):
+        return Trade(
+            symbol=symbol, side="LONG", score=80, reasons=(), signal_time=ts,
+            entry_time=ts + 900, entry=100, stop=99, tp1=101, tp2=102, tp3=103,
+            tp1_outcome="TP", tp1_net_return_pct=0.5,
+            tp2_outcome="SL", tp2_net_return_pct=-1.0,
+            tp3_outcome="SL", tp3_net_return_pct=-1.0,
+        )
+    sample = [
+        trade(100, "A"), trade(100, "B"),
+        trade(200, "A"), trade(200, "B"),
+        trade(300, "A"), trade(300, "B"),
+        trade(400, "A"), trade(400, "B"),
+        trade(500, "A"), trade(500, "B"),
+    ]
+    result = metrics(sample)["chronological_validation"]
+    assert result["cutoff_timestamp"] == 400
+    assert result["in_sample"]["signals"] == 6
+    assert result["out_of_sample"]["signals"] == 4
+    assert result["in_sample"]["signals"] + result["out_of_sample"]["signals"] == 10
