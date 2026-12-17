@@ -34,7 +34,7 @@ def test_entry_trigger_rejects_no_breakout_or_reclaim():
 
 
 def test_entry_trigger_accepts_fresh_five_bar_breakout():
-    closes = [100 + i * 0.01 for i in range(40)]
+    closes = [100 + i * 0.01 for i in range(220)]
     closes[-1] += 1.0
     bars = candles_from_closes(closes)
     from hamir_ai.indicators import calculate_indicators
