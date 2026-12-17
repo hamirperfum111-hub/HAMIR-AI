@@ -11,6 +11,7 @@ or synthetic order-flow proxies.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 
 from hamir_ai.exchange.models import Candle
 from hamir_ai.indicators import atr, ema
@@ -45,7 +46,8 @@ def _valid_series(candles: list[Candle]) -> bool:
         times == sorted(times)
         and len(times) == len(set(times))
         and all(
-            c.open > 0 and c.high >= max(c.open, c.close, c.low)
+            all(isfinite(v) for v in (c.open, c.high, c.low, c.close, c.volume))
+            and c.open > 0 and c.close > 0 and c.high >= max(c.open, c.close, c.low)
             and c.low <= min(c.open, c.close, c.high) and c.volume >= 0
             for c in candles
         )
@@ -151,7 +153,7 @@ def evaluate_hsltc(
 
     last = candles_15m[-1]
     entry = last.close
-    buffer = max(0.10 * atr_value, entry * 0.0005)
+    buffer = max(0.10 * atr_value * atr_stop_multiple, entry * 0.0005)
     if bias == "LONG":
         stop = min(setup.sweep_extreme, last.low) - buffer
         risk = entry - stop
