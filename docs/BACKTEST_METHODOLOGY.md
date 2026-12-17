@@ -30,7 +30,7 @@ The workflow requests 1,200 15m, 600 30m, and 300 1h bars for the top five contr
 
 ## Reported metrics
 
-Each target scenario reports hit count, stop count, timeout count, win rate, net expectancy per trade, profit factor, and simple cumulative-return max drawdown. A zero-trade sample is reported as not estimable, not as 0% win rate.
+Each target scenario reports hit count, stop count, timeout count, win rate, net expectancy per trade, profit factor, and compounded-equity peak-to-trough max drawdown. A zero-trade sample is reported as not estimable, not as 0% win rate.
 
 ## Interpretation limits
 
@@ -43,30 +43,33 @@ Each target scenario reports hit count, stop count, timeout count, win rate, net
 - A credible evaluation needs adequate trade count, out-of-sample and walk-forward splits, regime/symbol breakdown, paper-forward validation, and review of every false positive/false negative before signal publication.
 
 
-## 30-day baseline run (2026-12-17)
+## 30-day baseline run (2026-12-17, corrected report)
 
-The scheduled/manual GitHub Actions run completed successfully on five symbols
-(BTCUSDT, BTWUSDT, ETHUSDT, HYPEUSDT, ZECUSDT), with no symbol history-fetch
-errors. It loaded approximately 30 days of 15m/30m/1h candles and generated
-757 candidate trades. The chronological split contained 529 in-sample and
-228 out-of-sample trades.
+The latest successful run (GitHub Actions run 50004501833, commit
+127720b703dd08e33da72f4cea129de0eee2cfa9) completed on five symbols
+(BTCUSDT, BTWUSDT, ETHUSDT, HYPEUSDT, ZECUSDT), with no history-fetch
+errors. It loaded 2,879 15m, 1,439 30m, and 719 1h closed candles per
+symbol and generated 758 candidate trades. The timestamp-based chronological
+split contains 530 in-sample and 228 out-of-sample trades.
 
-| Scenario | All-sample win rate | Net expectancy / trade | Profit factor |
-|---|---:|---:|---:|
-| TP1 | 49.27% | -0.2038% | 0.531 |
-| TP2 | 36.20% | -0.2145% | 0.580 |
-| TP3 | 33.82% | -0.2059% | 0.607 |
+| Scenario | All-sample win rate | Net expectancy / trade | Profit factor | Compounded max drawdown |
+|---|---:|---:|---:|---:|
+| TP1 | 49.21% | -0.2034% | 0.531 | 79.293% |
+| TP2 | 36.15% | -0.2140% | 0.581 | 81.091% |
+| TP3 | 33.77% | -0.2054% | 0.608 | 79.867% |
 
-Out-of-sample TP1 expectancy was -0.1831% per trade, win rate 43.42%, and
-profit factor 0.532. All three target scenarios had negative expectancy
-and profit factor below 1. The baseline therefore FAILS the profitability
-gate. These results must not be used to advertise a win rate or activate
-Telegram signal publishing.
+Out-of-sample TP1 expectancy was -0.1769% per trade, win rate 43.42%,
+profit factor 0.541, and compounded max drawdown 33.985%. TP2 and TP3
+out-of-sample expectancy were also negative (-0.1736% and -0.1761%).
+All three target scenarios fail the profitability gate. Drawdown is an
+illustrative sequential compounded simulation of these non-overlapping
+per-symbol candidates, not an account-level portfolio simulation.
 
-The first run's drawdown field used an additive-return approximation. The
-implementation was corrected to calculate peak-to-trough drawdown on a
-compounded equity curve; subsequent reports should be used for drawdown
-comparisons. Expectancy and profit-factor figures above are unaffected.
+The earlier 757-trade/529 in-sample report is superseded. The split now uses
+unique signal timestamps so simultaneous signals across symbols cannot be
+separated between training and validation. This is a more defensible
+chronological boundary, but the sample remains small and is not proof of
+future performance.
 
 ## Activation gate
 
