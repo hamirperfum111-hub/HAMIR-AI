@@ -1,6 +1,8 @@
 name: HAMIR HSLTC historical backtest
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
   schedule:
     - cron: "17 2 * * 1"
