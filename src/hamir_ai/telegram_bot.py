@@ -1,0 +1,209 @@
+"""Telegram control bot for HAMIR AI.
+
+The bot is read-only. It never submits orders and never publishes to a channel.
+Signal scanning is restricted to configured Telegram admin IDs until the
+strategy passes its research and paper-forward release gates.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
+
+from hamir_ai.config import settings
+from hamir_ai.exchange.client import TheTrueTradeClient
+from hamir_ai.scanner import ScannerConfig, eligible_contracts
+from hamir_ai.strategy import evaluate_hsltc
+
+log = logging.getLogger("hamir_ai.telegram")
+MAX_SCAN_SYMBOLS = 10
+
+
+def _admin_ids() -> set[int]:
+    result: set[int] = set()
+    for item in settings.telegram_admin_ids.split(","):
+        item = item.strip()
+        if item.isdigit():
+            result.add(int(item))
+    return result
+
+
+def _is_admin(update: Update) -> bool:
+    user = update.effective_user
+    return bool(user and user.id in _admin_ids())
+
+
+async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    keyboard = [
+        [InlineKeyboardButton("🔎 اسکن بازار", callback_data="scan")],
+        [InlineKeyboardButton("📊 وضعیت موتور", callback_data="status")],
+        [InlineKeyboardButton("📈 گزارشات", callback_data="report")],
+    ]
+    text = (
+        "🤖 HAMIR AI\n"
+        "موتور تحلیل در حالت آزمایشی و فقط خواندنی فعال است.\n"
+        "ارسال خودکار سیگنال به کانال و ثبت سفارش غیرفعال است."
+    )
+    if update.message:
+        await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
+
+
+async def _status_text() -> str:
+    return (
+        "وضعیت HAMIR AI\n"
+        "• اتصال صرافی: هنگام اسکن بررسی می‌شود\n"
+        "• استراتژی: Liquidity Sweep + Displacement + FVG\n"
+        "• تایم‌فریم ورود: 15m | جهت: 1h\n"
+        "• ارسال کانال: غیرفعال\n"
+        "• معامله خودکار: پیاده‌سازی نشده"
+    )
+
+
+async def _status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.message:
+        await update.message.reply_text(await _status_text())
+
+
+async def _scan_market() -> tuple[list[str], str]:
+    client = TheTrueTradeClient(
+        base_url=settings.t3_api_base_url,
+        api_key=settings.t3_api_key,
+        api_secret=settings.t3_api_secret,
+    )
+    now = int(time.time())
+    contracts = await client.get_contracts()
+    liquid = sorted(
+        (c for c in contracts if c.target_volume and c.target_volume > 0),
+        key=lambda c: c.target_volume or 0,
+        reverse=True,
+    )[:30]
+    semaphore = asyncio.Semaphore(5)
+
+    async def enrich(contract):
+        async with semaphore:
+            book = await client.get_orderbook(contract.market_symbol)
+        if not book.bids or not book.asks:
+            return contract.model_copy(update={"bid": None, "ask": None})
+        return contract.model_copy(update={
+            "bid": max(level[0] for level in book.bids),
+            "ask": min(level[0] for level in book.asks),
+        })
+
+    enriched = await asyncio.gather(*(enrich(c) for c in liquid), return_exceptions=True)
+    valid = [item for item in enriched if not isinstance(item, Exception)]
+    selected = eligible_contracts(
+        valid,
+        ScannerConfig(
+            max_spread_pct=settings.scanner_max_spread_pct,
+            require_two_sided_book=True,
+        ),
+    )[:MAX_SCAN_SYMBOLS]
+
+    async def evaluate(contract):
+        async with semaphore:
+            c15_raw, c60_raw = await asyncio.gather(
+                client.get_candles(contract.market_symbol, "15", now - 15 * 60 * 260, now, 260),
+                client.get_candles(contract.market_symbol, "60", now - 60 * 60 * 260, now, 260),
+            )
+        c15 = client.closed_candles(c15_raw, "15", now)
+        c60 = client.closed_candles(c60_raw, "60", now)
+        client.validate_candle_series(c15, "15", minimum=220)
+        client.validate_candle_series(c60, "60", minimum=200)
+        candidate = evaluate_hsltc(c15, [], c60)
+        if candidate is None:
+            return None
+        return (
+            f"{contract.market_symbol} | {candidate.side}\n"
+            f"Entry: {candidate.entry_reference:.8g}\n"
+            f"SL: {candidate.stop:.8g}\n"
+            f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in candidate.targets)
+        )
+
+    results = await asyncio.gather(*(evaluate(c) for c in selected), return_exceptions=True)
+    signals = [item for item in results if isinstance(item, str)]
+    errors = sum(isinstance(item, Exception) for item in results)
+    if not signals:
+        summary = (
+            f"اسکن {len(selected)} نماد واجد شرایط انجام شد؛ ستاپ تأییدشده‌ای وجود ندارد.\n"
+            "هیچ سیگنالی صادر یا به کانال ارسال نشد."
+        )
+    else:
+        summary = "نتیجه اسکن آزمایشی (بدون انتشار):\n\n" + "\n\n".join(signals)
+    summary += f"\n\nنمادهای بررسی‌شده: {len(selected)} | خطاهای داده: {errors}"
+    return signals, summary
+
+
+async def _scan(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _is_admin(update):
+        if update.effective_message:
+            await update.effective_message.reply_text("این بخش فقط برای مدیر ربات فعال است.")
+        return
+    message = update.effective_message
+    if not message:
+        return
+    await message.reply_text("در حال دریافت داده‌های بازار و بررسی ستاپ‌ها...")
+    try:
+        _, summary = await _scan_market()
+        await message.reply_text(summary[:4000])
+    except Exception:
+        log.exception("Telegram market scan failed")
+        await message.reply_text("اسکن ناموفق بود؛ داده صرافی یا اتصال را بررسی کنید. جزئیات در لاگ سرور ثبت شد.")
+
+
+async def _report(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.effective_message:
+        await update.effective_message.reply_text(
+            "گزارش عملکرد هنوز فعال نیست؛ ابتدا باید معاملات paper با نتیجه نهایی ثبت شوند. "
+            "هیچ وین‌ریت ساختگی نمایش داده نمی‌شود."
+        )
+
+
+async def _button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    if not query:
+        return
+    await query.answer()
+    if query.data == "status":
+        await query.message.reply_text(await _status_text())
+    elif query.data == "report":
+        await query.message.reply_text(
+            "گزارش عملکرد پس از ثبت و ارزیابی معاملات paper فعال می‌شود."
+        )
+    elif query.data == "scan":
+        if not _is_admin(update):
+            await query.message.reply_text("این بخش فقط برای مدیر ربات فعال است.")
+            return
+        await query.message.reply_text("اسکن شروع شد...")
+        try:
+            _, summary = await _scan_market()
+            await query.message.reply_text(summary[:4000])
+        except Exception:
+            log.exception("Telegram callback scan failed")
+            await query.message.reply_text("اسکن ناموفق بود؛ لاگ سرور را بررسی کنید.")
+
+
+def build_application() -> Application:
+    if not settings.telegram_bot_token:
+        raise RuntimeError("TELEGRAM_BOT_TOKEN is required to run the Telegram bot")
+    app = Application.builder().token(settings.telegram_bot_token).build()
+    app.add_handler(CommandHandler("start", _start))
+    app.add_handler(CommandHandler("status", _status))
+    app.add_handler(CommandHandler("scan", _scan))
+    app.add_handler(CommandHandler("report", _report))
+    app.add_handler(CallbackQueryHandler(_button))
+    return app
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=getattr(logging, settings.log_level.upper(), logging.INFO),
+        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    )
+    build_application().run_polling(allowed_updates=Update.ALL_TYPES)
+
+
+if __name__ == "__main__":
+    main()
