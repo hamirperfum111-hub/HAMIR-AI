@@ -37,6 +37,13 @@ def _validate(candles: list[Candle], minimum: int) -> None:
         raise ValueError("candles must be strictly chronological without duplicates")
     if any(not all(isfinite(v) for v in (c.open, c.high, c.low, c.close, c.volume)) for c in candles):
         raise ValueError("candle data must be finite")
+    if any(
+        c.open <= 0 or c.high <= 0 or c.low <= 0 or c.close <= 0 or c.volume < 0
+        or c.high < max(c.open, c.close, c.low)
+        or c.low > min(c.open, c.close, c.high)
+        for c in candles
+    ):
+        raise ValueError("candles contain invalid OHLCV relationships")
 
 
 def ema(values: list[float], period: int) -> float:
