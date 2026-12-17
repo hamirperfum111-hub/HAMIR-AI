@@ -253,7 +253,7 @@ async def run_live_historical_backtest() -> dict:
         symbol = contract.market_symbol
         try:
             histories = {}
-            target_history = {"15": 1200, "30": 600, "60": 300}
+            target_history = {"15": 2880, "30": 1440, "60": 720}
             for resolution in ("15", "30", "60"):
                 histories[resolution] = await fetch_history(
                     client, symbol, resolution, target_history[resolution], now
