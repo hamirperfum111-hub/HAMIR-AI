@@ -56,13 +56,18 @@ def _valid_series(candles: list[Candle]) -> bool:
 
 def _find_liquidity_setup(candles: list[Candle], atr_value: float,
                           sweep_lookback: int = 20, max_age: int = 10) -> _Setup | None:
-    """Find a sweep -> displacement/FVG -> midpoint retest sequence."""
+    """Find the newest valid sweep -> displacement-middle -> 3-candle FVG -> retest.
+
+    FVG is defined canonically: candle i-1 is displacement, and the gap is
+    between candle i-2 and i. ATR used to qualify displacement is computed
+    only from candles available at the displacement timestamp.
+    """
     if len(candles) < sweep_lookback + 5 or atr_value <= 0:
         return None
 
     last_index = len(candles) - 1
-    # Search newest first so a stale older pattern cannot mask the latest setup.
-    for sweep_i in range(last_index - 3, max(sweep_lookback, last_index - max_age - 3) - 1, -1):
+    # Prefer the freshest sweep, then the freshest qualifying displacement.
+    for sweep_i in range(last_index - 4, max(sweep_lookback, last_index - max_age - 4) - 1, -1):
         sweep = candles[sweep_i]
         prior = candles[sweep_i - sweep_lookback:sweep_i]
         if len(prior) != sweep_lookback:
@@ -70,49 +75,51 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
         prior_low = min(c.low for c in prior)
         prior_high = max(c.high for c in prior)
 
-        side = None
         if sweep.low < prior_low and sweep.close > prior_low:
             side = "LONG"
         elif sweep.high > prior_high and sweep.close < prior_high:
             side = "SHORT"
-        if side is None:
+        else:
             continue
 
-        # A displacement candle must follow the sweep and create a 3-candle FVG.
-        for disp_i in range(sweep_i + 1, min(last_index, sweep_i + 5) + 1):
-            disp = candles[disp_i]
-            body = abs(disp.close - disp.open)
-            if body < 0.8 * atr_value:
+        # middle_i is the displacement candle; third_i completes the FVG.
+        for middle_i in range(sweep_i + 1, min(last_index - 2, sweep_i + 5) + 1):
+            third_i = middle_i + 1
+            if third_i >= last_index:
                 continue
+            middle = candles[middle_i]
+            atr_asof = atr(candles[max(0, middle_i - 99):middle_i + 1], 14)
+            if atr_asof <= 0 or abs(middle.close - middle.open) < 0.8 * atr_asof:
+                continue
+
             if side == "LONG":
-                if disp.close <= disp.open or disp_i < 2:
+                if middle.close <= middle.open:
                     continue
-                fvg_low, fvg_high = candles[disp_i - 2].high, candles[disp_i].low
+                fvg_low, fvg_high = candles[middle_i - 1].high, candles[third_i].low
                 if fvg_high <= fvg_low:
                     continue
-                midpoint = (fvg_low + fvg_high) / 2
-                # Last closed candle must revisit the imbalance and reject below it.
-                if last_index <= disp_i:
+                # A complete fill before the final retest invalidates this FVG.
+                if any(c.low < fvg_low for c in candles[third_i + 1:last_index]):
                     continue
-                last = candles[-1]
+                midpoint = (fvg_low + fvg_high) / 2
+                last = candles[last_index]
                 if (fvg_low <= last.low <= midpoint
                         and last.close > midpoint and last.close > last.open):
-                    return _Setup(side, sweep_i, disp_i, fvg_low, fvg_high, sweep.low)
+                    return _Setup(side, sweep_i, middle_i, fvg_low, fvg_high, sweep.low)
             else:
-                if disp.close >= disp.open or disp_i < 2:
+                if middle.close >= middle.open:
                     continue
-                fvg_low, fvg_high = candles[disp_i].high, candles[disp_i - 2].low
+                fvg_low, fvg_high = candles[third_i].high, candles[middle_i - 1].low
                 if fvg_high <= fvg_low:
                     continue
-                midpoint = (fvg_low + fvg_high) / 2
-                if last_index <= disp_i:
+                if any(c.high > fvg_high for c in candles[third_i + 1:last_index]):
                     continue
-                last = candles[-1]
+                midpoint = (fvg_low + fvg_high) / 2
+                last = candles[last_index]
                 if (midpoint <= last.high <= fvg_high
                         and last.close < midpoint and last.close < last.open):
-                    return _Setup(side, sweep_i, disp_i, fvg_low, fvg_high, sweep.high)
+                    return _Setup(side, sweep_i, middle_i, fvg_low, fvg_high, sweep.high)
     return None
-
 
 def evaluate_hsltc(
     candles_15m: list[Candle],
