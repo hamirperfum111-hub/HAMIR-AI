@@ -155,6 +155,26 @@ def metrics(trades: list[Trade]) -> dict:
     }
 
 
+async def fetch_history(
+    client: TheTrueTradeClient, symbol: str, resolution: str, target_bars: int, now: int
+) -> list[Candle]:
+    """Fetch longer histories in bounded windows rather than assuming one page is enough."""
+    interval = int(resolution) * 60
+    chunk_size = 400
+    earliest = now - interval * target_bars
+    all_candles: dict[int, Candle] = {}
+    cursor = earliest
+    while cursor < now:
+        window_end = min(now, cursor + interval * chunk_size)
+        batch = await client.get_candles(symbol, resolution, cursor, window_end, chunk_size)
+        for candle in batch:
+            all_candles[candle.timestamp] = candle
+        cursor = window_end
+    closed = _closed(sorted(all_candles.values(), key=lambda item: item.timestamp), resolution, now)
+    client.validate_candle_series(closed, resolution, minimum=200)
+    return closed[-target_bars:]
+
+
 async def run_live_historical_backtest() -> dict:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
@@ -173,14 +193,11 @@ async def run_live_historical_backtest() -> dict:
         symbol = contract.market_symbol
         try:
             histories = {}
+            target_history = {"15": 1200, "30": 600, "60": 300}
             for resolution in ("15", "30", "60"):
-                seconds = int(resolution) * 60
-                raw = await client.get_candles(
-                    symbol, resolution, now - seconds * 500 * 2, now, 500
+                histories[resolution] = await fetch_history(
+                    client, symbol, resolution, target_history[resolution], now
                 )
-                closed = _closed(raw, resolution, now)
-                client.validate_candle_series(closed, resolution, minimum=200)
-                histories[resolution] = closed
             trades = simulate_symbol(symbol, histories["15"], histories["30"], histories["60"])
             all_trades.extend(trades)
         except Exception as exc:
