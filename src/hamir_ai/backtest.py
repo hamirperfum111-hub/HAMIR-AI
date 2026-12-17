@@ -98,26 +98,22 @@ def simulate_symbol(
                 tp1_hit = bar.low <= targets[0]
                 tp2_hit = bar.low <= targets[1]
                 tp3_hit = bar.low <= targets[2]
-            tp2_hit = tp2_hit or tp2_hit
-            tp3_hit = tp3_hit or tp3_hit
+            tp2_this_bar = bar.high >= targets[1] if candidate.side == "LONG" else bar.low <= targets[1]
+            tp3_this_bar = bar.high >= targets[2] if candidate.side == "LONG" else bar.low <= targets[2]
             # Conservative ambiguity rule: stop takes precedence if both touched.
             if stop_hit:
                 exit_price, exit_time, outcome = stop, bar.timestamp + 900, "SL"
                 break
             if tp1_hit:
                 exit_price, exit_time, outcome = targets[0], bar.timestamp + 900, "TP1"
-                tp2_hit = tp2_hit or tp2_hit
-                tp3_hit = tp3_hit or tp3_hit
-                # TP2/TP3 are excursion diagnostics, not partial exits.
-                if tp2_hit:
-                    outcome = "TP2"
-                    exit_price = targets[1]
-                if tp3_hit:
-                    outcome = "TP3"
-                    exit_price = targets[2]
+                # Higher target flags are same-bar excursion diagnostics only.
+                tp2_hit = tp2_this_bar
+                tp3_hit = tp3_this_bar
                 break
-        gross = direction * (exit_price - entry) / entry * 100
-        net = gross - (2 * fee_bps + 2 * slippage_bps) / 100
+        # Apply adverse exit slippage; entry slippage was already included in entry fill.
+        exit_fill = exit_price * (1 - slippage_bps / 10000 if candidate.side == "LONG" else 1 + slippage_bps / 10000)
+        gross = direction * (exit_fill - entry) / entry * 100
+        net = gross - (2 * fee_bps) / 100
         trades.append(Trade(
             symbol, candidate.side, entry_bar.timestamp, exit_time, entry, exit_price,
             stop, targets[0], tp2_hit, tp3_hit, outcome, gross, net
@@ -202,7 +198,7 @@ async def run_live_historical_backtest() -> dict:
             "slippage_bps_per_side": 3,
             "same_bar_stop_target": "stop first",
             "position_overlap": "disabled",
-            "tp_policy": "100% exit at first TP1; TP2/TP3 are not partial-exit accounting",
+            "tp_policy": "100% exit at TP1; TP2/TP3 flags only count if crossed in the same 15m bar as TP1; no partial exits assumed",
             "returns": "unleveraged net price return approximation; funding excluded",
         },
         "metrics": metrics(all_trades),
