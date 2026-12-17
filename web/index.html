@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#100d1c"><title>HAMIR AI | پنل هوشمند</title>
+<style>
+:root{--bg:#0d0b17;--panel:rgba(255,255,255,.065);--line:rgba(220,205,255,.16);--purple:#a56bdf;--cyan:#4bd6d0;--green:#28c9a5;--red:#f07883;--muted:#a9a2bb;--gold:#e4c16d}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 10% 5%,#2b1740 0,transparent 36%),radial-gradient(ellipse at 90% 90%,#102d40 0,transparent 35%),var(--bg);color:#f5f0ff;font-family:Tahoma,Arial,sans-serif;min-height:100vh;padding-bottom:90px}
+header{padding:22px 18px 12px;display:flex;align-items:center;justify-content:space-between;max-width:980px;margin:auto}h1{font-size:21px;margin:0}h2{font-size:18px;margin:8px 0 16px}.sub{color:var(--muted);font-size:12px;margin-top:7px}
+main{max-width:980px;margin:auto;padding:12px 16px 30px}.glass{background:linear-gradient(135deg,rgba(255,255,255,.095),rgba(255,255,255,.035));border:1px solid var(--line);box-shadow:0 12px 35px #0005,inset 0 1px 0 #ffffff12;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-radius:24px;padding:17px;margin-bottom:15px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.tile{border:1px solid var(--line);background:#ffffff08;border-radius:17px;padding:17px;min-height:88px;text-align:right;color:#fff;cursor:pointer}.tile b{display:block;font-size:15px;margin-bottom:8px}.tile span{color:var(--muted);font-size:12px}.tile:active,.coin.selected{border-color:var(--cyan);box-shadow:0 0 0 1px #4bd6d055,0 0 18px #4bd6d022}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:16px;padding:12px 15px;color:#fff;background:#ffffff0b}button:disabled{opacity:.42;cursor:not-allowed}.primary{background:linear-gradient(110deg,#5d3187,#164e61);border-color:#9c79bd;padding:17px 20px;font-size:18px;font-weight:bold;width:100%;box-shadow:0 8px 28px #5d318744}.gold{color:#f2d98c;border-color:#a88b4a;background:linear-gradient(110deg,#71522266,#ffffff08)}.row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}.muted{color:var(--muted)}.tiny{font-size:11px;color:var(--muted)}.notice{border:1px solid #a88b4a77;background:#a88b4a16;color:#f1d88e;border-radius:14px;padding:12px;font-size:12px;line-height:1.9;margin-bottom:14px}
+.coins{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:14px}.coin{padding:11px 5px;text-align:center;border-radius:13px;font-size:12px;min-width:0}.coin.selected{color:var(--cyan);background:#4bd6d018}.section{display:none}.section.active{display:block}.page{display:none}.page.active{display:block}.topactions{display:flex;gap:8px}.tag{border:1px solid var(--line);border-radius:999px;padding:7px 11px;font-size:11px;color:var(--muted)}.stat{font-size:24px;font-weight:bold}.green{color:var(--green)}.red{color:var(--red)}.purple{color:#c39bea}.goldtxt{color:var(--gold)}
+.listitem{padding:14px 0;border-bottom:1px solid var(--line)}.listitem:last-child{border:0}.details{display:none;padding:14px;margin-top:12px;background:#ffffff08;border:1px solid var(--line);border-radius:15px}.details.open{display:block}.pill{display:inline-block;padding:6px 10px;border-radius:10px;background:#ffffff0b;border:1px solid var(--line);font-size:11px}
+.bottom{position:fixed;bottom:0;left:0;right:0;z-index:5;display:flex;justify-content:center;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:#0b0a16cc;backdrop-filter:blur(22px);border-top:1px solid var(--line)}.nav{width:min(700px,100%);display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.nav button{border:0;background:transparent;color:var(--muted);padding:10px 4px}.nav button.active{color:var(--cyan);background:#4bd6d014;border-radius:15px}
+.chart{height:210px;width:100%;display:block;background:linear-gradient(180deg,#0d333533,#12101d);border-radius:15px;border:1px solid var(--line)}.metricrow{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.metric{border:1px solid var(--line);border-radius:15px;padding:13px;background:#ffffff08}.metric small{display:block;color:var(--muted);margin-bottom:7px}.metric strong{font-size:16px}.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}.day{padding:10px 2px;text-align:center;border-radius:10px;background:#ffffff08;font-size:11px;min-height:47px}.day.win{background:#159d8050;color:#7ce6c7}.day.loss{background:#c74e5c55;color:#ff9da5}
+@media(min-width:700px){.grid{grid-template-columns:repeat(4,1fr)}main{padding-top:20px}.coins{grid-template-columns:repeat(6,1fr)}}
+</style></head>
+<body>
+<header><div><h1>HAMIR <span class="purple">AI</span></h1><div class="sub">پنل مدیریت و تحلیل بازار</div></div><span class="tag">نسخه آزمایشی رابط کاربری</span></header>
+<main>
+<div class="notice">حالت آزمایشی رابط کاربری — اطلاعات معاملات و نمودارهای نمایشی، داده زنده نیستند. موتور سیگنال و ارسال کانال تا تأیید سودآوری استراتژی غیرفعال است.</div>
+<section id="home" class="section active">
+<h2>داشبورد اصلی</h2>
+<div class="grid">
+<button class="tile" onclick="openPage('analysis')"><b>📈 سیگنال و تحلیل</b><span>انتخاب ارز و تحلیل تکنیکال</span></button>
+<button class="tile" onclick="openPage('reports')"><b>📊 گزارشات</b><span>نتایج، وین‌ریت و تقویم عملکرد</span></button>
+<button class="tile" onclick="openPage('management')"><b>⚙️ مدیریت</b><span>مدیریت ربات و کانال</span></button>
+<button class="tile" onclick="openPage('history')"><b>🕘 تاریخچه سیگنال</b><span>فعال و بسته‌شده</span></button>
+</div>
+<div class="glass"><div class="row"><b>وضعیت موتور تحلیل</b><span class="tag red">قفل ایمنی فعال</span></div><p class="muted">تا زمان مثبت‌شدن امید ریاضی خارج از نمونه و گذر از آزمون کاغذی، سیگنال معاملاتی واقعی صادر نمی‌شود.</p></div>
+</section>
+<section id="analysis" class="page">
+<div class="row"><button onclick="openPage('home')">← بازگشت</button><span class="tag">تحلیل بازار</span></div>
+<div class="row" style="margin:15px 0"><button class="gold" onclick="smartPick()">✦ انتخاب هوشمند بهترین ارز</button><button onclick="openPage('history')">تاریخچه ↗</button></div>
+<button class="primary" disabled title="تا تأیید استراتژی غیرفعال است">صدور سیگنال — فعلاً غیرفعال</button>
+<p class="tiny">برای طراحی رابط، ارزها قابل انتخاب‌اند؛ انتخاب هوشمند فعلاً فقط انتخاب نمونه نمایشی است و تحلیل زنده انجام نمی‌دهد.</p>
+<div class="row"><h2>انتخاب رمز ارز</h2><span id="selectedCount" class="tag">۰ انتخاب</span></div>
+<div id="coins" class="coins"></div>
+</section>
+<section id="signal" class="page">
+<div class="row"><button onclick="openPage('analysis')">← بازگشت</button><span class="tag">نمونه نمایشی</span></div>
+<h2>جزئیات سیگنال — داده ساختگی</h2>
+<svg class="chart" viewBox="0 0 600 210" preserveAspectRatio="none" aria-label="نمودار نمایشی، نه قیمت زنده"><g stroke="#ffffff18"><path d="M0 40H600M0 90H600M0 140H600M0 190H600"/></g><path d="M0 130 L35 120 L70 137 L105 92 L140 100 L175 75 L210 93 L245 62 L280 84 L315 54 L350 75 L385 40 L420 66 L455 58 L490 35 L525 50 L560 24 L600 42" fill="none" stroke="#4bd6d0" stroke-width="2"/><path d="M0 110H600" stroke="#f0c85e" stroke-dasharray="7 5" stroke-width="2"/><text x="590" y="103" fill="#f0c85e" text-anchor="end" font-size="12">Entry (demo)</text></svg>
+<div class="metricrow" style="margin-top:12px"><div class="metric"><small>نماد / جهت</small><strong>BTCUSDT · LONG</strong></div><div class="metric"><small>لوریج نمونه</small><strong>۱۰×</strong></div><div class="metric"><small>نقطه ورود</small><strong>—</strong></div><div class="metric"><small>حد ضرر</small><strong class="red">—</strong></div></div>
+<p class="tiny">تارگت‌ها و درصدهای سود/ضرر تا اتصال موتور تأییدشده نمایش داده نمی‌شوند.</p>
+</section>
+<section id="history" class="page">
+<div class="row"><button onclick="openPage('analysis')">← بازگشت</button><h2>تاریخچه سیگنال‌ها</h2></div>
+<div class="grid"><div class="metric"><small>کل سیگنال‌ها</small><strong>۰</strong></div><div class="metric"><small>فعال</small><strong>۰</strong></div><div class="metric"><small>بسته‌شده</small><strong>۰</strong></div><div class="metric"><small>وین‌ریت</small><strong>—</strong></div></div>
+<div class="glass"><p class="muted">هنوز سیگنال واقعی ثبت نشده است. تاریخچه فقط پس از فعال‌سازی امن موتور و ذخیره‌سازی پایدار پر خواهد شد.</p></div>
+</section>
+<section id="reports" class="page">
+<div class="row"><button onclick="openPage('home')">← بازگشت</button><h2>گزارشات</h2></div>
+<button class="tile" style="width:100%;margin-bottom:10px" onclick="openPage('closedReport')"><b>گزارش سیگنال‌ها</b><span>فقط نتایج نهایی سیگنال‌های بسته‌شده</span></button>
+<button class="tile" style="width:100%" onclick="openPage('performance')"><b>گزارش عملکرد و وین‌ریت</b><span>وین‌ریت کلی و تقویم روزانه</span></button>
+</section>
+<section id="closedReport" class="page"><button onclick="openPage('reports')">← بازگشت</button><h2>گزارش سیگنال‌های بسته‌شده</h2><div class="glass muted">گزارش نهایی پس از ثبت و بسته‌شدن سیگنال‌های واقعی نمایش داده می‌شود.</div></section>
+<section id="performance" class="page"><button onclick="openPage('reports')">← بازگشت</button><h2>عملکرد و وین‌ریت</h2><div class="glass"><small class="muted">وین‌ریت کلی</small><div class="stat">—</div><p class="tiny">تا ثبت معاملات نهایی قابل محاسبه نیست.</p></div><div class="glass"><h2>تقویم عملکرد</h2><div class="calendar" id="calendar"></div></div></section>
+<section id="management" class="page"><button onclick="openPage('home')">← بازگشت</button><h2>مدیریت</h2><div class="grid"><button class="tile" onclick="openPage('users')"><b>کاربران</b><span>مدیریت دسترسی‌ها</span></button><button class="tile" onclick="openPage('errors')"><b>خطاها و تحلیل</b><span>گزارش سلامت ربات</span></button><button class="tile" onclick="openPage('channel')"><b>مدیریت کانال</b><span>وضعیت انتشار</span></button></div></section>
+<section id="users" class="page"><button onclick="openPage('management')">← بازگشت</button><h2>کاربران</h2><div class="glass muted">مدیریت کاربران پس از افزودن احراز هویت و پایگاه داده فعال می‌شود.</div></section>
+<section id="errors" class="page"><button onclick="openPage('management')">← بازگشت</button><h2>گزارش خطاها و سلامت</h2><div class="glass"><div class="row"><span>اتصال داده بازار</span><span class="tag">نیازمند مانیتورینگ سرور</span></div><div class="row"><span>موتور استراتژی</span><span class="tag red">غیرفعال</span></div><div class="row"><span>ارسال تلگرام</span><span class="tag">غیرفعال</span></div></div></section>
+<section id="channel" class="page"><button onclick="openPage('management')">← بازگشت</button><h2>مدیریت کانال</h2><div class="glass">انتشار کانال قفل است. پس از تأیید استراتژی، دسترسی ارسال با مجوز جداگانه اضافه می‌شود.</div></section>
+</main>
+<nav class="bottom"><div class="nav"><button id="nav-home" class="active" onclick="openPage('home')">⌂<br>خانه</button><button id="nav-reports" onclick="openPage('reports')">▤<br>گزارشات</button><button id="nav-management" onclick="openPage('management')">⚙<br>مدیریت</button></div></nav>
+<script>
+const symbols=("BTC ETH BNB SOL XRP ADA DOGE TRX TON LINK AVAX DOT LTC BCH UNI NEAR APT ARB OP SUI SEI INJ ATOM FIL ETC XLM HBAR ICP RENDER FET TAO WIF PEPE SHIB BONK FLOKI AAVE MKR CRV LDO IMX GRT ALGO VET EOS XMR KAS TIA JUP PYTH JTO ONDO ENA PENDLE RUNE ZEC HYPE").split(" ").map(x=>x+"USDT");
+const selected=new Set();
+function renderCoins(){document.getElementById('coins').innerHTML=symbols.map(s=>'<button class="coin '+(selected.has(s)?'selected':'')+'" onclick="toggleCoin(\''+s+'\')">'+s.replace('USDT','')+'</button>').join('');document.getElementById('selectedCount').textContent=selected.size+' انتخاب';}
+function toggleCoin(s){selected.has(s)?selected.delete(s):selected.add(s);renderCoins()}
+function smartPick(){selected.clear();selected.add('BTCUSDT');renderCoins();alert('BTCUSDT فقط به‌عنوان انتخاب نمایشی انتخاب شد؛ تحلیل هوشمند زنده هنوز فعال نیست.')}
+function openPage(id){document.querySelectorAll('.page,.section').forEach(x=>x.classList.remove('active'));document.getElementById(id)?.classList.add('active');['home','reports','management'].forEach(x=>document.getElementById('nav-'+x)?.classList.toggle('active',id===x||(x==='reports'&&['closedReport','performance'].includes(id))||(x==='management'&&['users','errors','channel'].includes(id))));window.scrollTo(0,0)}
+document.getElementById('calendar').innerHTML=Array.from({length:35},(_,i)=>'<div class="day">'+(i<31?i+1:'')+'</div>').join('');
+renderCoins();
+</script></body></html>
