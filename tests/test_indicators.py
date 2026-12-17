@@ -56,3 +56,12 @@ def test_optimized_ema_series_matches_scalar_ema():
     from hamir_ai.indicators import _ema_series
     values = [float((i * 7) % 19) for i in range(250)]
     assert _ema_series(values, 26)[-1] == ema(values, 26)
+
+
+def test_indicator_validation_rejects_malformed_ohlcv():
+    from hamir_ai.indicators import calculate_indicators
+    import pytest
+    candles = make_candles()
+    malformed = candles[-1].model_copy(update={"high": candles[-1].low - 1})
+    with pytest.raises(ValueError, match="invalid OHLCV"):
+        calculate_indicators(candles[:-1] + [malformed])
