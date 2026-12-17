@@ -49,6 +49,18 @@ def ema(values: list[float], period: int) -> float:
     return result
 
 
+def _ema_series(values: list[float], period: int) -> list[float]:
+    if period < 1 or len(values) < period:
+        raise ValueError("not enough values for EMA series")
+    alpha = 2.0 / (period + 1)
+    current = sum(values[:period]) / period
+    result = [current]
+    for value in values[period:]:
+        current = alpha * value + (1 - alpha) * current
+        result.append(current)
+    return result
+
+
 def rsi(values: list[float], period: int = 14) -> float:
     if period < 1 or len(values) <= period:
         raise ValueError("not enough values for RSI")
@@ -157,8 +169,12 @@ def calculate_indicators(candles: list[Candle]) -> IndicatorSnapshot:
     macd_line = fast - slow
     # Signal line is computed from the full historical MACD series to avoid
     # treating only the final point as a complete signal history.
-    macd_series = [ema(closes[:i + 1], 12) - ema(closes[:i + 1], 26)
-                   for i in range(25, len(closes))]
+    ema12_series = _ema_series(closes, 12)
+    ema26_series = _ema_series(closes, 26)
+    macd_series = [
+        fast_value - slow_value
+        for fast_value, slow_value in zip(ema12_series[-len(ema26_series):], ema26_series)
+    ]
     signal = ema(macd_series, 9)
     upper, middle, lower = bollinger(closes, 20, 2.0)
     return IndicatorSnapshot(
