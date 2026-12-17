@@ -4,7 +4,7 @@ Read-only crypto futures market scanner foundation for TheTrueTrade.
 
 ## Current status
 
-This repository is **not a live signal bot and does not place trades**. The current workflow validates code, reads live market data, checks order books for the 20 highest quote-volume markets, and probes 15m/30m/1h candle history. The exchange returned HTTP 400 for a 10m candle request in the latest probe, so 10m is not treated as supported. Indicator snapshots are calculated only after closed-candle continuity checks. Strategy, signal publishing, trade lifecycle tracking, and performance reporting remain disabled until separately implemented and tested.
+This repository is **research/paper-backtest only**. It does not publish Telegram signals or place trades. GitHub Actions runs unit tests, a read-only live market-data smoke test, and a historical HSLTC backtest. The latest 30-day baseline generated 757 candidate trades on five symbols, but all TP1/TP2/TP3 scenarios had negative net expectancy and profit factor below 1, including the chronological out-of-sample segment. The strategy therefore FAILS its profitability gate and must not be used for live signals. See `docs/BACKTEST_METHODOLOGY.md` for assumptions, limitations, and activation criteria.
 
 ## Data integration
 
@@ -42,9 +42,9 @@ python -m hamir_ai.main
 
 ## GitHub Actions
 
-The workflow runs tests and a read-only market/candle smoke test manually or every 15 minutes. It does not publish Telegram messages or submit orders.
+GitHub Actions runs the read-only market/candle smoke test and historical backtest on pushes and scheduled/manual triggers. Neither workflow publishes Telegram messages or submits orders.
 
-## Planned gates before strategy activation
+## Mandatory gates before strategy activation
 
 1. Confirm live response schemas and supported candle resolutions.
 2. Validate candle completeness, timezone, timestamp units, and duplicate handling.
