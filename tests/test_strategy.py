@@ -30,7 +30,7 @@ def test_liquidity_sweep_displacement_fvg_retest_long():
     rows += [
         (99.9, 100.0, 99.2, 99.85),
         (99.9, 100.1, 99.8, 100.0),
-        (100.0, 101.2, 100.9, 101.1),
+        (100.9, 102.2, 100.8, 102.1),
         (101.0, 101.5, 100.95, 101.3),
         (100.65, 100.90, 100.30, 100.80),
     ]
@@ -47,6 +47,8 @@ def test_no_sweep_means_no_setup():
 
 
 def test_bad_ohlc_rejected():
-    rows = [(100, 99, 98, 100)] * 230
-    bars = make_candles(rows)
-    assert evaluate_hsltc(bars, [], bars) is None
+    from hamir_ai.strategy import _valid_series
+    invalid = Candle.model_construct(
+        timestamp=1_700_000_000, open=100, high=99, low=98, close=100, volume=100
+    )
+    assert not _valid_series([invalid, invalid.model_copy(update={"timestamp": 1_700_000_900})])
