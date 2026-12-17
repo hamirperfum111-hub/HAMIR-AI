@@ -52,3 +52,22 @@ def test_bad_ohlc_rejected():
         timestamp=1_700_000_000, open=100, high=99, low=98, close=100, volume=100
     )
     assert not _valid_series([invalid, invalid.model_copy(update={"timestamp": 1_700_000_900})])
+
+
+def test_liquidity_sweep_displacement_fvg_retest_short():
+    rows = []
+    for _ in range(30):
+        rows.append((100, 100.3, 99.7, 100.05))
+    # Sweep above the range, bearish displacement, then FVG retest rejection.
+    rows += [
+        (100.1, 100.8, 100.0, 100.2),
+        (100.2, 100.4, 99.9, 100.0),
+        (99.1, 99.2, 97.8, 97.9),
+        (98.0, 98.3, 97.7, 97.85),
+        (98.0, 98.2, 97.9, 97.95),
+    ]
+    bars = make_candles(rows)
+    setup = _find_liquidity_setup(bars, 0.5, sweep_lookback=20, max_age=10)
+    assert setup is not None
+    assert setup.side == "SHORT"
+    assert setup.fvg_high > setup.fvg_low
