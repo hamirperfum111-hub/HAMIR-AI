@@ -13,6 +13,27 @@ Status: research implementation; not a validated trading system.
 - At most one open position per symbol; a new signal is not evaluated during the holding window.
 - Maximum holding period is four 15m bars (one hour).
 
+## Current setup logic (revised 2026-12-17)
+
+- The 1h EMA50/EMA200 regime and 30m EMA20/EMA50 alignment must agree.
+- The 15m structure is assessed using confirmed pivots only; opposing HH/HL
+  versus LH/LL structure blocks the setup.
+- A 15m entry requires a fresh five-bar breakout or EMA20 pullback/reclaim.
+- A close beyond the relevant Bollinger envelope is rejected as a chase entry.
+- Existing EMA20, rolling 24h VWAP, MACD, RSI, ADX and relative-volume checks
+  remain part of the confluence score.
+- A nearby confirmed swing can define stop invalidation with an ATR buffer;
+  otherwise an ATR stop is used.
+- The setup is rejected if the nearest opposing swing leaves insufficient
+  room for TP1, or if TP1 reward/risk is below the minimum gate.
+- No live order-book, funding or open-interest score is included in this
+  historical strategy version. These data are not yet aligned historically
+  to each decision timestamp.
+
+The detailed comparison with the older Claude reference and the reasons for
+not copying its unvalidated live-snapshot rules are in
+`docs/STRATEGY_REVIEW.md`.
+
 ## Initial assumptions (must be replaced with actual account fee schedule)
 
 - Fee: 6 basis points per side.
