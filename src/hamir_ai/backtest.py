@@ -23,6 +23,7 @@ class Trade:
     symbol: str
     side: str
     score: int
+    setup_type: str
     reasons: tuple[str, ...]
     signal_time: int
     entry_time: int
@@ -111,7 +112,7 @@ def simulate_symbol(
             for target in targets
         ]
         trades.append(Trade(
-            symbol, candidate.side, candidate.score, candidate.reasons,
+            symbol, candidate.side, candidate.score, candidate.setup_type, candidate.reasons,
             signal_bar.timestamp, entry_bar.timestamp, entry, stop,
             targets[0], targets[1], targets[2],
             results[0][0], results[0][1], results[1][0], results[1][1],
@@ -197,6 +198,7 @@ def metrics(trades: list[Trade]) -> dict:
         },
         "by_symbol": _group_metrics(trades, "symbol"),
         "by_direction": _group_metrics(trades, "side"),
+        "by_setup_type": _group_metrics(trades, "setup_type"),
         "by_score": {
             "75-84": _group_metrics([t for t in trades if 75 <= t.score <= 84], "symbol"),
             "85-100": _group_metrics([t for t in trades if 85 <= t.score <= 100], "symbol"),
@@ -264,7 +266,7 @@ async def run_live_historical_backtest() -> dict:
         symbol = contract.market_symbol
         try:
             histories = {}
-            target_history = {"15": 2880, "30": 1440, "60": 720}
+            target_history = {"15": 5760, "30": 2880, "60": 1440}
             for resolution in ("15", "30", "60"):
                 histories[resolution] = await fetch_history(
                     client, symbol, resolution, target_history[resolution], now
