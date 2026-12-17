@@ -85,7 +85,7 @@ async def run() -> None:
         if selected:
             symbol = selected[0].market_symbol
             now = int(time.time())
-            for resolution in ("10", "15", "30", "60"):
+            for resolution in ("15", "30", "60"):
                 interval_seconds = int(resolution) * 60
                 requested = 250
                 candles = await client.get_candles(
