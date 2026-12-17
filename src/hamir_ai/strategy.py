@@ -61,8 +61,8 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
         return None
 
     last_index = len(candles) - 1
-    # Search recent sweep candles, oldest first; the most recent valid setup wins.
-    for sweep_i in range(max(sweep_lookback, last_index - max_age - 3), last_index - 2):
+    # Search newest first so a stale older pattern cannot mask the latest setup.
+    for sweep_i in range(last_index - 3, max(sweep_lookback, last_index - max_age - 3) - 1, -1):
         sweep = candles[sweep_i]
         prior = candles[sweep_i - sweep_lookback:sweep_i]
         if len(prior) != sweep_lookback:
@@ -95,7 +95,8 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
                 if last_index <= disp_i:
                     continue
                 last = candles[-1]
-                if last.low <= midpoint and last.close > midpoint and last.close > last.open:
+                if (fvg_low <= last.low <= midpoint
+                        and last.close > midpoint and last.close > last.open):
                     return _Setup(side, sweep_i, disp_i, fvg_low, fvg_high, sweep.low)
             else:
                 if disp.close >= disp.open or disp_i < 2:
@@ -107,7 +108,8 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
                 if last_index <= disp_i:
                     continue
                 last = candles[-1]
-                if last.high >= midpoint and last.close < midpoint and last.close < last.open:
+                if (midpoint <= last.high <= fvg_high
+                        and last.close < midpoint and last.close < last.open):
                     return _Setup(side, sweep_i, disp_i, fvg_low, fvg_high, sweep.high)
     return None
 
