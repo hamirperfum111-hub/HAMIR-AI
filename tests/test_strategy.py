@@ -1,61 +1,52 @@
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import _entry_trigger, _structure, evaluate_hsltc
+from hamir_ai.strategy import _find_liquidity_setup, evaluate_hsltc
 
 
-def candles_from_closes(closes, *, step=900, volume=100):
-    result = []
-    for i, close in enumerate(closes):
-        result.append(Candle(
-            timestamp=1_700_000_000 + i * step,
-            open=close - 0.05,
-            high=close + 0.15,
-            low=close - 0.15,
-            close=close,
-            volume=volume,
-        ))
-    return result
+def make_candles(rows, step=900):
+    return [
+        Candle(timestamp=1_700_000_000 + i * step, open=o, high=h, low=l, close=c, volume=100)
+        for i, (o, h, l, c) in enumerate(rows)
+    ]
 
 
-def test_structure_uses_only_confirmed_pivots_and_detects_higher_lows():
-    # A smooth rising series with alternating pullbacks produces confirmed pivots.
-    closes = [100 + i * 0.08 + (0.25 if i % 8 < 4 else -0.25) for i in range(120)]
-    result = _structure(candles_from_closes(closes))
-    assert result.last_swing_high is not None
-    assert result.last_swing_low is not None
-    assert result.trend in (-1, 0, 1)
-
-
-def test_entry_trigger_rejects_no_breakout_or_reclaim():
-    closes = [100 + i * 0.1 for i in range(220)]
-    bars = candles_from_closes(closes)
-    from hamir_ai.indicators import calculate_indicators
-    snapshot = calculate_indicators(bars)
-    assert not _entry_trigger(bars, snapshot, "LONG")
-
-
-def test_entry_trigger_accepts_fresh_five_bar_breakout():
-    closes = [100 + i * 0.01 for i in range(220)]
-    closes[-1] += 1.0
-    bars = candles_from_closes(closes)
-    from hamir_ai.indicators import calculate_indicators
-    snapshot = calculate_indicators(bars)
-    assert _entry_trigger(bars, snapshot, "LONG")
-
-
-def test_flat_market_never_produces_signal():
-    flat15 = candles_from_closes([100.0] * 260)
-    flat30 = candles_from_closes([100.0] * 260, step=1800)
-    flat60 = candles_from_closes([100.0] * 260, step=3600)
-    assert evaluate_hsltc(flat15, flat30, flat60) is None
-
-
-def test_strategy_rejects_invalid_targets():
-    bars15 = candles_from_closes([100 + i * 0.1 for i in range(260)])
-    bars30 = candles_from_closes([100 + i * 0.1 for i in range(260)], step=1800)
-    bars60 = candles_from_closes([100 + i * 0.1 for i in range(260)], step=3600)
+def test_rejects_invalid_target_order():
+    rows = [(100+i*.02, 100.2+i*.02, 99.8+i*.02, 100.05+i*.02) for i in range(230)]
+    bars15 = make_candles(rows)
+    bars1h = make_candles(rows, step=3600)
     try:
-        evaluate_hsltc(bars15, bars30, bars60, tp1_pct=0.02, tp2_pct=0.01)
+        evaluate_hsltc(bars15, [], bars1h, tp1_pct=.02, tp2_pct=.01)
     except ValueError:
         pass
     else:
         raise AssertionError("invalid target ordering must fail closed")
+
+
+def test_liquidity_sweep_displacement_fvg_retest_long():
+    rows = []
+    # Stable range establishes liquidity pool.
+    for i in range(30):
+        rows.append((100, 100.3, 99.7, 100.05))
+    # Sweep below range low, then bullish displacement with FVG.
+    rows += [
+        (99.9, 100.0, 99.2, 99.85),
+        (99.9, 100.1, 99.8, 100.0),
+        (100.0, 101.2, 100.9, 101.1),
+        (101.0, 101.5, 100.95, 101.3),
+        (101.25, 101.35, 100.95, 101.15),
+    ]
+    bars = make_candles(rows)
+    setup = _find_liquidity_setup(bars, 0.5, sweep_lookback=20, max_age=10)
+    assert setup is not None
+    assert setup.side == "LONG"
+    assert setup.fvg_high > setup.fvg_low
+
+
+def test_no_sweep_means_no_setup():
+    rows = [(100, 100.2, 99.8, 100.05) for _ in range(40)]
+    assert _find_liquidity_setup(make_candles(rows), .5) is None
+
+
+def test_bad_ohlc_rejected():
+    rows = [(100, 99, 98, 100)] * 230
+    bars = make_candles(rows)
+    assert evaluate_hsltc(bars, [], bars) is None
