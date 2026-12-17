@@ -51,3 +51,12 @@ GitHub Actions runs the read-only market/candle smoke test and historical backte
 3. Add deterministic indicator and multi-timeframe tests.
 4. Add risk sizing, fee/slippage/funding-aware backtests, and conservative TP/SL collision handling.
 5. Run paper-only forward tests and review metrics before any signal publication.
+
+
+## Telegram bot (read-only deployment)
+
+A polling bot is available with `python -m hamir_ai.telegram_bot` (or `hamir-telegram`). It provides /start, /status, /scan and /report. Market scanning is restricted to Telegram user IDs listed in `TELEGRAM_ADMIN_IDS`. The bot does not place orders and does not publish to the channel; `TELEGRAM_PUBLISH_ENABLED` defaults to false and the strategy remains research-only.
+
+### Deploy as a persistent worker
+
+The repository includes a Dockerfile and Render Blueprint. Deploy the repository as a background worker, then set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_IDS` in the host's secret environment. Configure TheTrueTrade API credentials only if required for read-only market-data routes. Do not enable trade or withdrawal permissions. A successful GitHub Actions run does not mean the persistent Telegram worker has been deployed; deployment health must be verified separately.
