@@ -19,6 +19,7 @@ class SignalCandidate:
     entry_reference: float
     stop: float
     targets: tuple[float, float, float]
+    setup_type: str
     reasons: tuple[str, ...]
 
 
@@ -77,7 +78,7 @@ def _structure(candles: list[Candle], lookback: int = 80) -> _Structure:
     )
 
 
-def _entry_trigger(candles: list[Candle], snapshot: IndicatorSnapshot, side: str) -> bool:
+def _entry_trigger(candles: list[Candle], snapshot: IndicatorSnapshot, side: str) -> str | None:
     """Require a fresh five-bar break or a pullback/reclaim around EMA20."""
     if len(candles) < 6 or snapshot.atr14 <= 0:
         return False
@@ -108,7 +109,13 @@ def _entry_trigger(candles: list[Candle], snapshot: IndicatorSnapshot, side: str
             and max(c.high for c in candles[-4:-1]) >= snapshot.ema20 - 0.20 * snapshot.atr14
             and previous.close < snapshot.ema20
         )
-    return breakout or reclaim or pullback_hold
+    if breakout:
+        return "BREAKOUT"
+    if reclaim:
+        return "EMA20_RECLAIM"
+    if pullback_hold:
+        return "EMA20_PULLBACK_HOLD"
+    return None
 
 
 def evaluate_hsltc(
@@ -150,7 +157,8 @@ def evaluate_hsltc(
     structure = _structure(candles_15m)
     if structure.trend == (-1 if side == "LONG" else 1):
         return None
-    if not _entry_trigger(candles_15m, s15, side):
+    setup_type = _entry_trigger(candles_15m, s15, side)
+    if setup_type is None:
         return None
 
     # Reject late entries that have already expanded beyond the Bollinger envelope.
@@ -174,7 +182,7 @@ def evaluate_hsltc(
             (8, s15.adx14 >= min_adx, "ADX trend-strength filter"),
             (4, volume_confirm, "15m volume expansion"),
             (5, structure.trend == 1, "15m higher-high / higher-low structure"),
-            (4, True, "15m breakout or EMA20 pullback-reclaim trigger"),
+            (4, True, f"15m {setup_type.lower()} trigger"),
         )
         swing = structure.last_swing_low
         obstacle = structure.next_resistance
@@ -189,7 +197,7 @@ def evaluate_hsltc(
             (8, s15.adx14 >= min_adx, "ADX trend-strength filter"),
             (4, volume_confirm, "15m volume expansion"),
             (5, structure.trend == -1, "15m lower-high / lower-low structure"),
-            (4, True, "15m breakdown or EMA20 pullback-rejection trigger"),
+            (4, True, f"15m {setup_type.lower()} trigger"),
         )
         swing = structure.last_swing_high
         obstacle = structure.next_support
@@ -230,4 +238,4 @@ def evaluate_hsltc(
     if reward_distance / risk_distance < 1.25:
         return None
 
-    return SignalCandidate(side, score, entry, stop, targets, reasons)
+    return SignalCandidate(side, score, entry, stop, targets, setup_type, reasons)
