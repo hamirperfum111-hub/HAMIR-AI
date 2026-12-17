@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     t3_api_secret: str | None = Field(default=None, repr=False)
     telegram_bot_token: str | None = Field(default=None, repr=False)
     telegram_channel_id: str | None = None
+    telegram_admin_ids: str = ""
+    telegram_publish_enabled: bool = False
     log_level: str = "INFO"
     scanner_max_spread_pct: float = 0.50
     scanner_require_two_sided_book: bool = True
