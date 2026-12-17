@@ -64,7 +64,7 @@ def test_liquidity_sweep_displacement_fvg_retest_short():
         (100.2, 100.4, 99.9, 100.0),
         (99.1, 99.2, 97.8, 97.9),
         (98.0, 98.3, 97.7, 97.85),
-        (99.7, 99.8, 99.3, 99.4),
+        (99.7, 99.8, 98.9, 99.0),
     ]
     bars = make_candles(rows)
     setup = _find_liquidity_setup(bars, 0.5, sweep_lookback=20, max_age=10)
