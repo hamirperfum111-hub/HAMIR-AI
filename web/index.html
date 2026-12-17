@@ -64,7 +64,7 @@ button{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:16
 </main>
 <nav class="bottom"><div class="nav"><button id="nav-home" class="active" onclick="openPage('home')">⌂<br>خانه</button><button id="nav-reports" onclick="openPage('reports')">▤<br>گزارشات</button><button id="nav-management" onclick="openPage('management')">⚙<br>مدیریت</button></div></nav>
 <script>
-const symbols=("BTC ETH BNB SOL XRP ADA DOGE TRX TON LINK AVAX DOT LTC BCH UNI NEAR APT ARB OP SUI SEI INJ ATOM FIL ETC XLM HBAR ICP RENDER FET TAO WIF PEPE SHIB BONK FLOKI AAVE MKR CRV LDO IMX GRT ALGO VET EOS XMR KAS TIA JUP PYTH JTO ONDO ENA PENDLE RUNE ZEC HYPE").split(" ").map(x=>x+"USDT");
+const symbols=("BTC ETH BNB SOL XRP ADA DOGE TRX TON LINK AVAX DOT LTC BCH UNI NEAR APT ARB OP SUI SEI INJ ATOM FIL ETC XLM HBAR ICP RENDER FET TAO WIF PEPE SHIB BONK FLOKI AAVE MKR CRV LDO IMX GRT ALGO VET EOS XMR KAS TIA JUP PYTH JTO ONDO ENA PENDLE RUNE undefined").split(" ").map(x=>x+"USDT");
 const selected=new Set();
 function renderCoins(){document.getElementById('coins').innerHTML=symbols.map(s=>'<button class="coin '+(selected.has(s)?'selected':'')+'" onclick="toggleCoin(\''+s+'\')">'+s.replace('USDT','')+'</button>').join('');document.getElementById('selectedCount').textContent=selected.size+' انتخاب';}
 function toggleCoin(s){selected.has(s)?selected.delete(s):selected.add(s);renderCoins()}
