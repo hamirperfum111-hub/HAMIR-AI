@@ -66,7 +66,7 @@ def test_empty_flat_history_does_not_create_false_signal():
 def test_chronological_split_keeps_simultaneous_signals_together():
     def trade(ts, symbol):
         return Trade(
-            symbol=symbol, side="LONG", score=80, reasons=(), signal_time=ts,
+            symbol=symbol, side="LONG", score=80, setup_type="BREAKOUT", reasons=(), signal_time=ts,
             entry_time=ts + 900, entry=100, stop=99, tp1=101, tp2=102, tp3=103,
             tp1_outcome="TP", tp1_net_return_pct=0.5,
             tp2_outcome="SL", tp2_net_return_pct=-1.0,
