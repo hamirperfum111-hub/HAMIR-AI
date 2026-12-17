@@ -28,7 +28,7 @@ def test_backtest_rejects_negative_costs():
 
 def test_closed_asof_excludes_unfinished_higher_timeframe_bars():
     bars = series(count=3, step=1800)
-    visible = closed_asof(bars, "30", bars[1].timestamp + 1800)
+    visible = closed_asof(bars, "30", bars[1].timestamp + 900)
     assert [bar.timestamp for bar in visible] == [bars[0].timestamp]
 
 
