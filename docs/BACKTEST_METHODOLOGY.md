@@ -47,7 +47,7 @@ not copying its unvalidated live-snapshot rules are in
 
 ## Data
 
-The workflow requests 1,200 15m, 600 30m, and 300 1h bars for the top five contracts by quote volume. Requests are split into 400-bar windows. Every history is deduplicated, sorted, filtered to closed bars, and rejected if timestamps are misaligned or contain gaps.
+The workflow requests 5,760 15m, 2,880 30m, and 1,440 1h bars (approximately 60 days) for the top five contracts by quote volume. Requests are split into 400-bar windows. Every history is deduplicated, sorted, filtered to closed bars, and rejected if timestamps are misaligned or contain gaps.
 
 ## Reported metrics
 
@@ -64,33 +64,30 @@ Each target scenario reports hit count, stop count, timeout count, win rate, net
 - A credible evaluation needs adequate trade count, out-of-sample and walk-forward splits, regime/symbol breakdown, paper-forward validation, and review of every false positive/false negative before signal publication.
 
 
-## 30-day baseline run (2026-12-17, corrected report)
+## Revised setup run (2026-12-17, 30-day diagnostic)
 
-The latest successful run (GitHub Actions run 50004501833, commit
-127720b703dd08e33da72f4cea129de0eee2cfa9) completed on five symbols
-(BTCUSDT, BTWUSDT, ETHUSDT, HYPEUSDT, ZECUSDT), with no history-fetch
-errors. It loaded 2,879 15m, 1,439 30m, and 719 1h closed candles per
-symbol and generated 758 candidate trades. The timestamp-based chronological
-split contains 530 in-sample and 228 out-of-sample trades.
+After adding confirmed market structure, breakout/pullback-reclaim entry
+triggers, swing-aware stop placement, Bollinger anti-chase filtering, and
+nearest opposing swing clearance, the first diagnostic run completed on five
+symbols with no history-fetch errors. It produced only 21 trades.
 
-| Scenario | All-sample win rate | Net expectancy / trade | Profit factor | Compounded max drawdown |
-|---|---:|---:|---:|---:|
-| TP1 | 49.21% | -0.2034% | 0.531 | 79.293% |
-| TP2 | 36.15% | -0.2140% | 0.581 | 81.091% |
-| TP3 | 33.77% | -0.2054% | 0.608 | 79.867% |
+| Scenario | Win rate | Net expectancy / trade | Profit factor |
+|---|---:|---:|---:|
+| TP1 | 9.52% | -0.4038% | 0.096 |
+| TP2 | 4.76% | -0.3924% | 0.122 |
+| TP3 | 4.76% | -0.3876% | 0.133 |
 
-Out-of-sample TP1 expectancy was -0.1769% per trade, win rate 43.42%,
-profit factor 0.541, and compounded max drawdown 33.985%. TP2 and TP3
-out-of-sample expectancy were also negative (-0.1736% and -0.1761%).
-All three target scenarios fail the profitability gate. Drawdown is an
-illustrative sequential compounded simulation of these non-overlapping
-per-symbol candidates, not an account-level portfolio simulation.
+The latest 30% timestamp-based out-of-sample segment contained six trades;
+all six stopped out. TP1 out-of-sample expectancy was -0.5418% per trade.
+This is a very small sample and does not justify tuning against these same
+30 days. It does show that the revised filters have not established an edge.
+The revised strategy remains NOT APPROVED for live signal publication.
 
-The earlier 757-trade/529 in-sample report is superseded. The split now uses
-unique signal timestamps so simultaneous signals across symbols cannot be
-separated between training and validation. This is a more defensible
-chronological boundary, but the sample remains small and is not proof of
-future performance.
+The next validation run extends history to approximately 60 days and reports
+performance by setup type (BREAKOUT, EMA20_RECLAIM, EMA20_PULLBACK_HOLD) so
+that setups can be assessed separately rather than hidden in an aggregate.
+Do not select a winning setup from this sample alone; require adequate
+out-of-sample trades and walk-forward confirmation.
 
 ## Activation gate
 
