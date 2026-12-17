@@ -72,3 +72,14 @@ def test_orderbook_accepts_object_levels():
     })
     assert book.bids == [[99.5, 2.0]]
     assert book.asks == [[100.5, 3.0]]
+
+
+def test_closed_candle_filter_excludes_forming_bar():
+    from hamir_ai.exchange.client import TheTrueTradeClient
+    from hamir_ai.exchange.models import Candle
+    candles = [
+        Candle(timestamp=900, open=1, high=2, low=1, close=2, volume=10),
+        Candle(timestamp=1800, open=2, high=3, low=2, close=3, volume=10),
+    ]
+    closed = TheTrueTradeClient.closed_candles(candles, "15", now=2700)
+    assert [c.timestamp for c in closed] == [900]
