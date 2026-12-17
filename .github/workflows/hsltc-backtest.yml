@@ -1,0 +1,44 @@
+name: HAMIR HSLTC historical backtest
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 2 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hamir-hsltc-backtest
+  cancel-in-progress: false
+
+jobs:
+  historical-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Unit tests
+        run: pytest -q
+      - name: Run read-only historical backtest
+        env:
+          T3_API_BASE_URL: https://apiv2.thetruetrade.io
+          T3_API_KEY: ${{ secrets.T3_API_KEY }}
+          T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
+        run: |
+          mkdir -p reports
+          python -m hamir_ai.backtest > reports/latest-backtest.json
+      - name: Upload backtest report
+        uses: actions/upload-artifact@v4
+        with:
+          name: hsltc-historical-backtest
+          path: reports/latest-backtest.json
+          retention-days: 30
