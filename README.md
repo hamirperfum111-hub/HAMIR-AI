@@ -4,7 +4,7 @@ Read-only crypto futures market scanner foundation for TheTrueTrade.
 
 ## Current status
 
-This repository is **research/paper-backtest only**. It does not publish Telegram signals or place trades. GitHub Actions runs unit tests, a read-only live market-data smoke test, and a historical HSLTC backtest. The latest 30-day baseline generated 757 candidate trades on five symbols, but all TP1/TP2/TP3 scenarios had negative net expectancy and profit factor below 1, including the chronological out-of-sample segment. The strategy therefore FAILS its profitability gate and must not be used for live signals. See `docs/BACKTEST_METHODOLOGY.md` for assumptions, limitations, and activation criteria.
+This repository is **research/paper-backtest only**. It does not publish Telegram signals or place trades. GitHub Actions runs unit tests, a read-only live market-data smoke test, and a historical HSLTC backtest. The latest 30-day baseline generated 758 candidate trades on five symbols, but all TP1/TP2/TP3 scenarios had negative net expectancy and profit factor below 1, including the chronological out-of-sample segment. The strategy therefore FAILS its profitability gate and must not be used for live signals. See `docs/BACKTEST_METHODOLOGY.md` for assumptions, limitations, and activation criteria.
 
 ## Data integration
 
