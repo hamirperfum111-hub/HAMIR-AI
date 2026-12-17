@@ -168,6 +168,19 @@ class TheTrueTradeClient:
         return self._parse_candles(payload)
 
     @staticmethod
+    def closed_candles(candles: list[Candle], resolution: str, now: int | None = None) -> list[Candle]:
+        """Return only fully closed candles for supported minute resolutions."""
+        minutes = int(resolution)
+        if minutes not in (1, 3, 5, 10, 15, 30, 60, 120, 240, 360, 720, 1440):
+            raise ValueError(f"unsupported candle resolution: {resolution}")
+        current = int(time.time()) if now is None else now
+        interval = minutes * 60
+        return [
+            candle for candle in candles
+            if candle.timestamp + interval <= current
+        ]
+
+    @staticmethod
     def _parse_candles(payload: Any) -> list[Candle]:
         if not isinstance(payload, dict):
             raise ValueError("Unexpected candle response")
