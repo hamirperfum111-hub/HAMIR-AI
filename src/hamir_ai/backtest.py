@@ -163,7 +163,7 @@ def _group_metrics(trades: list[Trade], group_key: str) -> dict:
     }
 
 
-def metrics(trades: list[Trade]) -> dict:
+def _core_metrics(trades: list[Trade]) -> dict:
     return {
         "signals": len(trades),
         "longs": sum(t.side == "LONG" for t in trades),
@@ -171,6 +171,19 @@ def metrics(trades: list[Trade]) -> dict:
         "tp1_scenario": _target_metrics(trades, 1),
         "tp2_scenario": _target_metrics(trades, 2),
         "tp3_scenario": _target_metrics(trades, 3),
+    }
+
+
+def metrics(trades: list[Trade]) -> dict:
+    ordered = sorted(trades, key=lambda trade: trade.signal_time)
+    split = int(len(ordered) * 0.70)
+    return {
+        **_core_metrics(ordered),
+        "chronological_validation": {
+            "split": "first 70% in-sample; latest 30% out-of-sample; time ordered",
+            "in_sample": _core_metrics(ordered[:split]),
+            "out_of_sample": _core_metrics(ordered[split:]),
+        },
         "by_symbol": _group_metrics(trades, "symbol"),
         "by_direction": _group_metrics(trades, "side"),
         "by_score": {
@@ -245,7 +258,14 @@ async def run_live_historical_backtest() -> dict:
                 histories[resolution] = await fetch_history(
                     client, symbol, resolution, target_history[resolution], now
                 )
-            histories_loaded[symbol] = {key: len(value) for key, value in histories.items()}
+            histories_loaded[symbol] = {
+                key: {
+                    "bars": len(value),
+                    "first_timestamp": value[0].timestamp,
+                    "last_timestamp": value[-1].timestamp,
+                }
+                for key, value in histories.items()
+            }
             all_trades.extend(simulate_symbol(
                 symbol, histories["15"], histories["30"], histories["60"]
             ))
