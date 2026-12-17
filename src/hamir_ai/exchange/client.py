@@ -181,6 +181,22 @@ class TheTrueTradeClient:
         ]
 
     @staticmethod
+    def validate_candle_series(
+        candles: list[Candle], resolution: str, minimum: int = 2
+    ) -> None:
+        """Fail closed on insufficient, misaligned, or gapped closed-candle data."""
+        interval = int(resolution) * 60
+        if len(candles) < minimum:
+            raise ValueError(f"need at least {minimum} candles; received {len(candles)}")
+        timestamps = [c.timestamp for c in candles]
+        if timestamps != sorted(timestamps) or len(timestamps) != len(set(timestamps)):
+            raise ValueError("candle timestamps must be strictly increasing")
+        if any(timestamp % interval != 0 for timestamp in timestamps):
+            raise ValueError("candle timestamps are not aligned to the requested interval")
+        if any((right - left) != interval for left, right in zip(timestamps, timestamps[1:])):
+            raise ValueError("candle history contains missing intervals")
+
+    @staticmethod
     def _parse_candles(payload: Any) -> list[Candle]:
         if not isinstance(payload, dict):
             raise ValueError("Unexpected candle response")
