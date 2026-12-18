@@ -11,6 +11,8 @@ services:
         value: https://apiv2.thetruetrade.io
       - key: TELEGRAM_PUBLISH_ENABLED
         value: "false"
+      - key: TELEGRAM_CHANNEL_ID
+        sync: false
       - key: LOG_LEVEL
         value: INFO
       - key: TELEGRAM_BOT_TOKEN
