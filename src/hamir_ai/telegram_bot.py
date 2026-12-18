@@ -19,7 +19,10 @@ from hamir_ai.scanner import ScannerConfig, eligible_contracts
 from hamir_ai.strategy import evaluate_hsltc
 
 log = logging.getLogger("hamir_ai.telegram")
-MAX_SCAN_SYMBOLS = 60
+MAX_SCAN_SYMBOLS = 100
+PUBLISH_INTERVAL_SECONDS = 300
+_published_signal_keys: set[str] = set()
+_publisher_task: asyncio.Task | None = None
 
 
 def _admin_ids() -> set[int]:
@@ -122,7 +125,9 @@ async def _scan_market() -> tuple[list[str], str]:
             f"{contract.market_symbol} | {candidate.side}\n"
             f"Entry: {candidate.entry_reference:.8g}\n"
             f"SL: {candidate.stop:.8g}\n"
-            f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in candidate.targets)
+            f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in candidate.targets) + "\\n"
+            f"Setup: {candidate.setup_type} | Score: {candidate.score}/100\\n"
+            f"Signal candle: {c15[-1].timestamp}"
         )
 
     results = await asyncio.gather(*(evaluate(c) for c in selected), return_exceptions=True)
@@ -188,10 +193,63 @@ async def _button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             await query.message.reply_text("اسکن ناموفق بود؛ لاگ سرور را بررسی کنید.")
 
 
+
+async def _channel_publisher(app: Application) -> None:
+    """Periodic publisher; disabled by default and deduplicated per closed 15m bar."""
+    if not settings.telegram_publish_enabled or not settings.telegram_channel_id:
+        log.info("Telegram channel publishing disabled or channel ID missing")
+        return
+    log.info("Telegram channel publisher started")
+    while True:
+        try:
+            signals, _ = await _scan_market()
+            for signal in signals:
+                lines = signal.splitlines()
+                symbol_side = lines[0].strip() if lines else signal[:80]
+                candle_line = next((line for line in lines if line.startswith("Signal candle:")), "")
+                key = f"{symbol_side}|{candle_line}"
+                if key in _published_signal_keys:
+                    continue
+                await app.bot.send_message(
+                    chat_id=settings.telegram_channel_id,
+                    text="🎯 HAMIR HUNTER | سیگنال تأییدشده\\n\\n" + signal,
+                    disable_web_page_preview=True,
+                )
+                _published_signal_keys.add(key)
+                if len(_published_signal_keys) > 5000:
+                    _published_signal_keys.clear()
+                    _published_signal_keys.add(key)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Channel scan/publish cycle failed")
+        await asyncio.sleep(PUBLISH_INTERVAL_SECONDS)
+
+
+async def _post_init(app: Application) -> None:
+    global _publisher_task
+    if settings.telegram_publish_enabled and settings.telegram_channel_id:
+        _publisher_task = asyncio.create_task(_channel_publisher(app))
+    else:
+        log.info("Channel publisher remains disabled; configure channel ID and explicit enable flag")
+
+
+async def _post_shutdown(app: Application) -> None:
+    global _publisher_task
+    if _publisher_task is not None:
+        _publisher_task.cancel()
+        try:
+            await _publisher_task
+        except asyncio.CancelledError:
+            pass
+        _publisher_task = None
+
+
 def build_application() -> Application:
     if not settings.telegram_bot_token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN is required to run the Telegram bot")
-    app = Application.builder().token(settings.telegram_bot_token).build()
+    app = (Application.builder().token(settings.telegram_bot_token)
+           .post_init(_post_init).post_shutdown(_post_shutdown).build())
     app.add_handler(CommandHandler("start", _start))
     app.add_handler(CommandHandler("status", _status))
     app.add_handler(CommandHandler("scan", _scan))
