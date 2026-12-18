@@ -14,3 +14,15 @@ def test_persistent_publisher_requires_explicit_strategy_approval(monkeypatch):
     assert _strategy_approved() is False
     monkeypatch.setenv("TELEGRAM_STRATEGY_APPROVED", "true")
     assert _strategy_approved() is True
+
+
+def test_publisher_never_scans_or_posts_without_strategy_approval(monkeypatch):
+    import asyncio
+    import hamir_ai.publisher as publisher
+
+    async def forbidden_scan():
+        raise AssertionError("locked publisher must not scan or send")
+
+    monkeypatch.setattr(publisher, "_scan_market", forbidden_scan)
+    monkeypatch.delenv("TELEGRAM_STRATEGY_APPROVED", raising=False)
+    assert asyncio.run(publisher.publish_once()) == 0
