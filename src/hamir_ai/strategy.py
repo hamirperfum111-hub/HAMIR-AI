@@ -121,24 +121,62 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
                     return _Setup(side, sweep_i, middle_i, fvg_low, fvg_high, sweep.high)
     return None
 
+def _structure_targets(
+    candles: list[Candle], side: str, entry: float, risk: float,
+    *, lookback: int = 160,
+) -> tuple[float, float, float]:
+    """Map targets to confirmed swing liquidity; use R-multiples if structure is sparse."""
+    if risk <= 0:
+        raise ValueError("risk must be positive")
+    window = candles[-lookback:]
+    pivots: list[float] = []
+    for i in range(2, len(window) - 2):
+        bar = window[i]
+        left, right = window[i - 2:i], window[i + 1:i + 3]
+        if side == "LONG" and all(bar.high > x.high for x in (*left, *right)):
+            if entry + 1.2 * risk <= bar.high <= entry + 4.0 * risk:
+                pivots.append(bar.high)
+        elif side == "SHORT" and all(bar.low < x.low for x in (*left, *right)):
+            if entry - 4.0 * risk <= bar.low <= entry - 1.2 * risk:
+                pivots.append(bar.low)
+    pivots = sorted(set(pivots), reverse=(side == "SHORT"))
+    direction = 1.0 if side == "LONG" else -1.0
+    targets: list[float] = []
+    for level in pivots:
+        if not targets or direction * (level - targets[-1]) >= 0.25 * risk:
+            targets.append(level)
+        if len(targets) == 3:
+            break
+    fallback_r = (1.5, 2.5, 3.5)
+    while len(targets) < 3:
+        candidate = entry + direction * fallback_r[len(targets)] * risk
+        if not targets or direction * (candidate - targets[-1]) > 0:
+            targets.append(candidate)
+    return (targets[0], targets[1], targets[2])
+
+
 def evaluate_hsltc(
     candles_15m: list[Candle],
     candles_30m: list[Candle],
     candles_1h: list[Candle],
     *,
     min_score: int = 75,
-    tp1_pct: float = 0.006,
-    tp2_pct: float = 0.009,
-    tp3_pct: float = 0.010,
+    tp1_pct: float | None = None,
+    tp2_pct: float | None = None,
+    tp3_pct: float | None = None,
     atr_stop_multiple: float = 1.2,
     min_adx: float = 18.0,
 ) -> SignalCandidate | None:
-    """Evaluate closed candles; 30m and legacy score args retained for API compatibility."""
-    del candles_30m, min_score, min_adx
+    """Evaluate closed candles; profit targets adapt to structure and trade risk.
+
+    Legacy percentage arguments remain accepted for API compatibility but do
+    not impose fixed-distance targets.
+    """
+    del candles_30m, min_score, min_adx, tp1_pct, tp2_pct, tp3_pct
     if not candles_15m or not candles_1h:
         return None
-    if not (0 < tp1_pct < tp2_pct <= tp3_pct < 0.1) or atr_stop_multiple <= 0:
-        raise ValueError("invalid target or stop parameters")
+    if atr_stop_multiple <= 0:
+        raise ValueError("invalid stop parameter")
     if not _valid_series(candles_15m) or not _valid_series(candles_1h):
         return None
     if len(candles_15m) < 220 or len(candles_1h) < 200:
@@ -166,15 +204,16 @@ def evaluate_hsltc(
     if bias == "LONG":
         stop = min(setup.sweep_extreme, last.low) - buffer
         risk = entry - stop
-        targets = tuple(entry * (1 + p) for p in (tp1_pct, tp2_pct, tp3_pct))
+        targets = _structure_targets(candles_15m, bias, entry, risk)
     else:
         stop = max(setup.sweep_extreme, last.high) + buffer
         risk = stop - entry
-        targets = tuple(entry * (1 - p) for p in (tp1_pct, tp2_pct, tp3_pct))
+        targets = _structure_targets(candles_15m, bias, entry, risk)
 
     if risk <= 0 or risk >= entry * 0.02:
         return None
-    if abs(targets[0] - entry) / risk < 1.2:
+    reward_r = [abs(target - entry) / risk for target in targets]
+    if reward_r[0] < 1.2 or any(b <= a for a, b in zip(reward_r, reward_r[1:])):
         return None
 
     reasons = (
@@ -183,6 +222,7 @@ def evaluate_hsltc(
         f"15m displacement and fair value gap at candle {setup.displacement_index}",
         "FVG midpoint retest and directional rejection",
         "stop placed beyond sweep extreme",
+        "targets mapped to confirmed swing liquidity with risk-multiple fallback",
     )
     return SignalCandidate(
         side=bias,
