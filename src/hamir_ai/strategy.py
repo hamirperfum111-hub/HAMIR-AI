@@ -156,6 +156,66 @@ def _structure_targets(
     return (targets[0], targets[1], targets[2])
 
 
+
+def _momentum_breakout(
+    candles: list[Candle], side: str, atr_value: float
+) -> SignalCandidate | None:
+    """Catch a fresh range expansion without chasing an already-extended candle.
+
+    This is a separate, testable continuation setup, not an indicator vote:
+    20-bar range break + strong close + relative volume expansion.
+    """
+    if len(candles) < 30 or atr_value <= 0:
+        return None
+    last = candles[-1]
+    prior = candles[-21:-1]
+    median_volume = sorted(c.volume for c in prior)[len(prior) // 2]
+    if median_volume <= 0 or last.volume < 1.5 * median_volume:
+        return None
+    candle_range = last.high - last.low
+    body = abs(last.close - last.open)
+    if candle_range < 1.2 * atr_value or body < 0.9 * atr_value:
+        return None
+    if side == "LONG":
+        breakout = max(c.high for c in prior)
+        if (last.close <= breakout or last.close <= last.open
+                or (last.high - last.close) / candle_range > 0.25
+                or last.close - breakout > 0.8 * atr_value):
+            return None
+        stop = last.low - max(0.15 * atr_value, last.close * 0.0005)
+        risk = last.close - stop
+    else:
+        breakout = min(c.low for c in prior)
+        if (last.close >= breakout or last.close >= last.open
+                or (last.close - last.low) / candle_range > 0.25
+                or breakout - last.close > 0.8 * atr_value):
+            return None
+        stop = last.high + max(0.15 * atr_value, last.close * 0.0005)
+        risk = stop - last.close
+    if risk <= 0 or risk >= last.close * 0.02:
+        return None
+    targets = _structure_targets(candles, side, last.close, risk)
+    reward_r = [abs(target - last.close) / risk for target in targets]
+    if reward_r[0] < 1.2 or any(b <= a for a, b in zip(reward_r, reward_r[1:])):
+        return None
+    return SignalCandidate(
+        side=side,
+        score=88,
+        entry_reference=last.close,
+        stop=stop,
+        targets=targets,
+        setup_type="MOMENTUM_EXPANSION_BREAKOUT",
+        reasons=(
+            "1h directional EMA50/EMA200 regime",
+            "15m close beyond the prior 20-candle range",
+            "15m displacement range and body expansion versus ATR",
+            "relative volume at least 1.5x prior 20-candle median",
+            "close in outer 25% of candle with limited breakout extension",
+            "stop beyond the impulse candle; targets mapped to swing liquidity",
+        ),
+    )
+
+
 def evaluate_hsltc(
     candles_15m: list[Candle],
     candles_30m: list[Candle],
@@ -203,7 +263,9 @@ def evaluate_hsltc(
     atr_value = atr(candles_15m[-100:], 14)
     setup = _find_liquidity_setup(candles_15m, atr_value)
     if setup is None or setup.side != bias:
-        return None
+        # Continuation hunter: a fresh, volume-confirmed range expansion can
+        # qualify without waiting for a full sweep/FVG retest sequence.
+        return _momentum_breakout(candles_15m, bias, atr_value)
 
     last = candles_15m[-1]
     entry = last.close
