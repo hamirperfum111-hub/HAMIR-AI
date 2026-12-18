@@ -85,7 +85,7 @@ async def _scan_market() -> tuple[list[str], str]:
         (c for c in contracts if c.target_volume and c.target_volume > 0),
         key=lambda c: c.target_volume or 0,
         reverse=True,
-    )[:60]
+    )[:MAX_SCAN_SYMBOLS]
     semaphore = asyncio.Semaphore(5)
 
     async def enrich(contract):
