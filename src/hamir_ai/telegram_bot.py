@@ -158,11 +158,11 @@ async def _scan_market() -> tuple[list[str], str]:
             return None
         entry, stop, targets = rebased
         return (
-            f"{contract.market_symbol} | {candidate.side}\\n"
-            f"Entry (order book): {entry:.8g}\\n"
-            f"SL: {stop:.8g}\\n"
-            f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in targets) + "\\n"
-            f"Setup: {candidate.setup_type} | Score: {candidate.score}/100\\n"
+            f"{contract.market_symbol} | {candidate.side}\n"
+            f"Entry (order book): {entry:.8g}\n"
+            f"SL: {stop:.8g}\n"
+            f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in targets) + "\n"
+            f"Setup: {candidate.setup_type} | Score: {candidate.score}/100\n"
             f"Signal candle: {c15[-1].timestamp}"
         )
 
