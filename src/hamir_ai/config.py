@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     telegram_webapp_url: str | None = "https://hamirperfum111-hub.github.io/HAMIR-AI/"
     telegram_publish_enabled: bool = False
     log_level: str = "INFO"
-    scanner_max_spread_pct: float = 0.50
+    scanner_max_spread_pct: float = 0.15
     scanner_require_two_sided_book: bool = True
 
 
