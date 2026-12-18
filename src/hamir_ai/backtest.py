@@ -61,7 +61,9 @@ def _simulate_target(
         target_hit = bar.high >= target if side == "LONG" else bar.low <= target
         # Intrabar order is unknown; conservative accounting gives stop priority.
         if stop_hit:
-            outcome, exit_price = "SL", stop
+            # A gap through the stop fills at the worse opening price, not the stop level.
+            gap_fill = min(stop, bar.open) if side == "LONG" else max(stop, bar.open)
+            outcome, exit_price = "SL", gap_fill
             break
         if target_hit:
             outcome, exit_price = "TP", target
