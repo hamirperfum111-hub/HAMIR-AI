@@ -92,8 +92,6 @@ async def run() -> None:
         print(f"SETUP={candidate.setup_type} | SCORE={candidate.score}/100")
         print("REASONS=" + " ; ".join(candidate.reasons))
         print("READ_ONLY_TEST | no order placed and no Telegram publication")
-    finally:
-        await client.aclose()
 
 
 if __name__ == "__main__":
