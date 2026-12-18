@@ -92,6 +92,9 @@ async def run() -> None:
         print(f"SETUP={candidate.setup_type} | SCORE={candidate.score}/100")
         print("REASONS=" + " ; ".join(candidate.reasons))
         print("READ_ONLY_TEST | no order placed and no Telegram publication")
+    except Exception:
+        logging.exception("XRPUSDT live strategy probe failed")
+        raise
 
 
 if __name__ == "__main__":
