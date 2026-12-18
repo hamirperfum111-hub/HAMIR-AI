@@ -1,4 +1,4 @@
-# HAMIR strategy review — simple price-action model
+# Hamir Sniper strategy review — simple price-action model
 
 ## Objective
 
