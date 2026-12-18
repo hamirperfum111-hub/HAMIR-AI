@@ -130,3 +130,16 @@ def test_strategy_reports_insufficient_history_reason():
     candidate = evaluate_hsltc(make_candles(rows), [], make_candles(rows, step=3600), diagnostics=diagnostics)
     assert candidate is None
     assert diagnostics and diagnostics[0].startswith('INSUFFICIENT_HISTORY')
+
+def test_strategy_keeps_unvalidated_momentum_and_countertrend_branches_disabled(monkeypatch):
+    import hamir_ai.strategy as strategy
+    rows = [(100+i*.02, 100.2+i*.02, 99.8+i*.02, 100.05+i*.02) for i in range(230)]
+    bars15 = make_candles(rows)
+    bars1h = make_candles(rows, step=3600)
+    monkeypatch.setattr(strategy, "_find_liquidity_setup", lambda *_args, **_kwargs: None)
+    def momentum_must_not_run(*_args, **_kwargs):
+        raise AssertionError("unvalidated momentum branch must remain disabled")
+    monkeypatch.setattr(strategy, "_momentum_breakout", momentum_must_not_run)
+    diagnostics = []
+    assert strategy.evaluate_hsltc(bars15, [], bars1h, diagnostics=diagnostics) is None
+    assert diagnostics == ["NO_VALID_LIQUIDITY_SWEEP_FVG_RETEST"]
