@@ -41,6 +41,14 @@ class Trade:
     tp3_net_return_pct: float
     mae_pct: float = 0.0
     mfe_pct: float = 0.0
+    stop_distance_pct: float = 0.0
+    stop_gap: bool = False
+    stop_gap_excess_pct: float = 0.0
+    same_bar_stop_target_collision: bool = False
+    bars_to_exit: int = 0
+    exit_price: float = 0.0
+    mae_before_exit_pct: float = 0.0
+    mfe_before_exit_pct: float = 0.0
 
 
 def closed_asof(candles: list[Candle], resolution: str, asof_timestamp: int) -> list[Candle]:
@@ -49,32 +57,57 @@ def closed_asof(candles: list[Candle], resolution: str, asof_timestamp: int) -> 
     return [c for c in candles if c.timestamp + interval <= asof_timestamp]
 
 
-def _simulate_target(
+def _simulate_target_details(
     bars: list[Candle], start_index: int, side: str, entry: float, stop: float, target: float,
     *, fee_bps: float, slippage_bps: float, max_hold_bars: int,
-) -> tuple[str, float]:
+) -> dict:
     direction = 1 if side == "LONG" else -1
     end = min(len(bars), start_index + max_hold_bars)
     outcome = "TIME"
     exit_price = bars[end - 1].close
-    for bar in bars[start_index:end]:
+    bars_to_exit = end - start_index
+    same_bar_collision = False
+    stop_gap = False
+    stop_gap_excess_pct = 0.0
+    for offset, bar in enumerate(bars[start_index:end], start=1):
         stop_hit = bar.low <= stop if side == "LONG" else bar.high >= stop
         target_hit = bar.high >= target if side == "LONG" else bar.low <= target
-        # Intrabar order is unknown; conservative accounting gives stop priority.
         if stop_hit:
-            # A gap through the stop fills at the worse opening price, not the stop level.
-            gap_fill = min(stop, bar.open) if side == "LONG" else max(stop, bar.open)
-            outcome, exit_price = "SL", gap_fill
+            same_bar_collision = target_hit
+            stop_gap = bar.open < stop if side == "LONG" else bar.open > stop
+            if stop_gap:
+                stop_gap_excess_pct = abs(bar.open - stop) / entry * 100
+            exit_price = min(stop, bar.open) if side == "LONG" else max(stop, bar.open)
+            outcome, bars_to_exit = "SL", offset
             break
         if target_hit:
-            outcome, exit_price = "TP", target
+            outcome, exit_price, bars_to_exit = "TP", target, offset
             break
     exit_fill = exit_price * (
         1 - slippage_bps / 10000 if side == "LONG" else 1 + slippage_bps / 10000
     )
     gross_pct = direction * (exit_fill - entry) / entry * 100
     net_pct = gross_pct - (2 * fee_bps) / 100
-    return outcome, net_pct
+    return {
+        "outcome": outcome,
+        "net_return_pct": net_pct,
+        "exit_price": exit_price,
+        "bars_to_exit": bars_to_exit,
+        "same_bar_stop_target_collision": same_bar_collision,
+        "stop_gap": stop_gap,
+        "stop_gap_excess_pct": stop_gap_excess_pct,
+    }
+
+
+def _simulate_target(
+    bars: list[Candle], start_index: int, side: str, entry: float, stop: float, target: float,
+    *, fee_bps: float, slippage_bps: float, max_hold_bars: int,
+) -> tuple[str, float]:
+    details = _simulate_target_details(
+        bars, start_index, side, entry, stop, target,
+        fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+    )
+    return details["outcome"], details["net_return_pct"]
 
 
 def _excursions(bars: list[Candle], side: str, entry: float) -> tuple[float, float]:
@@ -122,25 +155,43 @@ def simulate_symbol(
         if candidate.side == "SHORT" and (stop <= entry or targets[0] >= entry):
             i += 1
             continue
+        tp1_details = _simulate_target_details(
+            c15, i + 1, candidate.side, entry, stop, targets[0],
+            fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+        )
         results = [
+            (tp1_details["outcome"], tp1_details["net_return_pct"]),
             _simulate_target(
-                c15, i + 1, candidate.side, entry, stop, target,
+                c15, i + 1, candidate.side, entry, stop, targets[1],
                 fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
-            )
-            for target in targets
+            ),
+            _simulate_target(
+                c15, i + 1, candidate.side, entry, stop, targets[2],
+                fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+            ),
         ]
-        excursion_bars = []
-        for bar in c15[i + 1:min(len(c15), i + 1 + max_hold_bars)]:
-            excursion_bars.append(bar)
-            stop_hit = bar.low <= stop if candidate.side == "LONG" else bar.high >= stop
-            tp1_hit = bar.high >= targets[0] if candidate.side == "LONG" else bar.low <= targets[0]
-        mae_pct, mfe_pct = _excursions(excursion_bars, candidate.side, entry)
+        excursion_end = i + 1 + tp1_details["bars_to_exit"]
+        excursion_bars = c15[i + 1:excursion_end]
+        mae_pct, mfe_pct = _excursions(
+            c15[i + 1:min(len(c15), i + 1 + max_hold_bars)], candidate.side, entry
+        )
+        mae_before_exit, mfe_before_exit = _excursions(
+            excursion_bars, candidate.side, entry
+        )
         trades.append(Trade(
             symbol, candidate.side, candidate.score, candidate.setup_type, candidate.reasons,
             signal_bar.timestamp, entry_bar.timestamp, entry, stop,
             targets[0], targets[1], targets[2],
             results[0][0], results[0][1], results[1][0], results[1][1],
             results[2][0], results[2][1], mae_pct, mfe_pct,
+            stop_distance_pct=abs(entry - stop) / entry * 100,
+            stop_gap=tp1_details["stop_gap"],
+            stop_gap_excess_pct=tp1_details["stop_gap_excess_pct"],
+            same_bar_stop_target_collision=tp1_details["same_bar_stop_target_collision"],
+            bars_to_exit=tp1_details["bars_to_exit"],
+            exit_price=tp1_details["exit_price"],
+            mae_before_exit_pct=mae_before_exit,
+            mfe_before_exit_pct=mfe_before_exit,
         ))
         i += max_hold_bars + 1
     return trades
@@ -368,6 +419,50 @@ def _trend_report_by_group(items: dict[str, list[Candle]]) -> dict:
         }
     return result
 
+
+def _stop_diagnostics(trades: list[Trade]) -> dict:
+    stopped = [t for t in trades if t.tp1_outcome == "SL"]
+    if not stopped:
+        return {"stops": 0, "message": "No stop-loss exits in this sample."}
+
+    def summarize(items: list[Trade]) -> dict:
+        count = len(items)
+        return {
+            "stops": count,
+            "gap_stops": sum(t.stop_gap for t in items),
+            "same_bar_stop_target_collisions": sum(t.same_bar_stop_target_collision for t in items),
+            "plain_stop_touches": sum(
+                not t.stop_gap and not t.same_bar_stop_target_collision for t in items
+            ),
+            "mean_stop_distance_pct": round(sum(t.stop_distance_pct for t in items) / count, 4),
+            "mean_gap_excess_pct": round(sum(t.stop_gap_excess_pct for t in items) / count, 4),
+            "mean_mae_before_exit_pct": round(sum(t.mae_before_exit_pct for t in items) / count, 4),
+            "mean_mfe_before_exit_pct": round(sum(t.mfe_before_exit_pct for t in items) / count, 4),
+            "favorable_move_at_least_half_r_before_stop": sum(
+                t.mfe_before_exit_pct >= 0.5 * t.stop_distance_pct for t in items
+            ),
+            "mean_bars_to_exit": round(sum(t.bars_to_exit for t in items) / count, 2),
+        }
+
+    def grouped(key: str) -> dict:
+        groups: dict[str, list[Trade]] = {}
+        for trade in stopped:
+            groups.setdefault(str(getattr(trade, key)), []).append(trade)
+        return {name: summarize(items) for name, items in sorted(groups.items())}
+
+    return {
+        **summarize(stopped),
+        "by_setup_type": grouped("setup_type"),
+        "by_direction": grouped("side"),
+        "by_symbol": grouped("symbol"),
+        "classification_note": (
+            "Same-bar collisions are ambiguous with OHLC candles and are conservatively counted as stops; "
+            "gap stops fill at the worse bar open. Plain touches are distinct from these cases."
+        ),
+    }
+
+
+
 def metrics(trades: list[Trade]) -> dict:
     ordered = sorted(trades, key=lambda trade: trade.signal_time)
     # Keep every symbol's signals from the same timestamp on the same side
@@ -381,6 +476,7 @@ def metrics(trades: list[Trade]) -> dict:
         in_sample = ordered
     return {
         **_core_metrics(ordered),
+        "stop_diagnostics": _stop_diagnostics(ordered),
         "chronological_validation": {
             "split": "first 70% of unique signal timestamps in-sample; latest 30% out-of-sample; simultaneous timestamps stay together",
             "cutoff_timestamp": cutoff,
