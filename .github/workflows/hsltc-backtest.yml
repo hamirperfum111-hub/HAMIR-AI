@@ -38,9 +38,14 @@ jobs:
         run: |
           mkdir -p reports
           python -m hamir_ai.backtest > reports/latest-backtest.json
-      - name: Upload backtest report
+      - name: Automatically audit every stop
+        run: |
+          python -m hamir_ai.stop_audit \
+            --input reports/latest-backtest.json \
+            --output reports/latest-stop-audit.json
+      - name: Upload backtest and stop-audit reports
         uses: actions/upload-artifact@v4
         with:
           name: hsltc-historical-backtest
-          path: reports/latest-backtest.json
+          path: reports/*.json
           retention-days: 30
