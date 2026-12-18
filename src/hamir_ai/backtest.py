@@ -485,6 +485,7 @@ def metrics(trades: list[Trade]) -> dict:
             "out_of_sample_by_direction": _group_metrics(out_of_sample, "side"),
             "out_of_sample_by_setup_type": _group_metrics(out_of_sample, "setup_type"),
             "out_of_sample_by_symbol": _group_metrics(out_of_sample, "symbol"),
+            "out_of_sample_stop_diagnostics": _stop_diagnostics(out_of_sample),
         },
         "by_symbol": _group_metrics(trades, "symbol"),
         "by_direction": _group_metrics(trades, "side"),
