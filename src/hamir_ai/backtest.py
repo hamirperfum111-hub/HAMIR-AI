@@ -134,8 +134,6 @@ def simulate_symbol(
             excursion_bars.append(bar)
             stop_hit = bar.low <= stop if candidate.side == "LONG" else bar.high >= stop
             tp1_hit = bar.high >= targets[0] if candidate.side == "LONG" else bar.low <= targets[0]
-            if stop_hit or tp1_hit:
-                break
         mae_pct, mfe_pct = _excursions(excursion_bars, candidate.side, entry)
         trades.append(Trade(
             symbol, candidate.side, candidate.score, candidate.setup_type, candidate.reasons,
@@ -222,40 +220,152 @@ def _asset_group(symbol: str) -> str:
     if base in memes: return 'MEMECOIN'
     return 'ALTCOIN'
 
+def _confirmed_structure_bias(
+    candles: list[Candle], index: int, *, left: int = 2, right: int = 2, lookback: int = 160
+) -> str:
+    """Causal HH/HL vs LH/LL trend from pivots confirmed by the requested index."""
+    if index >= len(candles):
+        index = len(candles) - 1
+    if index < left + right + 3:
+        return "NEUTRAL"
+    start = max(left, index - lookback)
+    highs: list[float] = []
+    lows: list[float] = []
+    # A pivot is visible only after its full right-hand confirmation window.
+    for pivot in range(start, index - right + 1):
+        high = candles[pivot].high
+        low = candles[pivot].low
+        left_bars = candles[pivot - left:pivot]
+        right_bars = candles[pivot + 1:pivot + right + 1]
+        if len(left_bars) != left or len(right_bars) != right:
+            continue
+        if all(high > bar.high for bar in (*left_bars, *right_bars)):
+            highs.append(high)
+        if all(low < bar.low for bar in (*left_bars, *right_bars)):
+            lows.append(low)
+    if len(highs) < 2 or len(lows) < 2:
+        return "NEUTRAL"
+    higher_highs = highs[-1] > highs[-2]
+    higher_lows = lows[-1] > lows[-2]
+    lower_highs = highs[-1] < highs[-2]
+    lower_lows = lows[-1] < lows[-2]
+    if higher_highs and higher_lows:
+        return "UP"
+    if lower_highs and lower_lows:
+        return "DOWN"
+    return "NEUTRAL"
+
+
+def _score_trend_predictions(predictions: list[str], labels: list[str]) -> dict:
+    def score(indices: list[int]) -> dict:
+        if not indices:
+            return {"samples": 0, "coverage_pct": None, "directional_accuracy_pct": None}
+        directional = [i for i in indices if predictions[i] != "NEUTRAL"]
+        correct = sum(predictions[i] == labels[i] for i in directional)
+        return {
+            "samples": len(indices),
+            "coverage_pct": round(100 * len(directional) / len(indices), 2),
+            "directional_accuracy_pct": round(100 * correct / len(directional), 2) if directional else None,
+        }
+    split = int(len(labels) * 0.70)
+    return {
+        "all": score(list(range(len(labels)))),
+        "in_sample": score(list(range(split))),
+        "out_of_sample": score(list(range(split, len(labels)))),
+    }
+
+
 def _trend_detection_metrics(candles: list[Candle], horizon_bars: int = 4) -> dict:
-    # Current/past candles determine the EMA trend; future bars are labels only.
+    # Predictions use only candles available at index i; future bars are labels only.
     if len(candles) < 205 + horizon_bars:
-        return {'samples': 0, 'message': 'Insufficient 1h history for trend validation.'}
-    labels, predictions = [], []
+        return {"samples": 0, "message": "Insufficient 1h history for trend validation."}
+    predictions = {"EMA": [], "STRUCTURE": [], "CONSENSUS": []}
+    labels: list[str] = []
     for i in range(200, len(candles) - horizon_bars):
         history = [c.close for c in candles[max(0, i - 499):i + 1]]
         fast, slow, close = ema(history, 50), ema(history, 200), candles[i].close
-        prediction = 'UP' if fast > slow and close > fast else ('DOWN' if fast < slow and close < fast else 'NEUTRAL')
+        ema_bias = "UP" if fast > slow and close > fast else (
+            "DOWN" if fast < slow and close < fast else "NEUTRAL"
+        )
+        structure_bias = _confirmed_structure_bias(candles, i)
+        consensus = ema_bias if ema_bias == structure_bias else "NEUTRAL"
         future_return = (candles[i + horizon_bars].close / close - 1) * 100
-        actual = 'UP' if future_return > 0.15 else ('DOWN' if future_return < -0.15 else 'NEUTRAL')
-        predictions.append(prediction); labels.append(actual)
-    directional = [(p, a) for p, a in zip(predictions, labels) if p != 'NEUTRAL']
-    correct = sum(p == a for p, a in directional)
-    return {'samples': len(labels), 'horizon': 'next 4 closed 1h candles (4 hours)',
-        'neutral_deadband_pct': 0.15, 'coverage_pct': round(100 * len(directional) / len(labels), 2),
-        'directional_accuracy_pct': round(100 * correct / len(directional), 2) if directional else None,
-        'predicted_up': predictions.count('UP'), 'predicted_down': predictions.count('DOWN'),
-        'predicted_neutral': predictions.count('NEUTRAL'), 'actual_up': labels.count('UP'),
-        'actual_down': labels.count('DOWN'), 'actual_neutral': labels.count('NEUTRAL')}
+        actual = "UP" if future_return > 0.15 else (
+            "DOWN" if future_return < -0.15 else "NEUTRAL"
+        )
+        predictions["EMA"].append(ema_bias)
+        predictions["STRUCTURE"].append(structure_bias)
+        predictions["CONSENSUS"].append(consensus)
+        labels.append(actual)
+    classifiers = {
+        name: _score_trend_predictions(values, labels)
+        for name, values in predictions.items()
+    }
+    ema_values = predictions["EMA"]
+    ema_all = classifiers["EMA"]["all"]
+    return {
+        "samples": len(labels),
+        "horizon": f"next {horizon_bars} closed 1h candles ({horizon_bars} hours)",
+        "neutral_deadband_pct": 0.15,
+        "coverage_pct": ema_all["coverage_pct"],
+        "directional_accuracy_pct": ema_all["directional_accuracy_pct"],
+        "predicted_up": ema_values.count("UP"),
+        "predicted_down": ema_values.count("DOWN"),
+        "predicted_neutral": ema_values.count("NEUTRAL"),
+        "actual_up": labels.count("UP"),
+        "actual_down": labels.count("DOWN"),
+        "actual_neutral": labels.count("NEUTRAL"),
+        "classifiers": classifiers,
+    }
+
 
 def _trend_report_by_group(items: dict[str, list[Candle]]) -> dict:
     grouped: dict[str, list[dict]] = {}
     for symbol, candles in items.items():
-        grouped.setdefault(_asset_group(symbol), []).append({'symbol': symbol, **_trend_detection_metrics(candles)})
+        grouped.setdefault(_asset_group(symbol), []).append({
+            "symbol": symbol, **_trend_detection_metrics(candles)
+        })
     result = {}
     for group, reports in grouped.items():
-        valid = [r for r in reports if r.get('samples', 0) > 0]
-        samples = sum(r['samples'] for r in valid)
-        directional = sum(round(r['samples'] * r['coverage_pct'] / 100) for r in valid)
-        correct = sum(round(r['samples'] * r['coverage_pct'] / 100 * (r['directional_accuracy_pct'] or 0) / 100) for r in valid)
-        result[group] = {'symbols': reports, 'combined_samples': samples,
-            'combined_directional_coverage_pct': round(100 * directional / samples, 2) if samples else None,
-            'combined_directional_accuracy_pct': round(100 * correct / directional, 2) if directional else None}
+        valid = [r for r in reports if r.get("samples", 0) > 0]
+        samples = sum(r["samples"] for r in valid)
+        directional = sum(round(r["samples"] * r["coverage_pct"] / 100) for r in valid)
+        correct = sum(round(
+            r["samples"] * r["coverage_pct"] / 100
+            * (r["directional_accuracy_pct"] or 0) / 100
+        ) for r in valid)
+        classifier_groups = {}
+        for classifier in ("EMA", "STRUCTURE", "CONSENSUS"):
+            classifier_groups[classifier] = {}
+            for period in ("all", "in_sample", "out_of_sample"):
+                reports_with = [
+                    r["classifiers"][classifier][period]
+                    for r in valid if classifier in r.get("classifiers", {})
+                ]
+                n = sum(x["samples"] for x in reports_with)
+                covered = sum(
+                    round(x["samples"] * (x["coverage_pct"] or 0) / 100)
+                    for x in reports_with
+                )
+                hits = sum(
+                    round(
+                        x["samples"] * (x["coverage_pct"] or 0) / 100
+                        * (x["directional_accuracy_pct"] or 0) / 100
+                    )
+                    for x in reports_with
+                )
+                classifier_groups[classifier][period] = {
+                    "samples": n,
+                    "coverage_pct": round(100 * covered / n, 2) if n else None,
+                    "directional_accuracy_pct": round(100 * hits / covered, 2) if covered else None,
+                }
+        result[group] = {
+            "symbols": reports,
+            "combined_samples": samples,
+            "combined_directional_coverage_pct": round(100 * directional / samples, 2) if samples else None,
+            "combined_directional_accuracy_pct": round(100 * correct / directional, 2) if directional else None,
+            "classifiers": classifier_groups,
+        }
     return result
 
 def metrics(trades: list[Trade]) -> dict:
