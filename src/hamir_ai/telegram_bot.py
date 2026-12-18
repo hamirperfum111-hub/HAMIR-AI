@@ -182,6 +182,11 @@ async def _scan_market() -> tuple[list[str], str]:
         )
     else:
         summary = "نتیجه اسکن آزمایشی (بدون انتشار):\n\n" + "\n\n".join(signals)
+    if rejection_counts:
+        top_reasons = sorted(rejection_counts.items(), key=lambda item: (-item[1], item[0]))[:5]
+        summary += "\\nدلایل اصلی رد سیگنال: " + " | ".join(
+            f"{reason}={count}" for reason, count in top_reasons
+        )
     summary += (
         f"\n\nنمادهای بررسی‌شده: {len(selected)}"
         f" | خطاهای دفتر سفارش: {enrichment_errors}"
