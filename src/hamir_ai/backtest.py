@@ -292,7 +292,7 @@ async def run_live_historical_backtest() -> dict:
         "history_bars_loaded": histories_loaded,
         "errors": errors,
         "assumptions": {
-            "decision": "15m candle close; only already-closed 30m and 1h candles are visible",
+            "decision": "15m candle close; only already-closed 1h candles are visible",
             "entry": "next 15m candle open with adverse entry slippage",
             "max_holding_bars": 4,
             "fee_bps_per_side": 6,
