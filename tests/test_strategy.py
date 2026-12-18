@@ -1,5 +1,5 @@
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import _find_liquidity_setup, evaluate_hsltc
+from hamir_ai.strategy import _find_liquidity_setup, _structure_targets, evaluate_hsltc
 
 
 def make_candles(rows, step=900):
@@ -71,3 +71,24 @@ def test_liquidity_sweep_displacement_fvg_retest_short():
     assert setup is not None
     assert setup.side == "SHORT"
     assert setup.fvg_high > setup.fvg_low
+
+
+
+def test_structure_targets_adapt_to_confirmed_long_liquidity():
+    rows = [(100, 100.5, 99.5, 100) for _ in range(20)]
+    rows[8] = (100, 103, 99.8, 102)
+    bars = make_candles(rows)
+    targets = _structure_targets(bars, "LONG", 100, 1)
+    assert targets[0] == 103
+    assert 100 < targets[0] < targets[1] < targets[2]
+    assert all(1.2 <= (target - 100) <= 4.0 for target in targets)
+
+
+def test_structure_targets_adapt_to_confirmed_short_liquidity():
+    rows = [(100, 100.5, 99.5, 100) for _ in range(20)]
+    rows[8] = (98, 100.2, 97, 98)
+    bars = make_candles(rows)
+    targets = _structure_targets(bars, "SHORT", 100, 1)
+    assert targets[0] == 97
+    assert 100 > targets[0] > targets[1] > targets[2]
+    assert all(1.2 <= (100 - target) <= 4.0 for target in targets)
