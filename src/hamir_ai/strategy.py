@@ -281,20 +281,22 @@ def evaluate_hsltc(
 
     atr_value = atr(candles_15m[-100:], 14)
     setup = _find_liquidity_setup(candles_15m, atr_value)
-    reversal_confirmed = bool(
-        setup is not None and setup.side != bias
-        and _has_post_sweep_structure_break(candles_15m, setup)
-    )
-    if setup is None or (setup.side != bias and not reversal_confirmed):
-        if bias == "NEUTRAL":
-            reject("NO_DIRECTIONAL_1H_BIAS_AND_NO_CONFIRMED_REVERSAL")
-            return None
-        momentum = _momentum_breakout(candles_15m, bias, atr_value)
-        if momentum is None:
-            reject("NO_VALID_SWEEP_FVG_OR_MOMENTUM_BREAKOUT")
-        return momentum
 
-    side = setup.side
+    # Momentum breakouts and countertrend reversals produced the overwhelming
+    # majority of historical stops and failed OOS validation. Keep their
+    # detectors available for research, but do not publish them as trade signals
+    # until a separately tested replacement proves positive OOS expectancy.
+    if bias == "NEUTRAL":
+        reject("NEUTRAL_1H_REGIME_NO_TRADE")
+        return None
+    if setup is None:
+        reject("NO_VALID_LIQUIDITY_SWEEP_FVG_RETEST")
+        return None
+    if setup.side != bias:
+        reject("COUNTERTREND_SWEEP_DISABLED_PENDING_OOS_VALIDATION")
+        return None
+
+    side = bias
     last = candles_15m[-1]
     entry = last.close
     buffer = max(0.10 * atr_value * atr_stop_multiple, entry * 0.0005)
@@ -316,20 +318,20 @@ def evaluate_hsltc(
         return None
 
     reasons = (
-        f"1h regime={bias.lower()} (EMA50/EMA200); reversal={reversal_confirmed}",
+        f"1h regime={bias.lower()} (EMA50/EMA200); setup direction aligned",
         f"15m liquidity sweep at candle {setup.sweep_index}",
         f"15m displacement and fair value gap at candle {setup.displacement_index}",
         "FVG midpoint retest and directional rejection",
-        "post-sweep local structure break confirmed" if reversal_confirmed else "1h regime aligned with setup",
+        "1h directional regime aligned with liquidity sweep setup",
         "stop placed beyond sweep extreme",
         "targets mapped to confirmed swing liquidity with risk-multiple fallback",
     )
     return SignalCandidate(
         side=side,
-        score=92 if reversal_confirmed else 90,
+        score=90,
         entry_reference=entry,
         stop=stop,
         targets=targets,
-        setup_type="REVERSAL_SWEEP_CHOCH_BOS_FVG_RETEST" if reversal_confirmed else "LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
+        setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
         reasons=reasons,
     )
