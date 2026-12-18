@@ -266,8 +266,9 @@ async def run_live_historical_backtest() -> dict:
         symbol = contract.market_symbol
         try:
             histories = {}
-            target_history = {"15": 5760, "30": 2880, "60": 1440}
-            for resolution in ("15", "30", "60"):
+            target_history = {"15": 5760, "60": 1440}
+            # The strategy explicitly ignores 30m candles; avoid unnecessary API calls.
+            for resolution in ("15", "60"):
                 histories[resolution] = await fetch_history(
                     client, symbol, resolution, target_history[resolution], now
                 )
@@ -280,7 +281,7 @@ async def run_live_historical_backtest() -> dict:
                 for key, value in histories.items()
             }
             all_trades.extend(simulate_symbol(
-                symbol, histories["15"], histories["30"], histories["60"]
+                symbol, histories["15"], [], histories["60"]
             ))
         except Exception as exc:
             errors.append({"symbol": symbol, "error": str(exc)[:300]})
