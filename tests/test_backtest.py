@@ -111,3 +111,16 @@ def test_excursions_measure_long_and_short_in_percent():
     assert long_mfe == pytest.approx(3.0)
     assert short_mae == pytest.approx(3.0)
     assert short_mfe == pytest.approx(2.0)
+
+
+
+def test_stop_gap_fills_at_worse_opening_price():
+    bars = [Candle(
+        timestamp=1_700_000_000, open=97, high=100, low=96, close=98, volume=100
+    )]
+    outcome, net = _simulate_target(
+        bars, 0, "LONG", 100, 99, 102,
+        fee_bps=0, slippage_bps=0, max_hold_bars=1,
+    )
+    assert outcome == "SL"
+    assert net == pytest.approx(-3.0)
