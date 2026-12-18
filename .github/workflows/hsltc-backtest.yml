@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: hamir-hsltc-backtest
+  group: hamir-hsltc-backtest-validation
   cancel-in-progress: true
 
 jobs:
