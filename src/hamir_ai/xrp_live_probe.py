@@ -49,7 +49,8 @@ async def run() -> None:
         c15, c60, c240 = await asyncio.gather(
             candles("15", 260), candles("60", 260), candles("240", 220)
         )
-        candidate = evaluate_hsltc(c15, [], c60)
+        diagnostics: list[str] = []
+        candidate = evaluate_hsltc(c15, [], c60, diagnostics=diagnostics)
         e50_4h = ema([c.close for c in c240], 50)
         e200_4h = ema([c.close for c in c240], 200)
         last4h = c240[-1].close
@@ -67,7 +68,8 @@ async def run() -> None:
             f"| 4h={len(c240)} latest={c240[-1].timestamp}"
         )
         if candidate is None:
-            print("XRPUSDT | NO SIGNAL | strategy conditions are not fully confirmed")
+            reason = diagnostics[0] if diagnostics else "UNSPECIFIED_STRATEGY_REJECTION"
+            print(f"XRPUSDT | NO SIGNAL | rejection={reason}")
             return
 
         entry = ask if candidate.side == "LONG" else bid
