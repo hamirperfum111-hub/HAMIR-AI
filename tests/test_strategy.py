@@ -113,3 +113,20 @@ def test_momentum_expansion_rejects_weak_volume():
     rows[-1] = (100.1, 100.55, 100.05, 100.5)
     bars = make_candles(rows)
     assert _momentum_breakout(bars, "LONG", 0.4) is None
+
+
+def test_reversal_structure_break_uses_only_pre_sweep_levels():
+    from hamir_ai.strategy import _Setup, _has_post_sweep_structure_break
+    rows = [(100, 100.3, 99.7, 100.0) for _ in range(12)]
+    rows[10] = (99.5, 99.8, 99.0, 99.6)
+    rows[11] = (99.7, 101.2, 99.6, 101.0)
+    bars = make_candles(rows)
+    setup = _Setup('LONG', 10, 11, 100.0, 100.5, 99.0)
+    assert _has_post_sweep_structure_break(bars, setup)
+
+def test_strategy_reports_insufficient_history_reason():
+    rows = [(100+i*.02, 100.2+i*.02, 99.8+i*.02, 100.05+i*.02) for i in range(100)]
+    diagnostics = []
+    candidate = evaluate_hsltc(make_candles(rows), [], make_candles(rows, step=3600), diagnostics=diagnostics)
+    assert candidate is None
+    assert diagnostics and diagnostics[0].startswith('INSUFFICIENT_HISTORY')
