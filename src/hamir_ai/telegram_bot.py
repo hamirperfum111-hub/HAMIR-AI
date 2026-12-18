@@ -140,6 +140,8 @@ async def _scan_market() -> tuple[list[str], str]:
         ),
     )[:MAX_SCAN_SYMBOLS]
 
+    rejection_counts: dict[str, int] = {}
+
     async def evaluate(contract):
         async with semaphore:
             c15_raw, c60_raw = await asyncio.gather(
@@ -150,11 +152,15 @@ async def _scan_market() -> tuple[list[str], str]:
         c60 = client.closed_candles(c60_raw, "60", now)
         client.validate_candle_series(c15, "15", minimum=220)
         client.validate_candle_series(c60, "60", minimum=200)
-        candidate = evaluate_hsltc(c15, [], c60)
+        diagnostics: list[str] = []
+        candidate = evaluate_hsltc(c15, [], c60, diagnostics=diagnostics)
         if candidate is None:
+            reason = diagnostics[0] if diagnostics else "UNSPECIFIED_STRATEGY_REJECTION"
+            rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
             return None
         rebased = _rebase_candidate_to_orderbook(candidate, contract.bid, contract.ask)
         if rebased is None:
+            rejection_counts["STALE_OR_INVALID_EXECUTABLE_ENTRY"] = rejection_counts.get("STALE_OR_INVALID_EXECUTABLE_ENTRY", 0) + 1
             return None
         entry, stop, targets = rebased
         return (
