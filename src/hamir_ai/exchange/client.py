@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import time
+import asyncio
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -31,6 +32,8 @@ class TheTrueTradeClient:
         self.api_key = api_key
         self.api_secret = api_secret
         self._http_client = http_client
+        self._request_lock = asyncio.Lock()
+        self._last_request_at = 0.0
         if bool(api_key) != bool(api_secret):
             raise ValueError("API key and secret must be configured together")
 
@@ -52,15 +55,34 @@ class TheTrueTradeClient:
         query = urlencode([(k, v) for k, v in (params or {}).items() if v is not None])
         uri = f"{path}?{query}" if query else path
         headers = self._headers("GET", uri)
-        if self._http_client is not None:
-            response = await self._http_client.get(
-                f"{self.base_url}{uri}", headers=headers, timeout=self.timeout
-            )
-        else:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.get(f"{self.base_url}{uri}", headers=headers)
-        response.raise_for_status()
-        return response.json()
+        for attempt in range(5):
+            async with self._request_lock:
+                delay = 0.35 - (time.monotonic() - self._last_request_at)
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                try:
+                    if self._http_client is not None:
+                        response = await self._http_client.get(
+                            f"{self.base_url}{uri}", headers=headers, timeout=self.timeout
+                        )
+                    else:
+                        async with httpx.AsyncClient(timeout=self.timeout) as client:
+                            response = await client.get(f"{self.base_url}{uri}", headers=headers)
+                finally:
+                    self._last_request_at = time.monotonic()
+            if response.status_code == 429 or response.status_code in (500, 502, 503, 504):
+                if attempt == 4:
+                    response.raise_for_status()
+                retry_after = response.headers.get("Retry-After")
+                try:
+                    wait = float(retry_after) if retry_after else min(2 ** attempt, 12)
+                except ValueError:
+                    wait = min(2 ** attempt, 12)
+                await asyncio.sleep(max(0.5, min(wait, 30)))
+                continue
+            response.raise_for_status()
+            return response.json()
+        raise RuntimeError("Exchange request retry loop exhausted")
 
     @staticmethod
     def _rows(payload: Any) -> list[dict[str, Any]]:
