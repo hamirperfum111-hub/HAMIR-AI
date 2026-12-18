@@ -1,4 +1,4 @@
-# HAMIR AI
+# Hamir Sniper
 
 Read-only crypto futures market scanner foundation for TheTrueTrade.
 
