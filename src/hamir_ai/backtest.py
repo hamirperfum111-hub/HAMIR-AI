@@ -15,6 +15,7 @@ from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
 from hamir_ai.strategy import evaluate_hsltc
+from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts
 
 
@@ -214,6 +215,49 @@ def _core_metrics(trades: list[Trade]) -> dict:
     }
 
 
+def _asset_group(symbol: str) -> str:
+    base = symbol.upper().replace('USDT', '').replace('USD', '')
+    memes = {'PEPE','1000PEPE','DOGE','SHIB','BONK','WIF','FLOKI','NOT','BOME','MEME','BRETT','POPCAT','NEIRO','TURBO','1000SATS','1000BONK','1000FLOKI','1000SHIB'}
+    if base in {'BTC','ETH'}: return 'MAJOR'
+    if base in memes: return 'MEMECOIN'
+    return 'ALTCOIN'
+
+def _trend_detection_metrics(candles: list[Candle], horizon_bars: int = 4) -> dict:
+    # Current/past candles determine the EMA trend; future bars are labels only.
+    if len(candles) < 205 + horizon_bars:
+        return {'samples': 0, 'message': 'Insufficient 1h history for trend validation.'}
+    labels, predictions = [], []
+    for i in range(200, len(candles) - horizon_bars):
+        history = [c.close for c in candles[max(0, i - 499):i + 1]]
+        fast, slow, close = ema(history, 50), ema(history, 200), candles[i].close
+        prediction = 'UP' if fast > slow and close > fast else ('DOWN' if fast < slow and close < fast else 'NEUTRAL')
+        future_return = (candles[i + horizon_bars].close / close - 1) * 100
+        actual = 'UP' if future_return > 0.15 else ('DOWN' if future_return < -0.15 else 'NEUTRAL')
+        predictions.append(prediction); labels.append(actual)
+    directional = [(p, a) for p, a in zip(predictions, labels) if p != 'NEUTRAL']
+    correct = sum(p == a for p, a in directional)
+    return {'samples': len(labels), 'horizon': 'next 4 closed 1h candles (4 hours)',
+        'neutral_deadband_pct': 0.15, 'coverage_pct': round(100 * len(directional) / len(labels), 2),
+        'directional_accuracy_pct': round(100 * correct / len(directional), 2) if directional else None,
+        'predicted_up': predictions.count('UP'), 'predicted_down': predictions.count('DOWN'),
+        'predicted_neutral': predictions.count('NEUTRAL'), 'actual_up': labels.count('UP'),
+        'actual_down': labels.count('DOWN'), 'actual_neutral': labels.count('NEUTRAL')}
+
+def _trend_report_by_group(items: dict[str, list[Candle]]) -> dict:
+    grouped: dict[str, list[dict]] = {}
+    for symbol, candles in items.items():
+        grouped.setdefault(_asset_group(symbol), []).append({'symbol': symbol, **_trend_detection_metrics(candles)})
+    result = {}
+    for group, reports in grouped.items():
+        valid = [r for r in reports if r.get('samples', 0) > 0]
+        samples = sum(r['samples'] for r in valid)
+        directional = sum(round(r['samples'] * r['coverage_pct'] / 100) for r in valid)
+        correct = sum(round(r['samples'] * r['coverage_pct'] / 100 * (r['directional_accuracy_pct'] or 0) / 100) for r in valid)
+        result[group] = {'symbols': reports, 'combined_samples': samples,
+            'combined_directional_coverage_pct': round(100 * directional / samples, 2) if samples else None,
+            'combined_directional_accuracy_pct': round(100 * correct / directional, 2) if directional else None}
+    return result
+
 def metrics(trades: list[Trade]) -> dict:
     ordered = sorted(trades, key=lambda trade: trade.signal_time)
     # Keep every symbol's signals from the same timestamp on the same side
@@ -276,7 +320,7 @@ async def run_live_historical_backtest() -> dict:
     top_volume = sorted(
         (c for c in contracts if c.target_volume and c.target_volume > 0),
         key=lambda c: c.target_volume or 0, reverse=True
-    )[:20]
+    )[:60]
     semaphore = asyncio.Semaphore(5)
 
     async def enrich(contract):
@@ -297,11 +341,16 @@ async def run_live_historical_backtest() -> dict:
         enriched,
         ScannerConfig(max_spread_pct=settings.scanner_max_spread_pct, require_two_sided_book=True),
     )
-    candidates = liquid[:5]
+    majors = [c for c in liquid if _asset_group(c.market_symbol) == 'MAJOR'][:2]
+    memes = [c for c in liquid if _asset_group(c.market_symbol) == 'MEMECOIN'][:5]
+    alts = [c for c in liquid if _asset_group(c.market_symbol) == 'ALTCOIN'][:5]
+    selected_symbols = {c.market_symbol for c in (*majors, *memes, *alts)}
+    candidates = [c for c in liquid if c.market_symbol in selected_symbols]
     now = int(time.time())
     all_trades: list[Trade] = []
     errors = []
     histories_loaded = {}
+    trend_histories: dict[str, list[Candle]] = {}
     for contract in candidates:
         symbol = contract.market_symbol
         try:
@@ -312,6 +361,7 @@ async def run_live_historical_backtest() -> dict:
                 histories[resolution] = await fetch_history(
                     client, symbol, resolution, target_history[resolution], now
                 )
+            trend_histories[symbol] = histories["60"]
             histories_loaded[symbol] = {
                 key: {
                     "bars": len(value),
@@ -329,6 +379,8 @@ async def run_live_historical_backtest() -> dict:
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
         "mode": "historical_read_only_paper_backtest",
         "symbols_requested": [c.market_symbol for c in candidates],
+        "asset_group_by_symbol": {c.market_symbol: _asset_group(c.market_symbol) for c in candidates},
+        "trend_detection_test": _trend_report_by_group(trend_histories),
         "history_bars_loaded": histories_loaded,
         "errors": errors,
         "assumptions": {
@@ -340,6 +392,7 @@ async def run_live_historical_backtest() -> dict:
             "slippage_bps_per_side": 3,
             "same_bar_stop_target": "stop first",
             "position_overlap": "disabled",
+            "universe": "up to 2 major assets, 5 meme coins, and 5 other altcoins, selected after top-60 volume discovery and order-book/spread screening",
             "target_scenarios": "TP1, TP2 and TP3 are independent full-exit scenarios; no partial allocation assumed",
             "returns": "unleveraged net price-return approximation; funding excluded",
         },
