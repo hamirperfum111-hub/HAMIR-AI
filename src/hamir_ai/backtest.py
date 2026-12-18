@@ -83,12 +83,12 @@ def simulate_symbol(
     while i < len(c15) - 1:
         signal_bar = c15[i]
         decision_time = signal_bar.timestamp + 900
-        available30 = closed_asof(c30, "30", decision_time)
+        # 30m context is not part of this strategy; only 1h candles are required.
         available60 = closed_asof(c60, "60", decision_time)
-        if len(available30) < 200 or len(available60) < 200:
+        if len(available60) < 200:
             i += 1
             continue
-        candidate = evaluate_hsltc(c15[: i + 1], available30, available60)
+        candidate = evaluate_hsltc(c15[: i + 1], [], available60)
         if candidate is None:
             i += 1
             continue
