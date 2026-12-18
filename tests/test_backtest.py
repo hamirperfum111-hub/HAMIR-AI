@@ -124,3 +124,24 @@ def test_stop_gap_fills_at_worse_opening_price():
     )
     assert outcome == "SL"
     assert net == pytest.approx(-3.0)
+
+
+def test_metrics_separates_profitable_trades_from_target_hits():
+    def trade(ts, outcome, net):
+        return Trade(
+            symbol="TEST", side="LONG", score=80, setup_type="TEST", reasons=(),
+            signal_time=ts, entry_time=ts + 900, entry=100, stop=99,
+            tp1=101, tp2=102, tp3=103,
+            tp1_outcome=outcome, tp1_net_return_pct=net,
+            tp2_outcome=outcome, tp2_net_return_pct=net,
+            tp3_outcome=outcome, tp3_net_return_pct=net,
+        )
+
+    result = metrics([
+        trade(100, "TP", 0.8),
+        trade(200, "TIME", 0.2),
+        trade(300, "SL", -1.0),
+    ])["tp1_scenario"]
+    assert result["target_hit_rate_pct"] == pytest.approx(33.33)
+    assert result["win_rate_pct"] == pytest.approx(66.67)
+    assert result["loss_rate_pct"] == pytest.approx(33.33)
