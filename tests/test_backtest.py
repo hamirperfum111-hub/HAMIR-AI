@@ -234,3 +234,49 @@ def test_trend_report_compares_ema_structure_and_consensus_oos():
     assert set(result["classifiers"]) == {"EMA", "STRUCTURE", "CONSENSUS"}
     assert result["classifiers"]["EMA"]["out_of_sample"]["samples"] > 0
     assert result["classifiers"]["STRUCTURE"]["all"]["coverage_pct"] == 0
+
+
+def test_detailed_stop_simulation_flags_gap_and_same_bar_collision():
+    from hamir_ai.backtest import _simulate_target_details
+    gap = [Candle(
+        timestamp=1_700_000_000, open=97, high=100, low=96, close=98, volume=100
+    )]
+    details = _simulate_target_details(
+        gap, 0, "LONG", 100, 99, 101,
+        fee_bps=0, slippage_bps=0, max_hold_bars=1,
+    )
+    assert details["outcome"] == "SL"
+    assert details["stop_gap"] is True
+    assert details["stop_gap_excess_pct"] == pytest.approx(2.0)
+    assert details["bars_to_exit"] == 1
+
+    collision = [Candle(
+        timestamp=1_700_000_000, open=100, high=102, low=98, close=101, volume=100
+    )]
+    details = _simulate_target_details(
+        collision, 0, "LONG", 100, 99, 101,
+        fee_bps=0, slippage_bps=0, max_hold_bars=1,
+    )
+    assert details["outcome"] == "SL"
+    assert details["same_bar_stop_target_collision"] is True
+
+
+def test_stop_diagnostics_separate_gaps_collisions_and_plain_touches():
+    from hamir_ai.backtest import _stop_diagnostics
+    def trade(symbol, gap, collision):
+        return Trade(
+            symbol=symbol, side="SHORT", score=80, setup_type="TEST", reasons=(),
+            signal_time=100, entry_time=200, entry=100, stop=101, tp1=99, tp2=98, tp3=97,
+            tp1_outcome="SL", tp1_net_return_pct=-1,
+            tp2_outcome="SL", tp2_net_return_pct=-1,
+            tp3_outcome="SL", tp3_net_return_pct=-1,
+            stop_distance_pct=1, stop_gap=gap,
+            same_bar_stop_target_collision=collision, bars_to_exit=1,
+        )
+    result = _stop_diagnostics([
+        trade("A", True, False), trade("B", False, True), trade("C", False, False)
+    ])
+    assert result["stops"] == 3
+    assert result["gap_stops"] == 1
+    assert result["same_bar_stop_target_collisions"] == 1
+    assert result["plain_stop_touches"] == 1
