@@ -126,7 +126,13 @@ def simulate_symbol(
             )
             for target in targets
         ]
-        excursion_bars = c15[i + 1:min(len(c15), i + 1 + max_hold_bars)]
+        excursion_bars = []
+        for bar in c15[i + 1:min(len(c15), i + 1 + max_hold_bars)]:
+            excursion_bars.append(bar)
+            stop_hit = bar.low <= stop if candidate.side == "LONG" else bar.high >= stop
+            tp1_hit = bar.high >= targets[0] if candidate.side == "LONG" else bar.low <= targets[0]
+            if stop_hit or tp1_hit:
+                break
         mae_pct, mfe_pct = _excursions(excursion_bars, candidate.side, entry)
         trades.append(Trade(
             symbol, candidate.side, candidate.score, candidate.setup_type, candidate.reasons,
