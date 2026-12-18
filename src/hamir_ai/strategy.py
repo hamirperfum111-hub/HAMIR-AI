@@ -216,6 +216,17 @@ def _momentum_breakout(
     )
 
 
+def _has_post_sweep_structure_break(candles: list[Candle], setup: _Setup, lookback: int = 8) -> bool:
+    """Require displacement to close beyond pre-sweep local structure (no future bars)."""
+    prior = candles[max(0, setup.sweep_index - lookback):setup.sweep_index]
+    if len(prior) < 4:
+        return False
+    displacement = candles[setup.displacement_index]
+    if setup.side == "LONG":
+        return displacement.close > max(c.high for c in prior)
+    return displacement.close < min(c.low for c in prior)
+
+
 def evaluate_hsltc(
     candles_15m: list[Candle],
     candles_30m: list[Candle],
@@ -227,6 +238,7 @@ def evaluate_hsltc(
     tp3_pct: float | None = None,
     atr_stop_multiple: float = 1.2,
     min_adx: float = 18.0,
+    diagnostics: list[str] | None = None,
 ) -> SignalCandidate | None:
     """Evaluate closed candles; profit targets adapt to structure and trade risk.
 
@@ -234,7 +246,12 @@ def evaluate_hsltc(
     not impose fixed-distance targets.
     """
     del candles_30m, min_score, min_adx
+    def reject(reason: str) -> None:
+        if diagnostics is not None:
+            diagnostics.append(reason)
+
     if not candles_15m or not candles_1h:
+        reject("MISSING_15M_OR_1H_CANDLES")
         return None
     if atr_stop_multiple <= 0:
         raise ValueError("invalid stop parameter")
@@ -245,8 +262,10 @@ def evaluate_hsltc(
         ):
             raise ValueError("invalid legacy target ordering")
     if not _valid_series(candles_15m) or not _valid_series(candles_1h):
+        reject("INVALID_CANDLE_SERIES")
         return None
     if len(candles_15m) < 220 or len(candles_1h) < 200:
+        reject(f"INSUFFICIENT_HISTORY:15m={len(candles_15m)},1h={len(candles_1h)}")
         return None
 
     closes_1h = [c.close for c in candles_1h[-500:]]
@@ -258,47 +277,59 @@ def evaluate_hsltc(
     elif ema50 < ema200 and last_1h.close < ema50:
         bias = "SHORT"
     else:
-        return None
+        bias = "NEUTRAL"
 
     atr_value = atr(candles_15m[-100:], 14)
     setup = _find_liquidity_setup(candles_15m, atr_value)
-    if setup is None or setup.side != bias:
-        # Continuation hunter: a fresh, volume-confirmed range expansion can
-        # qualify without waiting for a full sweep/FVG retest sequence.
-        return _momentum_breakout(candles_15m, bias, atr_value)
+    reversal_confirmed = bool(
+        setup is not None and setup.side != bias
+        and _has_post_sweep_structure_break(candles_15m, setup)
+    )
+    if setup is None or (setup.side != bias and not reversal_confirmed):
+        if bias == "NEUTRAL":
+            reject("NO_DIRECTIONAL_1H_BIAS_AND_NO_CONFIRMED_REVERSAL")
+            return None
+        momentum = _momentum_breakout(candles_15m, bias, atr_value)
+        if momentum is None:
+            reject("NO_VALID_SWEEP_FVG_OR_MOMENTUM_BREAKOUT")
+        return momentum
 
+    side = setup.side
     last = candles_15m[-1]
     entry = last.close
     buffer = max(0.10 * atr_value * atr_stop_multiple, entry * 0.0005)
-    if bias == "LONG":
+    if side == "LONG":
         stop = min(setup.sweep_extreme, last.low) - buffer
         risk = entry - stop
-        targets = _structure_targets(candles_15m, bias, entry, risk)
+        targets = _structure_targets(candles_15m, side, entry, risk)
     else:
         stop = max(setup.sweep_extreme, last.high) + buffer
         risk = stop - entry
-        targets = _structure_targets(candles_15m, bias, entry, risk)
+        targets = _structure_targets(candles_15m, side, entry, risk)
 
     if risk <= 0 or risk >= entry * 0.02:
+        reject("RISK_OUTSIDE_ALLOWED_RANGE")
         return None
     reward_r = [abs(target - entry) / risk for target in targets]
     if reward_r[0] < 1.2 or any(b <= a for a, b in zip(reward_r, reward_r[1:])):
+        reject("TARGETS_FAIL_MINIMUM_RR_OR_ORDERING")
         return None
 
     reasons = (
-        f"1h {bias.lower()} EMA50/EMA200 directional bias",
+        f"1h regime={bias.lower()} (EMA50/EMA200); reversal={reversal_confirmed}",
         f"15m liquidity sweep at candle {setup.sweep_index}",
         f"15m displacement and fair value gap at candle {setup.displacement_index}",
         "FVG midpoint retest and directional rejection",
+        "post-sweep local structure break confirmed" if reversal_confirmed else "1h regime aligned with setup",
         "stop placed beyond sweep extreme",
         "targets mapped to confirmed swing liquidity with risk-multiple fallback",
     )
     return SignalCandidate(
-        side=bias,
-        score=90,
+        side=side,
+        score=92 if reversal_confirmed else 90,
         entry_reference=entry,
         stop=stop,
         targets=targets,
-        setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
+        setup_type="REVERSAL_SWEEP_CHOCH_BOS_FVG_RETEST" if reversal_confirmed else "LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
         reasons=reasons,
     )
