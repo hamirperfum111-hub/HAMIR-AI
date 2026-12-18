@@ -42,7 +42,7 @@ jobs:
           T3_API_KEY: ${{ secrets.T3_API_KEY }}
           T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
           LOG_LEVEL: INFO
-          SCANNER_MAX_SPREAD_PCT: "0.50"
+          SCANNER_MAX_SPREAD_PCT: "0.15"
           SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
         run: python -m hamir_ai.main
 
