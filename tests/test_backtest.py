@@ -194,3 +194,43 @@ def test_asset_group_identifies_major_meme_and_altcoin():
     assert _asset_group("BTCUSDT") == "MAJOR"
     assert _asset_group("1000PEPEUSDT") == "MEMECOIN"
     assert _asset_group("ARBUSDT") == "ALTCOIN"
+
+
+def test_structure_trend_uses_only_confirmed_pivots_available_at_index():
+    from hamir_ai.backtest import _confirmed_structure_bias
+    closes = [10, 11, 12, 11, 10, 11, 13, 12, 11, 12, 14, 13, 12, 13, 15]
+    bars = [
+        Candle(
+            timestamp=1_700_000_000 + i * 3600,
+            open=close, high=close + 0.2, low=close - 0.2,
+            close=close, volume=100,
+        )
+        for i, close in enumerate(closes)
+    ]
+    # At index 10, highs at 2/6 and lows at 4/8 are confirmed HH/HL.
+    assert _confirmed_structure_bias(bars, 10, left=1, right=1) == "UP"
+    # Later candles cannot change the prediction made at index 10.
+    extended = bars + [
+        Candle(
+            timestamp=1_700_000_000 + i * 3600,
+            open=9, high=9.2, low=8.8, close=9, volume=100,
+        )
+        for i in range(len(bars), len(bars) + 5)
+    ]
+    assert _confirmed_structure_bias(extended, 10, left=1, right=1) == "UP"
+
+
+def test_trend_report_compares_ema_structure_and_consensus_oos():
+    from hamir_ai.backtest import _trend_detection_metrics
+    rising = []
+    for i in range(260):
+        close = 100 + i * 0.2
+        rising.append(Candle(
+            timestamp=1_700_000_000 + i * 3600,
+            open=close - 0.05, high=close + 0.1, low=close - 0.1,
+            close=close, volume=100,
+        ))
+    result = _trend_detection_metrics(rising)
+    assert set(result["classifiers"]) == {"EMA", "STRUCTURE", "CONSENSUS"}
+    assert result["classifiers"]["EMA"]["out_of_sample"]["samples"] > 0
+    assert result["classifiers"]["STRUCTURE"]["all"]["coverage_pct"] == 0
