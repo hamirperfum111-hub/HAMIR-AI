@@ -27,6 +27,30 @@ _published_signal_keys: set[str] = set()
 _publisher_task: asyncio.Task | None = None
 
 
+def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | None):
+    """Reject stale setups and rebase risk levels to the executable top-of-book price."""
+    if bid is None or ask is None or bid <= 0 or ask < bid:
+        return None
+    entry = ask if candidate.side == "LONG" else bid
+    original_risk = (
+        candidate.entry_reference - candidate.stop
+        if candidate.side == "LONG"
+        else candidate.stop - candidate.entry_reference
+    )
+    if original_risk <= 0 or abs(entry - candidate.entry_reference) > 0.20 * original_risk:
+        return None
+    shift = entry - candidate.entry_reference
+    stop = candidate.stop + shift
+    targets = tuple(level + shift for level in candidate.targets)
+    if candidate.side == "LONG":
+        valid = stop < entry < targets[0] < targets[1] < targets[2]
+    else:
+        valid = stop > entry > targets[0] > targets[1] > targets[2]
+    if not valid:
+        return None
+    return entry, stop, targets
+
+
 def _strategy_approved() -> bool:
     """Separate release gate; defaults closed even if channel publishing is enabled."""
     return os.getenv("TELEGRAM_STRATEGY_APPROVED", "false").strip().lower() == "true"
@@ -129,12 +153,16 @@ async def _scan_market() -> tuple[list[str], str]:
         candidate = evaluate_hsltc(c15, [], c60)
         if candidate is None:
             return None
+        rebased = _rebase_candidate_to_orderbook(candidate, contract.bid, contract.ask)
+        if rebased is None:
+            return None
+        entry, stop, targets = rebased
         return (
-            f"{contract.market_symbol} | {candidate.side}\n"
-            f"Entry: {candidate.entry_reference:.8g}\n"
-            f"SL: {candidate.stop:.8g}\n"
-            f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in candidate.targets) + "\n"
-            f"Setup: {candidate.setup_type} | Score: {candidate.score}/100\n"
+            f"{contract.market_symbol} | {candidate.side}\\n"
+            f"Entry (order book): {entry:.8g}\\n"
+            f"SL: {stop:.8g}\\n"
+            f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in targets) + "\\n"
+            f"Setup: {candidate.setup_type} | Score: {candidate.score}/100\\n"
             f"Signal candle: {c15[-1].timestamp}"
         )
 
