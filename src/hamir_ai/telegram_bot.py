@@ -125,8 +125,8 @@ async def _scan_market() -> tuple[list[str], str]:
             f"{contract.market_symbol} | {candidate.side}\n"
             f"Entry: {candidate.entry_reference:.8g}\n"
             f"SL: {candidate.stop:.8g}\n"
-            f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in candidate.targets) + "\\n"
-            f"Setup: {candidate.setup_type} | Score: {candidate.score}/100\\n"
+            f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in candidate.targets) + "\n"
+            f"Setup: {candidate.setup_type} | Score: {candidate.score}/100\n"
             f"Signal candle: {c15[-1].timestamp}"
         )
 
@@ -212,7 +212,7 @@ async def _channel_publisher(app: Application) -> None:
                     continue
                 await app.bot.send_message(
                     chat_id=settings.telegram_channel_id,
-                    text="🎯 HAMIR HUNTER | سیگنال تأییدشده\\n\\n" + signal,
+                    text="🎯 HAMIR HUNTER | سیگنال تأییدشده\n\n" + signal,
                     disable_web_page_preview=True,
                 )
                 _published_signal_keys.add(key)
