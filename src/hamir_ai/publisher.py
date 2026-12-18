@@ -58,7 +58,7 @@ async def publish_once() -> int:
                 continue
             await bot.send_message(
                 chat_id=settings.telegram_channel_id,
-                text="🎯 HAMIR HUNTER | سیگنال جدید\n\n" + signal,
+                text="🎯 Hamir Sniper | سیگنال جدید\n\n" + signal,
                 disable_web_page_preview=True,
             )
             seen.add(key)
