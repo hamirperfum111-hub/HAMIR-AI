@@ -170,3 +170,27 @@ def test_chronological_validation_reports_oos_direction_setup_and_symbol():
     assert oos["out_of_sample_by_direction"]["SHORT"]["tp1"]["trades"] == 2
     assert oos["out_of_sample_by_setup_type"]["BREAKOUT"]["tp1"]["trades"] == 2
     assert oos["out_of_sample_by_symbol"]["ETH"]["tp1"]["trades"] == 1
+
+
+def test_trend_detection_uses_past_only_and_scores_four_hour_direction():
+    from hamir_ai.backtest import _trend_detection_metrics
+    rising = []
+    for i in range(260):
+        close = 100 + i * 0.2
+        rising.append(Candle(
+            timestamp=1_700_000_000 + i * 3600,
+            open=close - 0.05, high=close + 0.1, low=close - 0.1,
+            close=close, volume=100,
+        ))
+    result = _trend_detection_metrics(rising)
+    assert result["samples"] == 56
+    assert result["horizon"] == "next 4 closed 1h candles (4 hours)"
+    assert result["coverage_pct"] == 100
+    assert result["directional_accuracy_pct"] == 100
+
+
+def test_asset_group_identifies_major_meme_and_altcoin():
+    from hamir_ai.backtest import _asset_group
+    assert _asset_group("BTCUSDT") == "MAJOR"
+    assert _asset_group("1000PEPEUSDT") == "MEMECOIN"
+    assert _asset_group("ARBUSDT") == "ALTCOIN"
