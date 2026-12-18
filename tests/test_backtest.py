@@ -145,3 +145,28 @@ def test_metrics_separates_profitable_trades_from_target_hits():
     assert result["target_hit_rate_pct"] == pytest.approx(33.33)
     assert result["win_rate_pct"] == pytest.approx(66.67)
     assert result["loss_rate_pct"] == pytest.approx(33.33)
+
+
+
+def test_chronological_validation_reports_oos_direction_setup_and_symbol():
+    def trade(ts, side, setup, symbol, net):
+        return Trade(
+            symbol=symbol, side=side, score=88, setup_type=setup, reasons=(),
+            signal_time=ts, entry_time=ts + 900, entry=100, stop=99,
+            tp1=101, tp2=102, tp3=103,
+            tp1_outcome="TIME", tp1_net_return_pct=net,
+            tp2_outcome="TIME", tp2_net_return_pct=net,
+            tp3_outcome="TIME", tp3_net_return_pct=net,
+        )
+
+    sample = [
+        trade(100, "LONG", "SWEEP", "BTC", 0.2),
+        trade(200, "SHORT", "BREAKOUT", "ETH", -0.3),
+        trade(300, "LONG", "SWEEP", "BTC", 0.1),
+        trade(400, "SHORT", "BREAKOUT", "ETH", -0.5),
+        trade(500, "SHORT", "BREAKOUT", "BTC", -0.4),
+    ]
+    oos = metrics(sample)["chronological_validation"]
+    assert oos["out_of_sample_by_direction"]["SHORT"]["tp1"]["trades"] == 2
+    assert oos["out_of_sample_by_setup_type"]["BREAKOUT"]["tp1"]["trades"] == 2
+    assert oos["out_of_sample_by_symbol"]["ETH"]["tp1"]["trades"] == 1
