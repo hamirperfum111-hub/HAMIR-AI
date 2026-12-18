@@ -65,6 +65,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           TELEGRAM_PUBLISH_ENABLED: ${{ secrets.TELEGRAM_PUBLISH_ENABLED }}
+          TELEGRAM_STRATEGY_APPROVED: ${{ secrets.TELEGRAM_STRATEGY_APPROVED }}
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
           T3_API_KEY: ${{ secrets.T3_API_KEY }}
           T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
