@@ -106,6 +106,7 @@ async def _scan_market() -> tuple[list[str], str]:
         })
 
     enriched = await asyncio.gather(*(enrich(c) for c in liquid), return_exceptions=True)
+    enrichment_errors = sum(isinstance(item, Exception) for item in enriched)
     valid = [item for item in enriched if not isinstance(item, Exception)]
     selected = eligible_contracts(
         valid,
@@ -147,7 +148,11 @@ async def _scan_market() -> tuple[list[str], str]:
         )
     else:
         summary = "نتیجه اسکن آزمایشی (بدون انتشار):\n\n" + "\n\n".join(signals)
-    summary += f"\n\nنمادهای بررسی‌شده: {len(selected)} | خطاهای داده: {errors}"
+    summary += (
+        f"\n\nنمادهای بررسی‌شده: {len(selected)}"
+        f" | خطاهای دفتر سفارش: {enrichment_errors}"
+        f" | خطاهای کندل/تحلیل: {errors}"
+    )
     return signals, summary
 
 
@@ -169,6 +174,10 @@ async def _scan(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def _report(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _is_admin(update):
+        if update.effective_message:
+            await update.effective_message.reply_text("این گزارش فقط برای مدیر ربات فعال است.")
+        return
     if update.effective_message:
         await update.effective_message.reply_text(
             "گزارش عملکرد هنوز فعال نیست؛ ابتدا باید معاملات paper با نتیجه نهایی ثبت شوند. "
@@ -184,6 +193,9 @@ async def _button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if query.data == "status":
         await query.message.reply_text(await _status_text())
     elif query.data == "report":
+        if not _is_admin(update):
+            await query.message.reply_text("این گزارش فقط برای مدیر ربات فعال است.")
+            return
         await query.message.reply_text(
             "گزارش عملکرد پس از ثبت و ارزیابی معاملات paper فعال می‌شود."
         )
