@@ -55,7 +55,7 @@ GitHub Actions runs the read-only market/candle smoke test and historical backte
 
 ## Telegram bot (read-only deployment)
 
-A polling bot is available with `python -m hamir_ai.telegram_bot` (or `hamir-telegram`). It provides /start, /status, /scan and /report. Market scanning is restricted to Telegram user IDs listed in `TELEGRAM_ADMIN_IDS`. The bot does not place orders and does not publish to the channel; `TELEGRAM_PUBLISH_ENABLED` defaults to false and the strategy remains research-only.
+A polling bot is available with `python -m hamir_ai.telegram_bot` (or `hamir-telegram`). It provides /start, /status, /scan and /report, plus a Telegram Mini App dashboard. The Mini App is served from GitHub Pages at `https://hamirperfum111-hub.github.io/HAMIR-AI/`; the `Deploy HAMIR Telegram Mini App` workflow publishes `webapp/`. If Pages has not been enabled automatically, set Repository Settings → Pages → Build and deployment → Source to GitHub Actions. The bot's default `TELEGRAM_WEBAPP_URL` points to this page. Mini App actions are passed back to the bot and privileged actions are restricted to Telegram user IDs listed in `TELEGRAM_ADMIN_IDS`. Market scan remains read-only. The bot does not place orders and does not publish to the channel; `TELEGRAM_PUBLISH_ENABLED` defaults to false and a separate `TELEGRAM_STRATEGY_APPROVED=true` gate is required.
 
 ### Deploy as a persistent worker
 
