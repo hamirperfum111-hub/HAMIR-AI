@@ -1,4 +1,4 @@
-name: HAMIR AI market scan
+name: Hamir Sniper market scan
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: hamir-ai-market-scan
+  group: hamir-sniper-market-scan
   cancel-in-progress: false
 
 jobs:
@@ -55,9 +55,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: published_signals.json
-          key: hamir-published-signals-${{ github.run_id }}
+          key: hamir-sniper-published-signals-${{ github.run_id }}
           restore-keys: |
-            hamir-published-signals-
+            hamir-sniper-published-signals-
 
       - name: Publish approved signals to Telegram channel
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -81,4 +81,4 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: published_signals.json
-          key: hamir-published-signals-${{ github.run_id }}
+          key: hamir-sniper-published-signals-${{ github.run_id }}
