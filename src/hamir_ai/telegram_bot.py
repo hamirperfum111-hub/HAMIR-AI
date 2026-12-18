@@ -19,7 +19,7 @@ from hamir_ai.scanner import ScannerConfig, eligible_contracts
 from hamir_ai.strategy import evaluate_hsltc
 
 log = logging.getLogger("hamir_ai.telegram")
-MAX_SCAN_SYMBOLS = 100
+MAX_SCAN_SYMBOLS = 60
 PUBLISH_INTERVAL_SECONDS = 300
 _published_signal_keys: set[str] = set()
 _publisher_task: asyncio.Task | None = None
@@ -86,7 +86,7 @@ async def _scan_market() -> tuple[list[str], str]:
         key=lambda c: c.target_volume or 0,
         reverse=True,
     )[:MAX_SCAN_SYMBOLS]
-    semaphore = asyncio.Semaphore(5)
+    semaphore = asyncio.Semaphore(2)
 
     async def enrich(contract):
         async with semaphore:
