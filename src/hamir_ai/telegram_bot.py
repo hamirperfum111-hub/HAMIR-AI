@@ -1,4 +1,4 @@
-"""Telegram control bot for HAMIR AI.
+"""Telegram control bot for Hamir Sniper.
 
 The bot is read-only. It never submits orders and never publishes to a channel.
 Signal scanning is restricted to configured Telegram admin IDs until the
@@ -49,14 +49,14 @@ def _is_admin(update: Update) -> bool:
 async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     keyboard = []
     if settings.telegram_webapp_url:
-        keyboard.append([InlineKeyboardButton("🎯 ورود به پنل شکارچی", web_app=WebAppInfo(url=settings.telegram_webapp_url))])
+        keyboard.append([InlineKeyboardButton("🎯 ورود به پنل Hamir Sniper", web_app=WebAppInfo(url=settings.telegram_webapp_url))])
     keyboard.extend([
         [InlineKeyboardButton("🔎 اسکن بازار", callback_data="scan")],
         [InlineKeyboardButton("📊 وضعیت موتور", callback_data="status")],
         [InlineKeyboardButton("📈 گزارشات", callback_data="report")],
     ])
     text = (
-        "🤖 HAMIR AI\n"
+        "🤖 Hamir Sniper\n"
         "موتور تحلیل در حالت آزمایشی و فقط خواندنی فعال است.\n"
         "ارسال خودکار سیگنال به کانال و ثبت سفارش غیرفعال است."
     )
@@ -66,7 +66,7 @@ async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def _status_text() -> str:
     return (
-        "وضعیت HAMIR AI\n"
+        "وضعیت Hamir Sniper\n"
         "• اتصال صرافی: هنگام اسکن بررسی می‌شود\n"
         "• استراتژی: Liquidity Sweep + Displacement + FVG\n"
         "• تایم‌فریم ورود: 15m | جهت: 1h\n"
@@ -250,7 +250,7 @@ async def _channel_publisher(app: Application) -> None:
                     continue
                 await app.bot.send_message(
                     chat_id=settings.telegram_channel_id,
-                    text="🎯 HAMIR HUNTER | سیگنال تأییدشده\n\n" + signal,
+                    text="🎯 Hamir Sniper | سیگنال تأییدشده\n\n" + signal,
                     disable_web_page_preview=True,
                 )
                 _published_signal_keys.add(key)
