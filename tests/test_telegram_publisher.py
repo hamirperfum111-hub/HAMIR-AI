@@ -26,3 +26,28 @@ def test_publisher_never_scans_or_posts_without_strategy_approval(monkeypatch):
     monkeypatch.setattr(publisher, "_scan_market", forbidden_scan)
     monkeypatch.delenv("TELEGRAM_STRATEGY_APPROVED", raising=False)
     assert asyncio.run(publisher.publish_once()) == 0
+
+def test_live_entry_rebases_levels_and_rejects_stale_prices():
+    from hamir_ai.strategy import SignalCandidate
+    from hamir_ai.telegram_bot import _rebase_candidate_to_orderbook
+
+    long = SignalCandidate("LONG", 90, 100.0, 99.0, (101.5, 102.5, 103.5), "TEST", ())
+    result = _rebase_candidate_to_orderbook(long, 100.05, 100.10)
+    assert result is not None
+    entry, stop, targets = result
+    assert entry == 100.10
+    assert stop == 99.10
+    assert targets == (101.60, 102.60, 103.60)
+    assert _rebase_candidate_to_orderbook(long, 100.8, 100.9) is None
+
+
+def test_live_entry_uses_bid_for_short_and_preserves_ordering():
+    from hamir_ai.strategy import SignalCandidate
+    from hamir_ai.telegram_bot import _rebase_candidate_to_orderbook
+
+    short = SignalCandidate("SHORT", 90, 100.0, 101.0, (98.5, 97.5, 96.5), "TEST", ())
+    result = _rebase_candidate_to_orderbook(short, 99.90, 99.95)
+    assert result is not None
+    entry, stop, targets = result
+    assert entry == 99.90
+    assert stop > entry > targets[0] > targets[1] > targets[2]
