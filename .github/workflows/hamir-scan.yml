@@ -46,6 +46,10 @@ jobs:
           SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
         run: python -m hamir_ai.main
 
+      - name: Initialize signal state file
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: test -f published_signals.json || echo '[]' > published_signals.json
+
       - name: Restore signal deduplication state
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         uses: actions/cache/restore@v4
