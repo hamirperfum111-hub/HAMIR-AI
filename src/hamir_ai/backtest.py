@@ -168,7 +168,10 @@ def _target_metrics(trades: list[Trade], target: int) -> dict:
         "tp_hit_count": outcomes.count("TP"),
         "stop_count": outcomes.count("SL"),
         "timeout_count": outcomes.count("TIME"),
-        "win_rate_pct": round(100 * outcomes.count("TP") / len(trades), 2),
+        "target_hit_rate_pct": round(100 * outcomes.count("TP") / len(trades), 2),
+        # A profitable TIME exit is a win even if the named target was not touched.
+        "win_rate_pct": round(100 * sum(value > 0 for value in returns) / len(returns), 2),
+        "loss_rate_pct": round(100 * sum(value < 0 for value in returns) / len(returns), 2),
         "net_expectancy_pct_per_trade": round(sum(returns) / len(returns), 4),
         "profit_factor": round(gross_profit / gross_loss, 3) if gross_loss else None,
         "max_drawdown_pct": round(max_dd, 3),
