@@ -10,7 +10,7 @@ import asyncio
 import logging
 import time
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 from hamir_ai.config import settings
@@ -37,11 +37,14 @@ def _is_admin(update: Update) -> bool:
 
 
 async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    keyboard = [
+    keyboard = []
+    if settings.telegram_webapp_url:
+        keyboard.append([InlineKeyboardButton("🎯 ورود به پنل شکارچی", web_app=WebAppInfo(url=settings.telegram_webapp_url))])
+    keyboard.extend([
         [InlineKeyboardButton("🔎 اسکن بازار", callback_data="scan")],
         [InlineKeyboardButton("📊 وضعیت موتور", callback_data="status")],
         [InlineKeyboardButton("📈 گزارشات", callback_data="report")],
-    ]
+    ])
     text = (
         "🤖 HAMIR AI\n"
         "موتور تحلیل در حالت آزمایشی و فقط خواندنی فعال است.\n"
