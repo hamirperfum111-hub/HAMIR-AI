@@ -92,3 +92,24 @@ def test_structure_targets_adapt_to_confirmed_short_liquidity():
     assert targets[0] == 97
     assert 100 > targets[0] > targets[1] > targets[2]
     assert all(1.2 <= (100 - target) <= 4.0 for target in targets)
+
+
+def test_momentum_expansion_requires_breakout_and_volume():
+    from hamir_ai.strategy import _momentum_breakout
+    rows = [(100, 100.2, 99.8, 100.05) for _ in range(30)]
+    rows[-1] = (100.1, 100.55, 100.05, 100.5)
+    bars = make_candles(rows)
+    bars[-1] = bars[-1].model_copy(update={"volume": 200})
+    candidate = _momentum_breakout(bars, "LONG", 0.4)
+    assert candidate is not None
+    assert candidate.setup_type == "MOMENTUM_EXPANSION_BREAKOUT"
+    assert candidate.side == "LONG"
+    assert candidate.stop < candidate.entry_reference < candidate.targets[0]
+
+
+def test_momentum_expansion_rejects_weak_volume():
+    from hamir_ai.strategy import _momentum_breakout
+    rows = [(100, 100.2, 99.8, 100.05) for _ in range(30)]
+    rows[-1] = (100.1, 100.55, 100.05, 100.5)
+    bars = make_candles(rows)
+    assert _momentum_breakout(bars, "LONG", 0.4) is None
