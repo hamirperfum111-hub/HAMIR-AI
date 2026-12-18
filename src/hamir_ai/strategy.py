@@ -134,10 +134,10 @@ def _structure_targets(
         bar = window[i]
         left, right = window[i - 2:i], window[i + 1:i + 3]
         if side == "LONG" and all(bar.high > x.high for x in (*left, *right)):
-            if entry + 1.2 * risk <= bar.high <= entry + 4.0 * risk:
+            if entry + 1.2 * risk <= bar.high <= entry + 3.5 * risk:
                 pivots.append(bar.high)
         elif side == "SHORT" and all(bar.low < x.low for x in (*left, *right)):
-            if entry - 4.0 * risk <= bar.low <= entry - 1.2 * risk:
+            if entry - 3.5 * risk <= bar.low <= entry - 1.2 * risk:
                 pivots.append(bar.low)
     pivots = sorted(set(pivots), reverse=(side == "SHORT"))
     direction = 1.0 if side == "LONG" else -1.0
@@ -150,8 +150,9 @@ def _structure_targets(
     fallback_r = (1.5, 2.5, 3.5)
     while len(targets) < 3:
         candidate = entry + direction * fallback_r[len(targets)] * risk
-        if not targets or direction * (candidate - targets[-1]) > 0:
-            targets.append(candidate)
+        if targets and direction * (candidate - targets[-1]) <= 0:
+            candidate = targets[-1] + direction * 0.25 * risk
+        targets.append(candidate)
     return (targets[0], targets[1], targets[2])
 
 
@@ -172,11 +173,17 @@ def evaluate_hsltc(
     Legacy percentage arguments remain accepted for API compatibility but do
     not impose fixed-distance targets.
     """
-    del candles_30m, min_score, min_adx, tp1_pct, tp2_pct, tp3_pct
+    del candles_30m, min_score, min_adx
     if not candles_15m or not candles_1h:
         return None
     if atr_stop_multiple <= 0:
         raise ValueError("invalid stop parameter")
+    legacy_targets = (tp1_pct, tp2_pct, tp3_pct)
+    if any(value is not None for value in legacy_targets):
+        if any(value is None for value in legacy_targets) or not (
+            0 < tp1_pct < tp2_pct <= tp3_pct < 0.1
+        ):
+            raise ValueError("invalid legacy target ordering")
     if not _valid_series(candles_15m) or not _valid_series(candles_1h):
         return None
     if len(candles_15m) < 220 or len(candles_1h) < 200:
