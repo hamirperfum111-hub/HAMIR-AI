@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     telegram_bot_token: str | None = Field(default=None, repr=False)
     telegram_channel_id: str | None = None
     telegram_admin_ids: str = ""
-    telegram_webapp_url: str | None = None
+    telegram_webapp_url: str | None = "https://hamirperfum111-hub.github.io/HAMIR-AI/"
     telegram_publish_enabled: bool = False
     log_level: str = "INFO"
     scanner_max_spread_pct: float = 0.50
