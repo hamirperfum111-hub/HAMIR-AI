@@ -5,8 +5,7 @@
 Reduce contradictory filters and use one explicit, testable setup instead of
 stacking indicators. The active research candidate is:
 
-**1h directional bias → 15m liquidity sweep → displacement → fair value gap
-(FVG) → FVG midpoint retest/rejection.**
+**Two independent entry patterns:** (A) 1h directional bias → 15m liquidity sweep → displacement → FVG midpoint retest/rejection; (B) 1h directional bias → fresh 15m 20-bar range breakout → ATR-normalized displacement + relative-volume expansion + close near candle extreme.
 
 This is inspired by common ICT/SMC concepts, but the code uses explicit OHLC
 rules rather than subjective chart labels.
@@ -79,3 +78,14 @@ directional evidence until timestamp-aligned historical series are available.
 **NOT APPROVED for live signals.** This simplified model is a research candidate
 until fresh backtests, independent walk-forward periods, and paper-forward
 results demonstrate positive net expectancy after realistic costs.
+
+
+## Hunter momentum continuation branch
+
+A second setup was added to avoid missing clean explosive continuation moves
+that never provide a textbook sweep/FVG retest. It requires a close beyond the
+prior 20 closed 15m bars, candle range >= 1.2 ATR, body >= 0.9 ATR, volume >=
+1.5x the prior 20-bar median, close in the outer 25% of the candle, and breakout
+extension <= 0.8 ATR. It inherits the 1h EMA regime, structural stop and
+structure/R-multiple target mapper. This is a research hypothesis, not a
+validated edge; it must be evaluated separately from the sweep/FVG branch.
