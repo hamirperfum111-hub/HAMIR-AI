@@ -38,6 +38,8 @@ class Trade:
     tp2_net_return_pct: float
     tp3_outcome: str
     tp3_net_return_pct: float
+    mae_pct: float = 0.0
+    mfe_pct: float = 0.0
 
 
 def closed_asof(candles: list[Candle], resolution: str, asof_timestamp: int) -> list[Candle]:
@@ -70,6 +72,19 @@ def _simulate_target(
     gross_pct = direction * (exit_fill - entry) / entry * 100
     net_pct = gross_pct - (2 * fee_bps) / 100
     return outcome, net_pct
+
+
+def _excursions(bars: list[Candle], side: str, entry: float) -> tuple[float, float]:
+    """Return maximum adverse and favorable excursion in percent of entry."""
+    if not bars or entry <= 0:
+        return 0.0, 0.0
+    if side == "LONG":
+        mae = max(0.0, (entry - min(bar.low for bar in bars)) / entry * 100)
+        mfe = max(0.0, (max(bar.high for bar in bars) - entry) / entry * 100)
+    else:
+        mae = max(0.0, (max(bar.high for bar in bars) - entry) / entry * 100)
+        mfe = max(0.0, (entry - min(bar.low for bar in bars)) / entry * 100)
+    return round(mae, 5), round(mfe, 5)
 
 
 def simulate_symbol(
@@ -111,12 +126,14 @@ def simulate_symbol(
             )
             for target in targets
         ]
+        excursion_bars = c15[i + 1:min(len(c15), i + 1 + max_hold_bars)]
+        mae_pct, mfe_pct = _excursions(excursion_bars, candidate.side, entry)
         trades.append(Trade(
             symbol, candidate.side, candidate.score, candidate.setup_type, candidate.reasons,
             signal_bar.timestamp, entry_bar.timestamp, entry, stop,
             targets[0], targets[1], targets[2],
             results[0][0], results[0][1], results[1][0], results[1][1],
-            results[2][0], results[2][1],
+            results[2][0], results[2][1], mae_pct, mfe_pct,
         ))
         i += max_hold_bars + 1
     return trades
@@ -171,6 +188,15 @@ def _core_metrics(trades: list[Trade]) -> dict:
         "signals": len(trades),
         "longs": sum(t.side == "LONG" for t in trades),
         "shorts": sum(t.side == "SHORT" for t in trades),
+        "excursions": {
+            "mean_mae_pct": round(sum(t.mae_pct for t in trades) / len(trades), 5) if trades else None,
+            "median_mae_pct": round(sorted(t.mae_pct for t in trades)[len(trades) // 2], 5) if trades else None,
+            "mean_mfe_pct": round(sum(t.mfe_pct for t in trades) / len(trades), 5) if trades else None,
+            "median_mfe_pct": round(sorted(t.mfe_pct for t in trades)[len(trades) // 2], 5) if trades else None,
+            "mfe_at_least_1r_count": sum(
+                t.mfe_pct >= abs(t.entry - t.stop) / t.entry * 100 for t in trades
+            ),
+        },
         "tp1_scenario": _target_metrics(trades, 1),
         "tp2_scenario": _target_metrics(trades, 2),
         "tp3_scenario": _target_metrics(trades, 3),
@@ -295,6 +321,7 @@ async def run_live_historical_backtest() -> dict:
             "decision": "15m candle close; only already-closed 1h candles are visible",
             "entry": "next 15m candle open with adverse entry slippage",
             "max_holding_bars": 4,
+            "excursion_window": "MAE/MFE measured from next-bar entry across the same maximum holding window; gross price excursion before fees",
             "fee_bps_per_side": 6,
             "slippage_bps_per_side": 3,
             "same_bar_stop_target": "stop first",
