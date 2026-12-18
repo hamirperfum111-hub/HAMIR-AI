@@ -1,4 +1,4 @@
-name: Deploy HAMIR Telegram Mini App
+name: Deploy Hamir Sniper Telegram Mini App
 on:
   push:
     branches: [main]
