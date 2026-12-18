@@ -46,6 +46,14 @@ jobs:
           SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
         run: python -m hamir_ai.main
 
+      - name: Run live XRPUSDT strategy probe (read-only)
+        env:
+          T3_API_BASE_URL: https://apiv2.thetruetrade.io
+          T3_API_KEY: ${{ secrets.T3_API_KEY }}
+          T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
+          SCANNER_MAX_SPREAD_PCT: "0.15"
+        run: python -m hamir_ai.xrp_live_probe
+
       - name: Initialize signal state file
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: test -f published_signals.json || echo '[]' > published_signals.json
