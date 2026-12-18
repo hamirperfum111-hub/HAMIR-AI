@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
@@ -23,6 +24,11 @@ MAX_SCAN_SYMBOLS = 60
 PUBLISH_INTERVAL_SECONDS = 300
 _published_signal_keys: set[str] = set()
 _publisher_task: asyncio.Task | None = None
+
+
+def _strategy_approved() -> bool:
+    """Separate release gate; defaults closed even if channel publishing is enabled."""
+    return os.getenv("TELEGRAM_STRATEGY_APPROVED", "false").strip().lower() == "true"
 
 
 def _admin_ids() -> set[int]:
@@ -196,8 +202,8 @@ async def _button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def _channel_publisher(app: Application) -> None:
     """Periodic publisher; disabled by default and deduplicated per closed 15m bar."""
-    if not settings.telegram_publish_enabled or not settings.telegram_channel_id:
-        log.info("Telegram channel publishing disabled or channel ID missing")
+    if not settings.telegram_publish_enabled or not settings.telegram_channel_id or not _strategy_approved():
+        log.warning("Telegram channel publishing locked: publish flag, channel ID, and strategy approval are all required")
         return
     log.info("Telegram channel publisher started")
     while True:
@@ -228,10 +234,10 @@ async def _channel_publisher(app: Application) -> None:
 
 async def _post_init(app: Application) -> None:
     global _publisher_task
-    if settings.telegram_publish_enabled and settings.telegram_channel_id:
+    if settings.telegram_publish_enabled and settings.telegram_channel_id and _strategy_approved():
         _publisher_task = asyncio.create_task(_channel_publisher(app))
     else:
-        log.info("Channel publisher remains disabled; configure channel ID and explicit enable flag")
+        log.info("Channel publisher remains locked; requires publish flag, channel ID, and TELEGRAM_STRATEGY_APPROVED=true")
 
 
 async def _post_shutdown(app: Application) -> None:
