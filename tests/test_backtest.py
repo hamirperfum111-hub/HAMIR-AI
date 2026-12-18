@@ -84,3 +84,17 @@ def test_chronological_split_keeps_simultaneous_signals_together():
     assert result["in_sample"]["signals"] == 6
     assert result["out_of_sample"]["signals"] == 4
     assert result["in_sample"]["signals"] + result["out_of_sample"]["signals"] == 10
+
+
+def test_backtest_does_not_require_unused_30m_history(monkeypatch):
+    import hamir_ai.backtest as module
+    c15 = series(count=1000, step=900)
+    c60 = series(count=300, step=3600)
+    calls = []
+    def no_signal(b15, b30, b60):
+        calls.append((len(b15), len(b30), len(b60)))
+        assert b30 == []
+        return None
+    monkeypatch.setattr(module, "evaluate_hsltc", no_signal)
+    assert simulate_symbol("TEST", c15, [], c60) == []
+    assert calls and all(n30 == 0 and n60 >= 200 for _, n30, n60 in calls)
