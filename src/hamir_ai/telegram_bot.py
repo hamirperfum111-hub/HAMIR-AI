@@ -7,12 +7,13 @@ strategy passes its research and paper-forward release gates.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
-from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
@@ -200,6 +201,37 @@ async def _button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 
+
+async def _webapp_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle commands sent by the Telegram Mini App; admin-check every privileged action."""
+    message = update.effective_message
+    if not message or not message.web_app_data:
+        return
+    if not _is_admin(update):
+        await message.reply_text("این بخش فقط برای مدیر ربات فعال است.")
+        return
+    try:
+        payload = json.loads(message.web_app_data.data)
+    except (TypeError, ValueError):
+        await message.reply_text("درخواست پنل معتبر نیست.")
+        return
+    action = payload.get("action") if isinstance(payload, dict) else None
+    if action == "status":
+        await message.reply_text(await _status_text())
+    elif action == "report":
+        await _report(update, context)
+    elif action == "scan":
+        await message.reply_text("درخواست اسکن از پنل دریافت شد؛ در حال بررسی بازار...")
+        try:
+            _, summary = await _scan_market()
+            await message.reply_text(summary[:4000])
+        except Exception:
+            log.exception("Telegram Mini App scan failed")
+            await message.reply_text("اسکن ناموفق بود؛ داده صرافی یا اتصال را بررسی کنید.")
+    else:
+        await message.reply_text("این عملیات در نسخه فعلی پنل پشتیبانی نمی‌شود.")
+
+
 async def _channel_publisher(app: Application) -> None:
     """Periodic publisher; disabled by default and deduplicated per closed 15m bar."""
     if not settings.telegram_publish_enabled or not settings.telegram_channel_id or not _strategy_approved():
@@ -260,6 +292,7 @@ def build_application() -> Application:
     app.add_handler(CommandHandler("status", _status))
     app.add_handler(CommandHandler("scan", _scan))
     app.add_handler(CommandHandler("report", _report))
+    app.add_handler(MessageHandler(filters.StatusUpdate.WEB_APP_DATA, _webapp_data))
     app.add_handler(CallbackQueryHandler(_button))
     return app
 
