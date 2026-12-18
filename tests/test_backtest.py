@@ -1,5 +1,5 @@
 import pytest
-from hamir_ai.backtest import Trade, closed_asof, metrics, simulate_symbol, _simulate_target
+from hamir_ai.backtest import Trade, closed_asof, metrics, simulate_symbol, _simulate_target, _excursions
 from hamir_ai.exchange.models import Candle
 
 
@@ -98,3 +98,16 @@ def test_backtest_does_not_require_unused_30m_history(monkeypatch):
     monkeypatch.setattr(module, "evaluate_hsltc", no_signal)
     assert simulate_symbol("TEST", c15, [], c60) == []
     assert calls and all(n30 == 0 and n60 >= 200 for _, n30, n60 in calls)
+
+
+
+def test_excursions_measure_long_and_short_in_percent():
+    bars = [Candle(
+        timestamp=1_700_000_000, open=100, high=103, low=98, close=101, volume=100
+    )]
+    long_mae, long_mfe = _excursions(bars, "LONG", 100)
+    short_mae, short_mfe = _excursions(bars, "SHORT", 100)
+    assert long_mae == pytest.approx(2.0)
+    assert long_mfe == pytest.approx(3.0)
+    assert short_mae == pytest.approx(3.0)
+    assert short_mfe == pytest.approx(2.0)
