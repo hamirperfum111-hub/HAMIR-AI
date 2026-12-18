@@ -37,6 +37,12 @@ def _save_state(keys: set[str]) -> None:
 
 
 async def publish_once() -> int:
+    # Research backtest is currently negative out of sample. Keep the channel hard-locked
+    # until a human explicitly enables this separate approval gate after paper validation.
+    approved = os.getenv("TELEGRAM_STRATEGY_APPROVED", "false").strip().lower() == "true"
+    if not approved:
+        log.warning("Strategy is not approved for live channel publication; no messages sent")
+        return 0
     if not settings.telegram_publish_enabled:
         log.info("Publishing disabled; scan will not post to the channel")
         return 0
