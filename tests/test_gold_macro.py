@@ -41,7 +41,7 @@ def test_missing_calendar_data_fails_neutral():
 def test_hot_cpi_without_price_confirmation_does_not_create_direction():
     event = {"Country":"United States","Importance":3,"Category":"CPI","Event":"CPI YoY",
              "Actual":"3.5%","Forecast":"3.2%","Date":"2026-12-19T13:30:00Z"}
-    rows15=[(100,100.2,99.8,100.0) for _ in range(10)]
+    rows15=[(100,100.2,99.8,100.0) for _ in range(30)]
     rows1h=[(100,100.3,99.7,100.0) for _ in range(220)]
     result=assess_gold_macro([event],bars(rows15,900),bars(rows1h,3600),
                              datetime(2026,12,19,14,0,tzinfo=timezone.utc))
