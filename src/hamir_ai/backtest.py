@@ -439,6 +439,27 @@ def simulate_structure_pullback_research(
         mae, mfe = _excursions(window, candidate.side, entry)
         mae_exit, mfe_exit = _excursions(before_exit, candidate.side, entry)
         reasons = (*candidate.reasons, f"higher-timeframe bias source: {bias_source}")
+        candle_context = [
+            {
+                "timestamp": bar.timestamp,
+                "role": (
+                    "pre_signal" if index < i else
+                    "signal" if index == i else
+                    "post_exit" if details["outcome"] in {"SL", "TP"}
+                    and index - i > details["bars_to_exit"] else "post_entry"
+                ),
+                "index_from_signal": index - i,
+                "open": bar.open,
+                "high": bar.high,
+                "low": bar.low,
+                "close": bar.close,
+                "volume": bar.volume,
+            }
+            for index, bar in enumerate(
+                c15[max(0, i - 8):min(len(c15), i + 1 + max_hold_bars)],
+                start=max(0, i - 8),
+            )
+        ]
         trades.append(Trade(
             symbol, candidate.side, candidate.score, candidate.setup_type, reasons,
             c15[i].timestamp, entry_bar.timestamp, entry, stop,
@@ -453,6 +474,7 @@ def simulate_structure_pullback_research(
             exit_price=details["exit_price"],
             mae_before_exit_pct=mae_exit,
             mfe_before_exit_pct=mfe_exit,
+            candle_context=candle_context,
             timeframe=candidate.timeframe,
         ))
         i += max_hold_bars + 1
