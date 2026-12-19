@@ -280,3 +280,22 @@ def test_stop_diagnostics_separate_gaps_collisions_and_plain_touches():
     assert result["gap_stops"] == 1
     assert result["same_bar_stop_target_collisions"] == 1
     assert result["plain_stop_touches"] == 1
+
+
+
+def test_backtest_passes_only_closed_30m_context_to_adaptive_strategy(monkeypatch):
+    import hamir_ai.backtest as module
+    c15 = series(count=1000, step=900)
+    c30 = series(count=500, step=1800)
+    c60 = series(count=300, step=3600)
+    observed = []
+
+    def no_signal(b15, b30, b60):
+        observed.append((b15[-1].timestamp + 900, [bar.timestamp for bar in b30], [bar.timestamp for bar in b60]))
+        assert all(ts + 1800 <= observed[-1][0] for ts in observed[-1][1])
+        assert all(ts + 3600 <= observed[-1][0] for ts in observed[-1][2])
+        return None
+
+    monkeypatch.setattr(module, "evaluate_hsltc", no_signal)
+    assert simulate_symbol("TEST", c15, c30, c60) == []
+    assert any(len(b30) >= 220 for _, b30, _ in observed)
