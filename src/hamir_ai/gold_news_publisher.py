@@ -107,10 +107,9 @@ async def publish_gold_news_once(bot: Bot, channel_id: str) -> int:
     now = datetime.now(timezone.utc)
     start = (now - timedelta(minutes=25)).date().isoformat()
     end = (now + timedelta(days=1)).date().isoformat()
-    url = f"{BASE_URL}/united%20states/{start}/{end}"
+    url = f"{BASE_URL}/All/{start}/{end}"
     params = {"c": api_key, "importance": 3, "f": "json"}
-    # Fetch US high-impact calendar and retain other relevant countries only
-    # when returned by the provider's all-country endpoint in a future adapter.
+    # Fetch global high-impact calendar, then filter to gold-relevant economies/events.
     async with httpx.AsyncClient(timeout=15.0) as client:
         response = await client.get(url, params=params)
         response.raise_for_status()
