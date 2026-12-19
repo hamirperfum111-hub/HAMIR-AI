@@ -34,7 +34,10 @@ def _event_time(value: str) -> datetime:
     try:
         dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
-        dt = parsedate_to_datetime(raw)
+        try:
+            dt = datetime.strptime(raw, "%m/%d/%Y %I:%M:%S %p").replace(tzinfo=timezone.utc)
+        except ValueError:
+            dt = parsedate_to_datetime(raw)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
