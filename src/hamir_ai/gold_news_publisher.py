@@ -6,6 +6,7 @@ All notifications are informational, deduplicated and converted to Tehran time.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -147,7 +148,7 @@ async def _fetch_official_news(client: httpx.AsyncClient, now: datetime) -> list
         response = await client.get(url, headers={"User-Agent": "HamirSniper/1.0"})
         response.raise_for_status()
         return _rss_items(response.text, source, keywords, now)
-    results = await __import__("asyncio").gather(
+    results = await asyncio.gather(
         *(fetch_one(source, url, keywords) for source, url, keywords in OFFICIAL_FEEDS),
         return_exceptions=True,
     )
