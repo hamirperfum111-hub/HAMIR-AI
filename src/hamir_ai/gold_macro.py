@@ -141,15 +141,19 @@ def assess_gold_macro(
                                    reason="خبرهای اخیر اثر متناقض دارند؛ جهت‌گیری خبری صادر نمی‌شود.")
     event_bias, event, surprise = scored[-1]
     event_time = next(ts for ts, row in recent if row is event)
-    post_event_bars = [c for c in candles_15m if c.timestamp >= int(event_time.timestamp())]
-    if len(post_event_bars) < 2:
+    closed_15m = [c for c in candles_15m if c.timestamp + 15 * 60 <= int(instant.timestamp())]
+    closed_1h = [c for c in candles_1h if c.timestamp + 60 * 60 <= int(instant.timestamp())]
+    post_event_bars = [
+        c for c in closed_15m if c.timestamp >= int(event_time.timestamp())
+    ]
+    if len(post_event_bars) < 2 or len(closed_1h) < 200:
         return GoldMacroAssessment("NEUTRAL", "INSUFFICIENT_POST_NEWS_CANDLES",
                                    str(event.get("Event", "")), surprise,
                                    "پس از خبر هنوز دو کندل ۱۵دقیقه‌ای کامل برای تأیید واکنش تشکیل نشده است.")
     atr15 = atr(candles_15m[-100:], 14)
     move = post_event_bars[-1].close - post_event_bars[0].open
     price_direction = "LONG" if move > 0 else "SHORT" if move < 0 else "NEUTRAL"
-    closes = [c.close for c in candles_1h[-500:]]
+    closes = [c.close for c in closed_1h[-500:]]
     e50, e200 = ema(closes, 50), ema(closes, 200)
     last_hour = candles_1h[-1].close
     trend = "LONG" if e50 > e200 and last_hour > e50 else (
