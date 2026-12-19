@@ -155,12 +155,13 @@ def test_15m_execution_confirmation_uses_three_bar_micro_structure():
     prior_three_low = min(c.low for c in bars[-4:-1])
     prior_four_low = min(c.low for c in bars[-5:-1])
     assert prior_four_low < prior_three_low
+    close = (prior_three_low + prior_four_low) / 2
     bars[-1] = Candle(
         timestamp=last.timestamp,
-        open=prior_three_low + 0.2,
-        high=prior_three_low + 0.3,
-        low=prior_three_low - 0.3,
-        close=prior_three_low - 0.1,
+        open=close + 0.2,
+        high=close + 0.3,
+        low=close - 0.3,
+        close=close,
         volume=last.volume,
     )
     assert _has_15m_execution_structure_break(bars, "SHORT")
