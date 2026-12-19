@@ -83,17 +83,28 @@ def test_30m_setup_is_used_when_15m_bos_fails(monkeypatch):
 
 
 
+def _down_series(step, count=230):
+    return [
+        Candle(timestamp=1_700_000_000 + i * step, open=150-i*.15+.02,
+               high=150-i*.15+.2, low=150-i*.15-.2,
+               close=150-i*.15, volume=100)
+        for i in range(count)
+    ]
+
+
 def _add_15m_structure_break(bars, side):
     last = bars[-1]
     prior = bars[-5:-1]
     if side == "LONG":
         level = max(c.high for c in prior)
-        bars[-1] = Candle(last.timestamp, level - 0.2, level + 0.3,
-                          level - 0.3, level + 0.1, last.volume)
+        bars[-1] = Candle(timestamp=last.timestamp, open=level - 0.2,
+                          high=level + 0.3, low=level - 0.3,
+                          close=level + 0.1, volume=last.volume)
     else:
         level = min(c.low for c in prior)
-        bars[-1] = Candle(last.timestamp, level + 0.2, level + 0.3,
-                          level - 0.3, level - 0.1, last.volume)
+        bars[-1] = Candle(timestamp=last.timestamp, open=level + 0.2,
+                          high=level + 0.3, low=level - 0.3,
+                          close=level - 0.1, volume=last.volume)
     return bars
 
 
@@ -103,7 +114,7 @@ def test_30m_short_is_rejected_when_15m_structure_is_still_rising(monkeypatch):
 
     bars15 = _series(900)
     bars30 = _series(1800)
-    bars1h = _series(3600, drift=-0.15, base=150)
+    bars1h = _down_series(3600)
     fake_setup = _Setup("SHORT", 210, 212, 106.0, 107.0, 107.5)
     monkeypatch.setattr(
         strategy, "_find_liquidity_setup",
