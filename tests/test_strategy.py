@@ -129,8 +129,8 @@ def test_5m_impulse_research_requires_aligned_higher_timeframe_bias():
     rows = [(100, 100.2, 99.8, 100.05) for _ in range(230)]
     bars = make_candles(rows, step=300)
     bars[-1] = bars[-1].model_copy(update={
-        "open": 100.1, "high": 101.0, "low": 100.0,
-        "close": 100.95, "volume": 200,
+        "open": 100.1, "high": 100.65, "low": 100.0,
+        "close": 100.5, "volume": 200,
     })
     assert evaluate_5m_impulse_research(bars, "NEUTRAL") is None
     candidate = evaluate_5m_impulse_research(bars, "LONG")
