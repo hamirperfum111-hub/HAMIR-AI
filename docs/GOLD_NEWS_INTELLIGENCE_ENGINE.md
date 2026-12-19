@@ -213,7 +213,7 @@ Every signal must be valid at issuance:
 
 ## Telegram channel publishing update (2026-12-19)
 
-- Added `gold_news_publisher.py`: polls the Trading Economics high-importance calendar, filters events by gold relevance, converts event times to `Asia/Tehran`, and sends one upcoming reminder (within 60 minutes) plus one released-result notice (within 20 minutes when Actual is populated). Event ID + phase are deduplicated in `published_gold_news.json`.
+- Added `gold_news_publisher.py`: polls free official Federal Reserve monetary-policy and BLS RSS feeds, filters gold-relevant headlines, converts publication times to `Asia/Tehran`, and deduplicates items in `published_gold_news.json`. If a licensed Trading Economics API key is configured, it additionally sends high-impact calendar reminders (within 60 minutes) and released-result notices (within 20 minutes when Actual is populated).
 - Messages include event, country, Tehran time, calendar importance, source and (after release) actual/forecast/previous. They explicitly do not claim a bullish/bearish gold direction.
 - News publication is independently gated by `TELEGRAM_NEWS_ENABLED=true`; it does not require `TELEGRAM_STRATEGY_APPROVED=true`. Signal publication remains separately locked.
 - Added a dedicated XAUUSDT/PAXGUSDT Telegram signal template. Crypto signals retain their separate layout. Fixed escaped-newline output so signal fields and deduplication timestamps parse as separate lines.
