@@ -250,6 +250,120 @@ def evaluate_5m_impulse_research(
     )
 
 
+
+def evaluate_structure_pullback_research(
+    candles: list[Candle], higher_timeframe_bias: str, *, timeframe: str = "15m"
+) -> SignalCandidate | None:
+    """Research-only BOS/retest continuation setup, independent of liquidity sweeps/FVG.
+
+    A confirmed range break is followed by a controlled retest of the broken
+    level and a fresh micro-structure close in the trend direction. The caller
+    supplies a bias from fully closed higher-timeframe candles. This detector
+    is deliberately excluded from the production publisher pending OOS tests.
+    """
+    if higher_timeframe_bias not in {"LONG", "SHORT"}:
+        return None
+    if timeframe not in {"5m", "15m", "30m"}:
+        return None
+    if len(candles) < 220 or not _valid_series(candles):
+        return None
+
+    last_index = len(candles) - 1
+    last = candles[last_index]
+    # Search recent, fully formed breakouts with at least two subsequent bars.
+    for breakout_i in range(last_index - 2, max(199, last_index - 9) - 1, -1):
+        prior = candles[breakout_i - 20:breakout_i]
+        if len(prior) != 20:
+            continue
+        breakout = candles[breakout_i]
+        atr_asof = atr(candles[max(0, breakout_i - 99):breakout_i + 1], 14)
+        if atr_asof <= 0:
+            continue
+        candle_range = breakout.high - breakout.low
+        body = abs(breakout.close - breakout.open)
+        if candle_range <= 0 or body < 0.5 * atr_asof:
+            continue
+
+        retest_bars = candles[breakout_i + 1:last_index]
+        if not 1 <= len(retest_bars) <= 7:
+            continue
+        trigger_prior = candles[max(breakout_i + 1, last_index - 2):last_index]
+        if len(trigger_prior) < 1:
+            continue
+
+        if higher_timeframe_bias == "LONG":
+            level = max(bar.high for bar in prior)
+            if (
+                breakout.close <= level + 0.05 * atr_asof
+                or breakout.close <= breakout.open
+                or (breakout.high - breakout.close) / candle_range > 0.35
+                or breakout.close - level > 1.2 * atr_asof
+            ):
+                continue
+            # Retest may wick slightly through the level, but must close above
+            # the invalidation band. Final candle must reclaim micro structure.
+            if not any(bar.low <= level + 0.25 * atr_asof for bar in retest_bars):
+                continue
+            if any(bar.close < level - 0.30 * atr_asof for bar in retest_bars):
+                continue
+            if last.close <= level or last.close <= last.open:
+                continue
+            if last.close <= max(bar.high for bar in trigger_prior):
+                continue
+            stop = min(bar.low for bar in candles[breakout_i + 1:last_index + 1]) - max(
+                0.15 * atr_asof, last.close * 0.0005
+            )
+            risk = last.close - stop
+            side = "LONG"
+        else:
+            level = min(bar.low for bar in prior)
+            if (
+                breakout.close >= level - 0.05 * atr_asof
+                or breakout.close >= breakout.open
+                or (breakout.close - breakout.low) / candle_range > 0.35
+                or level - breakout.close > 1.2 * atr_asof
+            ):
+                continue
+            if not any(bar.high >= level - 0.25 * atr_asof for bar in retest_bars):
+                continue
+            if any(bar.close > level + 0.30 * atr_asof for bar in retest_bars):
+                continue
+            if last.close >= level or last.close >= last.open:
+                continue
+            if last.close >= min(bar.low for bar in trigger_prior):
+                continue
+            stop = max(bar.high for bar in candles[breakout_i + 1:last_index + 1]) + max(
+                0.15 * atr_asof, last.close * 0.0005
+            )
+            risk = stop - last.close
+            side = "SHORT"
+
+        if risk <= 0 or risk >= last.close * 0.02:
+            continue
+        targets = _structure_targets(candles[:last_index + 1], side, last.close, risk)
+        reward_r = [abs(target - last.close) / risk for target in targets]
+        if reward_r[0] < 1.2 or any(b <= a for a, b in zip(reward_r, reward_r[1:])):
+            continue
+        return SignalCandidate(
+            side=side,
+            score=86,
+            entry_reference=last.close,
+            stop=stop,
+            targets=targets,
+            setup_type="STRUCTURE_BREAK_RETEST_RESEARCH",
+            reasons=(
+                f"research-only {timeframe} range break and retest; no liquidity-sweep dependency",
+                "breakout candle qualified against ATR and close location",
+                "broken structure level held during the pullback",
+                "final candle confirmed a directional micro-structure reclaim",
+                "higher-timeframe directional bias supplied from fully closed candles",
+                "stop beyond the retest swing; targets mapped to swing liquidity",
+            ),
+            timeframe=timeframe,
+        )
+    return None
+
+
 def _has_post_sweep_structure_break(candles: list[Candle], setup: _Setup, lookback: int = 8) -> bool:
     """Require displacement to close beyond pre-sweep local structure (no future bars)."""
     prior = candles[max(0, setup.sweep_index - lookback):setup.sweep_index]
