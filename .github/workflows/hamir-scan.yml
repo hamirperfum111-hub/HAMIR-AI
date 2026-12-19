@@ -55,13 +55,13 @@ jobs:
         run: python -m hamir_ai.xrp_live_probe
 
       - name: Initialize signal state file
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           test -f published_signals.json || echo '[]' > published_signals.json
           test -f published_gold_news.json || echo '[]' > published_gold_news.json
 
       - name: Restore signal deduplication state
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -70,6 +70,20 @@ jobs:
           key: hamir-sniper-published-signals-${{ github.run_id }}
           restore-keys: |
             hamir-sniper-published-signals-
+
+      - name: Publish official gold news independently
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          TELEGRAM_NEWS_ENABLED: ${{ secrets.TELEGRAM_NEWS_ENABLED }}
+          TRADING_ECONOMICS_API_KEY: ${{ secrets.TRADING_ECONOMICS_API_KEY }}
+        run: |
+          if [ "$TELEGRAM_NEWS_ENABLED" = "true" ]; then
+            python -m hamir_ai.gold_news_publisher
+          else
+            echo "Official gold news publishing is disabled."
+          fi
 
       - name: Publish approved signals to Telegram channel
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
