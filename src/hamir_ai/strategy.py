@@ -310,6 +310,12 @@ def evaluate_hsltc(
     if setup.side != bias:
         reject("COUNTERTREND_SWEEP_DISABLED_PENDING_OOS_VALIDATION")
         return None
+    # A sweep/FVG alone can form without actually breaking local structure.
+    # Require the displacement candle to close beyond pre-sweep structure;
+    # this causal BOS confirmation is intended to reject weak follow-through.
+    if not _has_post_sweep_structure_break(setup_bars, setup):
+        reject("NO_POST_SWEEP_BOS_CONFIRMATION")
+        return None
 
     side = bias
     last = setup_bars[-1]
