@@ -4,8 +4,8 @@ from hamir_ai.exchange.models import Candle
 from hamir_ai.gold_macro import assess_gold_macro, _event_bias, _event_time
 
 
-def bars(rows, step):
-    return [Candle(timestamp=1_800_000_000 + i * step, open=o, high=h, low=l, close=c, volume=100)
+def bars(rows, step, start=1_800_000_000):
+    return [Candle(timestamp=start + i * step, open=o, high=h, low=l, close=c, volume=100)
             for i, (o, h, l, c) in enumerate(rows)]
 
 
@@ -57,11 +57,10 @@ def test_gold_macro_bias_requires_and_accepts_aligned_post_news_price_and_hourly
     event = {"Country":"United States","Importance":3,"Event":"Unemployment Rate",
              "Actual":"4.5%","Forecast":"4.2%",
              "Date":event_time.isoformat().replace("+00:00","Z")}
-    rows15 = [(110+i*0.002,110.1+i*0.002,109.9+i*0.002,110+i*0.002) for i in range(30)]
-    rows15[-2] = (110.1,111.0,110.0,110.8)
-    rows15[-1] = (110.8,111.8,110.7,111.6)
+    rows15 = [(110,110.2,109.8,110) for _ in range(12)]
+    rows15 += [(110,111.0,109.9,110.8),(110.8,111.8,110.7,111.6)]
     rows1h = [(100+i*0.05,100.1+i*0.05,99.9+i*0.05,100+i*0.05) for i in range(220)]
-    result = assess_gold_macro([event], bars(rows15,900), bars(rows1h,3600),
-                               event_time + timedelta(minutes=45))
+    result = assess_gold_macro([event], bars(rows15,900,int(event_time.timestamp())-12*900),
+                               bars(rows1h,3600), event_time + timedelta(minutes=45))
     assert result.status == "NEWS_AND_PRICE_CONFIRMED"
     assert result.bias == "LONG"
