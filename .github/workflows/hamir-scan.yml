@@ -33,6 +33,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
+      - name: Restore forward paper ledger cache
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        uses: actions/cache/restore@v4
+        with:
+          path: data/hamir_paper.sqlite3
+          key: hamir-sniper-paper-ledger-${{ github.run_id }}
+          restore-keys: |
+            hamir-sniper-paper-ledger-
+
       - name: Run unit tests
         run: pytest -q
 
@@ -53,6 +62,18 @@ jobs:
           T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
           SCANNER_MAX_SPREAD_PCT: "0.15"
         run: python -m hamir_ai.xrp_live_probe
+
+      - name: Run forward paper monitor (no publishing)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          T3_API_BASE_URL: https://apiv2.thetruetrade.io
+          T3_API_KEY: ${{ secrets.T3_API_KEY }}
+          T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
+          SCANNER_MAX_SPREAD_PCT: "0.15"
+          SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
+          HAMIR_PAPER_DB_PATH: data/hamir_paper.sqlite3
+          TRADING_ECONOMICS_API_KEY: ${{ secrets.TRADING_ECONOMICS_API_KEY }}
+        run: python -m hamir_ai.paper_monitor
 
       - name: Initialize signal state file
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
@@ -103,6 +124,22 @@ jobs:
           else
             echo "Signal and news publishing are disabled; no messages sent."
           fi
+
+      - name: Checkpoint and save forward paper ledger cache
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/save@v4
+        with:
+          path: data/hamir_paper.sqlite3
+          key: hamir-sniper-paper-ledger-${{ github.run_id }}
+
+      - name: Upload forward paper report
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: hamir-sniper-forward-paper-${{ github.run_id }}
+          path: reports/latest-paper-report.json
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Save signal deduplication state
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
