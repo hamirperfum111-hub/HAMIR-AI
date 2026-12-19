@@ -60,6 +60,7 @@ def _format_signal_message(signal: str) -> str:
         f"📍 جهت: {direction}\n"
         f"⏱ ستاپ و تایم‌فریم: {values.get('Setup', 'نامشخص')}\n"
         f"🌍 سشن بازار (تهران): {values.get('Gold session (Tehran)', 'نامشخص')}\n"
+        f"🧭 ارزیابی خبر: {values.get('Gold macro', 'تقویم خبری تأییدشده در دسترس نیست')}\n"
         "━━━━━━━━━━━━━━━━━━\n"
         f"🎯 ورود معتبر در لحظه صدور: {values.get('Entry (order book)', 'نامشخص')}\n"
         f"🛑 حد ضرر: {values.get('SL', 'نامشخص')}\n"
