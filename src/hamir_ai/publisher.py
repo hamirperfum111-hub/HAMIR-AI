@@ -1,4 +1,4 @@
-"""Scheduled Telegram channel publisher for GitHub Actions (no always-on server)."""
+"""Scheduled Telegram channel publisher for signals and informational gold news."""
 from __future__ import annotations
 
 import asyncio
@@ -11,6 +11,7 @@ from telegram import Bot
 
 from hamir_ai.config import settings
 from hamir_ai.telegram_bot import _scan_market
+from hamir_ai.gold_news_publisher import publish_gold_news_once
 
 log = logging.getLogger("hamir_ai.publisher")
 STATE_PATH = Path(os.getenv("HAMIR_PUBLISH_STATE", "published_signals.json"))
@@ -36,34 +37,76 @@ def _save_state(keys: set[str]) -> None:
     STATE_PATH.write_text(json.dumps(sorted(keys)[-5000:], ensure_ascii=False), encoding="utf-8")
 
 
+def _format_signal_message(signal: str) -> str:
+    lines = signal.splitlines()
+    first = lines[0].split("|", 1) if lines else ["UNKNOWN", "UNKNOWN"]
+    symbol = first[0].strip().upper()
+    side = first[1].strip().upper() if len(first) > 1 else "UNKNOWN"
+    values: dict[str, str] = {}
+    for line in lines[1:]:
+        if ":" in line:
+            key, value = line.split(":", 1)
+            values[key.strip()] = value.strip()
+
+    if symbol not in {"XAUUSDT", "PAXGUSDT"}:
+        return "🎯 Hamir Sniper | سیگنال ارز دیجیتال\n\n" + signal
+
+    instrument = "انس طلا (XAUUSDT)" if symbol == "XAUUSDT" else "طلای پشتوانه‌دار PAXG (PAXGUSDT)"
+    direction = "خرید (LONG)" if side == "LONG" else "فروش (SHORT)"
+    return (
+        "🟡 HAMIR SNIPER | سیگنال تخصصی طلا\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🥇 نماد: {instrument}\n"
+        f"📍 جهت: {direction}\n"
+        f"⏱ ستاپ و تایم‌فریم: {values.get('Setup', 'نامشخص')}\n"
+        f"🌍 سشن بازار (تهران): {values.get('Gold session (Tehran)', 'نامشخص')}\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🎯 ورود معتبر در لحظه صدور: {values.get('Entry (order book)', 'نامشخص')}\n"
+        f"🛑 حد ضرر: {values.get('SL', 'نامشخص')}\n"
+        f"🏁 تارگت‌ها: {values.get('TP1/2/3', 'نامشخص')}\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🕒 زمان کندل سیگنال: {values.get('Signal candle', 'نامشخص')}\n"
+        "⚠️ ورود فقط تا زمانی معتبر است که قیمت اجرایی، اسپرد و ساختار بازار تغییر نکرده باشند.\n"
+        "این پیام توصیه مالی یا تضمین اجرای سفارش نیست."
+    )
+
+
 async def publish_once() -> int:
-    # Research backtest is currently negative out of sample. Keep the channel hard-locked
-    # until a human explicitly enables this separate approval gate after paper validation.
+    news_enabled = os.getenv("TELEGRAM_NEWS_ENABLED", "false").strip().lower() == "true"
     approved = os.getenv("TELEGRAM_STRATEGY_APPROVED", "false").strip().lower() == "true"
-    if not approved:
-        log.warning("Strategy is not approved for live channel publication; no messages sent")
-        return 0
-    if not settings.telegram_publish_enabled:
-        log.info("Publishing disabled; scan will not post to the channel")
+    signals_enabled = settings.telegram_publish_enabled and approved
+    if not news_enabled and not signals_enabled:
+        log.info("News disabled and signal publishing is locked")
         return 0
     if not settings.telegram_bot_token or not settings.telegram_channel_id:
         raise RuntimeError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID are required")
-    signals, _ = await _scan_market()
-    seen = _load_state()
-    new_signals = [(signal_key(item), item) for item in signals]
+
     published = 0
     async with Bot(settings.telegram_bot_token) as bot:
-        for key, signal in new_signals:
+        if news_enabled:
+            try:
+                await publish_gold_news_once(bot, settings.telegram_channel_id)
+            except Exception:
+                log.exception("Gold macro news publishing failed")
+        if not signals_enabled:
+            log.info("Signal publishing remains locked; informational news may still be sent")
+            return 0
+
+        signals, _ = await _scan_market()
+        seen = _load_state()
+        for signal in signals:
+            key = signal_key(signal)
             if key in seen:
                 continue
             await bot.send_message(
                 chat_id=settings.telegram_channel_id,
-                text="🎯 Hamir Sniper | سیگنال جدید\n\n" + signal,
+                text=_format_signal_message(signal),
                 disable_web_page_preview=True,
             )
             seen.add(key)
             published += 1
-    _save_state(seen)
+        _save_state(seen)
+
     log.info("Published %s new signals; %s candidates scanned", published, len(signals))
     return published
 
