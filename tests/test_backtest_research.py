@@ -22,8 +22,8 @@ def _series(count=260, step=900, drift=0.15):
 def test_structure_pullback_research_simulator_uses_next_bar_and_closed_context(monkeypatch):
     import hamir_ai.backtest as module
 
-    c15 = _series(260, 900)
-    c30 = _series(260, 1800)
+    c15 = _series(1000, 900)
+    c30 = _series(500, 1800)
     c60 = _series(260, 3600)
     bias_calls = []
 
@@ -51,7 +51,7 @@ def test_structure_pullback_research_simulator_uses_next_bar_and_closed_context(
     assert all(t.setup_type == "STRUCTURE_BREAK_RETEST_RESEARCH" for t in trades)
     assert all(t.entry_time == t.signal_time + 900 for t in trades)
     assert bias_calls
-    first_decision = c15[220].timestamp + 900
+    first_decision = c15[800].timestamp + 900
     expected_last_closed_1h = max(
         bar.timestamp for bar in c60 if bar.timestamp + 3600 <= first_decision
     )
