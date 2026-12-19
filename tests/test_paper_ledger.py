@@ -90,9 +90,10 @@ def test_30m_signal_does_not_replay_15m_bar_closed_before_entry(tmp_path):
     )
     changed = db.process_candles("BTCUSDT", [
         candle(900, 100, 100.5, 98.5, 99),  # pre-entry stop touch: must be ignored
-        candle(1800, 100, 100.5, 99.5, 100.2),  # first eligible 15m candle
+        candle(1800, 100, 101.2, 99.5, 101.1),  # first eligible 15m candle: TP
     ])
     report = db.report()
-    assert changed == 0
-    assert report["open"] == 1
+    assert changed == 1
+    assert report["open"] == 0
+    assert report["tp"] == 1
     assert report["sl"] == 0
