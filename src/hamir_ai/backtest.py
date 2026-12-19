@@ -270,7 +270,7 @@ def simulate_5m_research(
             ),
         ]
         window = c5[i + 1:min(len(c5), i + 1 + max_hold_bars)]
-        before_exit = c5[i + 1:i + details["bars_to_exit"]]
+        before_exit = c5[i + 1:i + 1 + details["bars_to_exit"]]
         mae, mfe = _excursions(window, candidate.side, entry)
         mae_exit, mfe_exit = _excursions(before_exit, candidate.side, entry)
         reasons = (*candidate.reasons, f"higher-timeframe bias source: {bias_source}")
