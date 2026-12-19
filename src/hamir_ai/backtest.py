@@ -582,7 +582,7 @@ async def run_live_historical_backtest() -> dict:
                 for key, value in histories.items()
             }
             all_trades.extend(simulate_symbol(
-                symbol, histories["15"], [], histories["60"]
+                symbol, histories["15"], histories["30"], histories["60"]
             ))
         except Exception as exc:
             errors.append({"symbol": symbol, "error": str(exc)[:300]})
