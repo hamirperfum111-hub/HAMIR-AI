@@ -562,30 +562,43 @@ async def run_live_historical_backtest() -> dict:
     errors = []
     histories_loaded = {}
     trend_histories: dict[str, list[Candle]] = {}
-    for contract in candidates:
+    history_semaphore = asyncio.Semaphore(5)
+
+    async def load_symbol_history(contract):
         symbol = contract.market_symbol
-        try:
-            histories = {}
-            target_history = {"15": 5760, "30": 2880, "60": 1440}
-            # Load the same optional 30m context used by the live adaptive regime.
-            for resolution in ("15", "30", "60"):
-                histories[resolution] = await fetch_history(
-                    client, symbol, resolution, target_history[resolution], now
-                )
-            trend_histories[symbol] = histories["60"]
-            histories_loaded[symbol] = {
-                key: {
-                    "bars": len(value),
-                    "first_timestamp": value[0].timestamp,
-                    "last_timestamp": value[-1].timestamp,
-                }
-                for key, value in histories.items()
-            }
-            all_trades.extend(simulate_symbol(
-                symbol, histories["15"], histories["30"], histories["60"]
+        target_history = {"15": 5760, "30": 2880, "60": 1440}
+        async with history_semaphore:
+            # Fetch independent timeframe histories concurrently; the prior
+            # sequential loop multiplied API latency across every symbol.
+            values = await asyncio.gather(*(
+                fetch_history(client, symbol, resolution, target_history[resolution], now)
+                for resolution in ("15", "30", "60")
             ))
-        except Exception as exc:
-            errors.append({"symbol": symbol, "error": str(exc)[:300]})
+        histories = dict(zip(("15", "30", "60"), values))
+        return symbol, histories
+
+    loaded_results = await asyncio.gather(
+        *(load_symbol_history(contract) for contract in candidates),
+        return_exceptions=True,
+    )
+    contract_by_symbol = {contract.market_symbol: contract for contract in candidates}
+    for result in loaded_results:
+        if isinstance(result, Exception):
+            errors.append({"symbol": "unknown", "error": str(result)[:300]})
+            continue
+        symbol, histories = result
+        trend_histories[symbol] = histories["60"]
+        histories_loaded[symbol] = {
+            key: {
+                "bars": len(value),
+                "first_timestamp": value[0].timestamp,
+                "last_timestamp": value[-1].timestamp,
+            }
+            for key, value in histories.items()
+        }
+        all_trades.extend(simulate_symbol(
+            symbol, histories["15"], histories["30"], histories["60"]
+        ))
     return {
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
         "mode": "historical_read_only_paper_backtest",
