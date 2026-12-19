@@ -29,8 +29,8 @@ _publisher_task: asyncio.Task | None = None
 
 
 def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | None):
-    """Reject stale setups and rebase risk levels to the executable top-of-book price."""
-    if bid is None or ask is None or bid <= 0 or ask < bid:
+    """Validate a candidate against the live executable quote without moving structure levels."""
+    if bid is None or ask is None or bid <= 0 or ask <= 0 or ask < bid:
         return None
     entry = ask if candidate.side == "LONG" else bid
     original_risk = (
@@ -38,16 +38,29 @@ def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | No
         if candidate.side == "LONG"
         else candidate.stop - candidate.entry_reference
     )
+    # Reject a stale/chased setup. Structural stop and targets must remain where
+    # the price-action setup placed them; translating all levels with the quote
+    # would silently manufacture a new setup.
     if original_risk <= 0 or abs(entry - candidate.entry_reference) > 0.20 * original_risk:
         return None
-    shift = entry - candidate.entry_reference
-    stop = candidate.stop + shift
-    targets = tuple(level + shift for level in candidate.targets)
+    stop = candidate.stop
+    targets = candidate.targets
     if candidate.side == "LONG":
         valid = stop < entry < targets[0] < targets[1] < targets[2]
+        risk = entry - stop
+        rewards = [target - entry for target in targets]
     else:
         valid = stop > entry > targets[0] > targets[1] > targets[2]
-    if not valid:
+        risk = stop - entry
+        rewards = [entry - target for target in targets]
+    if not valid or risk <= 0:
+        return None
+    # Conservative estimated round-trip friction: 6 bps fees + 3 bps slippage
+    # on each side. Reject if TP1 no longer offers at least 1.2 net R.
+    friction_pct = 2 * (6.0 + 3.0) / 10000
+    risk_pct = risk / entry
+    net_reward_pct = rewards[0] / entry - friction_pct
+    if risk_pct <= 0 or net_reward_pct / risk_pct < 1.2:
         return None
     return entry, stop, targets
 
@@ -162,7 +175,24 @@ async def _scan_market() -> tuple[list[str], str]:
             reason = diagnostics[0] if diagnostics else "UNSPECIFIED_STRATEGY_REJECTION"
             rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
             return None
-        rebased = _rebase_candidate_to_orderbook(candidate, contract.bid, contract.ask)
+        # Refresh the quote after candle analysis; the earlier quote was only
+        # for universe screening and may be stale by signal-construction time.
+        try:
+            fresh_book = await client.get_orderbook(contract.market_symbol)
+            fresh_bid = max((level[0] for level in fresh_book.bids), default=None)
+            fresh_ask = min((level[0] for level in fresh_book.asks), default=None)
+        except Exception:
+            rejection_counts["FINAL_ORDERBOOK_REFRESH_FAILED"] = rejection_counts.get("FINAL_ORDERBOOK_REFRESH_FAILED", 0) + 1
+            return None
+        if fresh_bid is None or fresh_ask is None or fresh_bid <= 0 or fresh_ask < fresh_bid:
+            rejection_counts["FINAL_ORDERBOOK_INVALID"] = rejection_counts.get("FINAL_ORDERBOOK_INVALID", 0) + 1
+            return None
+        fresh_mid = (fresh_bid + fresh_ask) / 2
+        fresh_spread_pct = (fresh_ask - fresh_bid) / fresh_mid * 100
+        if fresh_spread_pct > settings.scanner_max_spread_pct:
+            rejection_counts["FINAL_SPREAD_TOO_WIDE"] = rejection_counts.get("FINAL_SPREAD_TOO_WIDE", 0) + 1
+            return None
+        rebased = _rebase_candidate_to_orderbook(candidate, fresh_bid, fresh_ask)
         if rebased is None:
             rejection_counts["STALE_OR_INVALID_EXECUTABLE_ENTRY"] = rejection_counts.get("STALE_OR_INVALID_EXECUTABLE_ENTRY", 0) + 1
             return None
