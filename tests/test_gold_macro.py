@@ -41,10 +41,13 @@ def test_missing_calendar_data_fails_neutral():
 def test_hot_cpi_without_price_confirmation_does_not_create_direction():
     event = {"Country":"United States","Importance":3,"Category":"CPI","Event":"CPI YoY",
              "Actual":"3.5%","Forecast":"3.2%","Date":"2026-12-19T13:30:00Z"}
+    event_time = datetime(2026,12,19,13,30,tzinfo=timezone.utc)
     rows15=[(100,100.2,99.8,100.0) for _ in range(30)]
     rows1h=[(100,100.3,99.7,100.0) for _ in range(220)]
-    result=assess_gold_macro([event],bars(rows15,900),bars(rows1h,3600),
-                             datetime(2026,12,19,14,0,tzinfo=timezone.utc))
+    result=assess_gold_macro([event],
+                             bars(rows15,900,int(event_time.timestamp())-28*900),
+                             bars(rows1h,3600,int(event_time.timestamp())-220*3600),
+                             datetime(2026,12,19,14,15,tzinfo=timezone.utc))
     assert result.status == "NEWS_NOT_PRICE_CONFIRMED"
     assert result.bias == "NEUTRAL"
 
@@ -61,6 +64,7 @@ def test_gold_macro_bias_requires_and_accepts_aligned_post_news_price_and_hourly
     rows15 += [(110,111.0,109.9,110.8),(110.8,111.8,110.7,111.6)]
     rows1h = [(100+i*0.05,100.1+i*0.05,99.9+i*0.05,100+i*0.05) for i in range(220)]
     result = assess_gold_macro([event], bars(rows15,900,int(event_time.timestamp())-12*900),
-                               bars(rows1h,3600), event_time + timedelta(minutes=45))
+                               bars(rows1h,3600,int(event_time.timestamp())-220*3600),
+                               event_time + timedelta(minutes=45))
     assert result.status == "NEWS_AND_PRICE_CONFIRMED"
     assert result.bias == "LONG"
