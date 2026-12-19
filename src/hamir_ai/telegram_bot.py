@@ -317,12 +317,23 @@ async def _scan(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 def _paper_report_text(report: dict) -> str:
     mean = report["mean_net_return_pct"]
     mean_text = "هنوز داده بسته‌شده‌ای نیست" if mean is None else f"{mean:+.4f}%"
+    by_symbol = report.get("by_symbol", {})
+    gold_lines = []
+    for symbol in ("XAUUSDT", "PAXGUSDT"):
+        item = by_symbol.get(symbol)
+        if item:
+            avg = "—" if item["mean_net_return_pct"] is None else f"{item['mean_net_return_pct']:+.4f}%"
+            gold_lines.append(
+                f"{symbol}: باز {item['open']} | TP {item['tp']} | SL {item['sl']} | TIME {item['time']} | میانگین {avg}"
+            )
+    gold_section = "\\n".join(gold_lines) if gold_lines else "هنوز معامله آزمایشی برای طلا ثبت نشده است."
     return (
-        "📊 گزارش معاملات آزمایشی Hamir Sniper\n"
-        f"باز: {report['open']} | TP: {report['tp']} | SL: {report['sl']} | TIME: {report['time']}\n"
-        f"خروج مثبت: {report['net_positive']} | خروج منفی: {report['net_negative']}\n"
-        f"میانگین بازده خالص معاملات بسته‌شده: {mean_text}\n"
-        f"گپ استاپ: {report['stop_gaps']} | برخورد هم‌زمان SL/TP: {report['same_bar_collisions']}\n"
+        "📊 گزارش معاملات آزمایشی Hamir Sniper\\n"
+        f"باز: {report['open']} | TP: {report['tp']} | SL: {report['sl']} | TIME: {report['time']}\\n"
+        f"خروج مثبت: {report['net_positive']} | خروج منفی: {report['net_negative']}\\n"
+        f"میانگین بازده خالص معاملات بسته‌شده: {mean_text}\\n"
+        f"گپ استاپ: {report['stop_gaps']} | برخورد هم‌زمان SL/TP: {report['same_bar_collisions']}\\n"
+        "🥇 گزارش اختصاصی طلا:\\n" + gold_section + "\\n"
         "این گزارش paper است؛ سفارش واقعی ارسال نمی‌شود."
     )
 
