@@ -1,0 +1,45 @@
+from datetime import datetime, timezone
+
+from hamir_ai.gold_news_publisher import _format_event, _gold_relevant, _parse_utc
+
+
+def test_gold_relevance_keeps_high_impact_macro_events_and_ignores_noise():
+    assert _gold_relevant({"Country": "United States", "Event": "CPI"})
+    assert _gold_relevant({"Country": "United Kingdom", "Event": "Bank of England Interest Rate Decision"})
+    assert not _gold_relevant({"Country": "United States", "Event": "Used Car Sales"})
+    assert not _gold_relevant({"Country": "Brazil", "Event": "CPI"})
+
+
+def test_calendar_naive_timestamp_is_interpreted_as_utc():
+    result = _parse_utc("2026-12-19T13:30:00")
+    assert result == datetime(2026, 12, 19, 13, 30, tzinfo=timezone.utc)
+
+
+def test_upcoming_news_message_uses_tehran_time_and_no_trade_direction():
+    event = {
+        "Event": "CPI",
+        "Country": "United States",
+        "Importance": 3,
+        "Source": "Bureau of Labor Statistics",
+        "SourceURL": "https://www.bls.gov/",
+    }
+    message = _format_event(event, "UPCOMING", datetime(2026, 12, 19, 13, 30, tzinfo=timezone.utc))
+    assert "زمان ایران: 2026-12-19 17:00" in message
+    assert "سیگنال خرید یا فروش نیست" in message
+    assert "https://www.bls.gov/" in message
+
+
+def test_released_news_message_shows_actual_consensus_and_previous():
+    event = {
+        "Event": "Nonfarm Payrolls",
+        "Country": "United States",
+        "Importance": 3,
+        "Actual": "180K",
+        "Forecast": "150K",
+        "Previous": "140K",
+        "Source": "BLS",
+    }
+    message = _format_event(event, "RELEASED", datetime(2026, 12, 19, 13, 30, tzinfo=timezone.utc))
+    assert "واقعی: 180K" in message
+    assert "پیش‌بینی: 150K" in message
+    assert "قبلی: 140K" in message
