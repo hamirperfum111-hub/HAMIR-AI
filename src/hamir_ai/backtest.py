@@ -757,7 +757,7 @@ async def run_live_historical_backtest() -> dict:
 
     async def load_symbol_history(contract):
         symbol = contract.market_symbol
-        target_history = {"5": 5760, "15": 5760, "30": 2880, "60": 1440}
+        target_history = {"5": 17280, "15": 5760, "30": 2880, "60": 1440}
         try:
             async with history_semaphore:
                 # Fetch the isolated 5m research series alongside production context.
@@ -818,8 +818,8 @@ async def run_live_historical_backtest() -> dict:
         "trades": [asdict(t) for t in all_trades],
         "research_5m": {
             "status": "research_only_not_used_for_live_signals",
-            "history_bars_per_symbol": 5760,
-            "approximate_history_days": 20,
+            "history_bars_per_symbol": 17280,
+            "approximate_history_days": 60,
             "entry": "next 5m candle open with adverse slippage",
             "context": "latest fully closed 1h bias, fallback to 30m then 15m",
             "max_holding_bars": 12,
@@ -829,7 +829,7 @@ async def run_live_historical_backtest() -> dict:
             "same_bar_stop_target": "stop first",
             "target_scenarios": "TP1, TP2 and TP3 are independent full-exit scenarios",
             "limitations": [
-                "5m sample covers approximately 20 days and is not sufficient alone for production approval",
+                "5m sample covers approximately 60 days; it remains research-only and requires robust out-of-sample and forward-paper validation",
                 "historical spread and funding are not modeled; live spread must be checked separately",
                 "this research branch does not publish signals or place orders"
             ],
