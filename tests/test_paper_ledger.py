@@ -79,3 +79,20 @@ def test_gold_paper_trades_are_reported_separately_by_instrument(tmp_path):
     assert report["by_symbol"]["XAUUSDT"]["tp"] == 1
     assert report["by_symbol"]["XAUUSDT"]["sl"] == 0
     assert report["by_symbol"]["XAUUSDT"]["time"] == 0
+
+def test_30m_signal_does_not_replay_15m_bar_closed_before_entry(tmp_path):
+    db = ledger(tmp_path)
+    # A 30m signal candle opened at 0 and closed at 1800. The 15m
+    # candle at 900 is inside that signal candle and predates the entry.
+    db.record_signal(
+        symbol="BTCUSDT", side="LONG", setup_type="SWEEP_FVG_30M",
+        signal_time=1800, entry=100, stop=99, targets=(101, 102, 103),
+    )
+    changed = db.process_candles("BTCUSDT", [
+        candle(900, 100, 100.5, 98.5, 99),  # pre-entry stop touch: must be ignored
+        candle(1800, 100, 100.5, 99.5, 100.2),  # first eligible 15m candle
+    ])
+    report = db.report()
+    assert changed == 0
+    assert report["open"] == 1
+    assert report["sl"] == 0
