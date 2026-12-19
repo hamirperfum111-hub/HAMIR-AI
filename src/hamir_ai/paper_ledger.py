@@ -67,7 +67,7 @@ class PaperLedger:
                 (symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,last_processed_time)
                 VALUES (?,?,?,?,?,?,?,?,?,?)""",
                 (symbol, side, setup_type, int(signal_time), entry, stop,
-                 *targets, int(signal_time)),
+                 *targets, int(signal_time) - 1),
             )
             return cur.rowcount == 1
 
