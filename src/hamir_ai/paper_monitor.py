@@ -19,6 +19,9 @@ async def run_once() -> dict:
     report = ledger.report()
     log.info("Forward paper scan summary:\n%s", summary)
     log.info("Forward paper ledger:\n%s", json.dumps(report, ensure_ascii=False, sort_keys=True))
+    report_path = Path("reports/latest-paper-report.json")
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     return report
 
 
