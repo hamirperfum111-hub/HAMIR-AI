@@ -125,6 +125,13 @@ jobs:
             echo "Signal and news publishing are disabled; no messages sent."
           fi
 
+      - name: Checkpoint SQLite paper ledger
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          if [ -f data/hamir_paper.sqlite3 ]; then
+            python -c "import sqlite3; db=sqlite3.connect('data/hamir_paper.sqlite3'); db.execute('PRAGMA wal_checkpoint(TRUNCATE)'); db.close()"
+          fi
+
       - name: Checkpoint and save forward paper ledger cache
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         uses: actions/cache/save@v4
