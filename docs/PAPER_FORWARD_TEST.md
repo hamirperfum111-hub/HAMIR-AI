@@ -5,7 +5,7 @@ Hamir Sniper now has a local SQLite paper-trade ledger. It records a candidate a
 ## Lifecycle
 
 - A record is uniquely keyed by symbol, direction, and signal-candle timestamp. Repeated scans of the same candle do not create duplicates.
-- The recorded entry is the current executable ask for LONG or bid for SHORT; SL and targets are shifted by the same amount as the existing order-book rebase logic.
+- The recorded entry is the current executable ask for LONG or bid for SHORT. Structural SL and targets remain anchored to the setup's original price levels; the candidate is rejected if the refreshed quote makes those levels invalid or degrades net reward/risk.
 - The first TP1, SL, or four-bar timeout closes the paper record. TP2 and TP3 remain stored as reference levels; this first version does not simulate partial exits.
 - If SL and TP1 both fall inside the same candle, SL is assumed first (conservative OHLC ambiguity rule).
 - A gap through SL is filled at the candle open, not the stop price.
