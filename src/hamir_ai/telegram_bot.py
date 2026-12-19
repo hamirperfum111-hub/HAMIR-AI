@@ -21,6 +21,7 @@ from hamir_ai.scanner import ScannerConfig, eligible_contracts
 from hamir_ai.strategy import evaluate_hsltc
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
+from hamir_ai.gold_macro import assess_gold_macro, fetch_gold_calendar
 
 log = logging.getLogger("hamir_ai.telegram")
 MAX_SCAN_SYMBOLS = 60
@@ -127,11 +128,16 @@ async def _scan_market() -> tuple[list[str], str]:
     )
     now = int(time.time())
     contracts = await client.get_contracts()
-    liquid = sorted(
+    ranked = sorted(
         (c for c in contracts if c.target_volume and c.target_volume > 0),
         key=lambda c: c.target_volume or 0,
         reverse=True,
-    )[:MAX_SCAN_SYMBOLS]
+    )
+    # Gold-linked instruments are a dedicated universe and must not disappear
+    # merely because their reported volume ranks below crypto contracts.
+    gold_contracts = [c for c in contracts if c.market_symbol in {"XAUUSDT", "PAXGUSDT"}]
+    liquid_by_symbol = {c.market_symbol: c for c in [*ranked[:MAX_SCAN_SYMBOLS], *gold_contracts]}
+    liquid = list(liquid_by_symbol.values())
     semaphore = asyncio.Semaphore(2)
 
     async def enrich(contract):
@@ -154,6 +160,24 @@ async def _scan_market() -> tuple[list[str], str]:
             require_two_sided_book=True,
         ),
     )[:MAX_SCAN_SYMBOLS]
+    selected_by_symbol = {c.market_symbol: c for c in selected}
+    for gold in valid:
+        if gold.market_symbol in {"XAUUSDT", "PAXGUSDT"}:
+            if gold not in selected_by_symbol.values() and eligible_contracts(
+                [gold], ScannerConfig(max_spread_pct=settings.scanner_max_spread_pct, require_two_sided_book=True)
+            ):
+                selected_by_symbol[gold.market_symbol] = gold
+    selected = list(selected_by_symbol.values())
+
+    gold_symbols = {c.market_symbol for c in selected} & {"XAUUSDT", "PAXGUSDT"}
+    gold_calendar_events: list[dict] = []
+    gold_calendar_failed = False
+    if gold_symbols and os.getenv("TRADING_ECONOMICS_API_KEY", "").strip():
+        try:
+            gold_calendar_events = await fetch_gold_calendar()
+        except Exception:
+            log.exception("Gold macro calendar unavailable; gold entries fail closed this scan")
+            gold_calendar_failed = True
 
     rejection_counts: dict[str, int] = {}
 
@@ -187,11 +211,25 @@ async def _scan_market() -> tuple[list[str], str]:
         ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
         ledger.process_candles(contract.market_symbol, c15)
         diagnostics: list[str] = []
+        macro = None
+        is_gold = contract.market_symbol in {"XAUUSDT", "PAXGUSDT"}
+        if is_gold and os.getenv("TRADING_ECONOMICS_API_KEY", "").strip():
+            if gold_calendar_failed:
+                rejection_counts["GOLD_MACRO_CALENDAR_UNAVAILABLE"] = rejection_counts.get("GOLD_MACRO_CALENDAR_UNAVAILABLE", 0) + 1
+                return None
+            macro = assess_gold_macro(gold_calendar_events, c15, c60)
+            if macro.status not in {"NO_FRESH_HIGH_IMPACT_RELEASE", "NEWS_AND_PRICE_CONFIRMED"}:
+                rejection_counts[f"GOLD_{macro.status}"] = rejection_counts.get(f"GOLD_{macro.status}", 0) + 1
+                return None
         candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
         if candidate is None:
             reason = diagnostics[0] if diagnostics else "UNSPECIFIED_STRATEGY_REJECTION"
             rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
             return None
+        if is_gold and macro is not None and macro.status == "NEWS_AND_PRICE_CONFIRMED":
+            if candidate.side != macro.bias:
+                rejection_counts["GOLD_MACRO_TECHNICAL_DIRECTION_CONFLICT"] = rejection_counts.get("GOLD_MACRO_TECHNICAL_DIRECTION_CONFLICT", 0) + 1
+                return None
         # Refresh the quote after candle analysis; the earlier quote was only
         # for universe screening and may be stale by signal-construction time.
         try:
@@ -231,7 +269,8 @@ async def _scan_market() -> tuple[list[str], str]:
             f"SL: {stop:.8g}\n"
             f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in targets) + "\n"
             f"Setup: {candidate.setup_type} | TF: {candidate.timeframe} | Score: {candidate.score}/100\n"
-            + (f"Gold session (Tehran): {session_context(now)['active_label']}\n" if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else "")
+            + (f"Gold session (Tehran): {session_context(now)['active_label']}\n" if is_gold else "")
+            + (f"Gold macro: {macro.bias} | {macro.status} | {macro.event_name}\n" if macro is not None else "")
             + f"Signal candle: {signal_candle_time}"
         )
 
