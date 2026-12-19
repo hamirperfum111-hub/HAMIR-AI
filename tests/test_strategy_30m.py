@@ -1,0 +1,38 @@
+from hamir_ai.exchange.models import Candle
+from hamir_ai.strategy import _Setup, evaluate_hsltc
+
+
+def _series(step, count=230):
+    return [
+        Candle(timestamp=1_700_000_000 + i * step, open=100+i*.03,
+               high=100.2+i*.03, low=99.8+i*.03, close=100.1+i*.03, volume=100)
+        for i in range(count)
+    ]
+
+
+def test_strategy_uses_30m_as_independent_fallback_when_15m_has_no_setup(monkeypatch):
+    import hamir_ai.strategy as strategy
+
+    bars15 = _series(900)
+    bars30 = _series(1800)
+    bars1h = _series(3600)
+    fake_setup = _Setup("LONG", 210, 212, 106.0, 107.0, 105.5)
+    calls = {"n": 0}
+
+    def setup_for_timeframe(candles, _atr_value):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else fake_setup
+
+    monkeypatch.setattr(strategy, "_find_liquidity_setup", setup_for_timeframe)
+    result = evaluate_hsltc(bars15, bars30, bars1h)
+    assert result is not None
+    assert result.timeframe == "30m"
+    assert any("30m liquidity sweep" in reason for reason in result.reasons)
+
+
+def test_strategy_does_not_require_30m_when_not_supplied():
+    bars15 = _series(900)
+    bars1h = _series(3600)
+    # A missing 30m series preserves backwards-compatible research callers.
+    result = evaluate_hsltc(bars15, [], bars1h)
+    assert result is None
