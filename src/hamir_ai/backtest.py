@@ -134,12 +134,16 @@ def simulate_symbol(
     while i < len(c15) - 1:
         signal_bar = c15[i]
         decision_time = signal_bar.timestamp + 900
-        # 30m context is not part of this strategy; only 1h candles are required.
+        # Match the live adaptive hierarchy: only fully closed 30m and 1h
+        # candles may inform a 15m decision. Missing 30m remains optional.
+        available30 = closed_asof(c30, "30", decision_time)
         available60 = closed_asof(c60, "60", decision_time)
         if len(available60) < 200:
             i += 1
             continue
-        candidate = evaluate_hsltc(c15[: i + 1], [], available60)
+        if available30 and len(available30) < 220:
+            available30 = []
+        candidate = evaluate_hsltc(c15[: i + 1], available30, available60)
         if candidate is None:
             i += 1
             continue
@@ -562,9 +566,9 @@ async def run_live_historical_backtest() -> dict:
         symbol = contract.market_symbol
         try:
             histories = {}
-            target_history = {"15": 5760, "60": 1440}
-            # The strategy explicitly ignores 30m candles; avoid unnecessary API calls.
-            for resolution in ("15", "60"):
+            target_history = {"15": 5760, "30": 2880, "60": 1440}
+            # Load the same optional 30m context used by the live adaptive regime.
+            for resolution in ("15", "30", "60"):
                 histories[resolution] = await fetch_history(
                     client, symbol, resolution, target_history[resolution], now
                 )
@@ -591,7 +595,7 @@ async def run_live_historical_backtest() -> dict:
         "history_bars_loaded": histories_loaded,
         "errors": errors,
         "assumptions": {
-            "decision": "15m candle close; only already-closed 1h candles are visible",
+            "decision": "15m candle close; only already-closed 30m and 1h candles are visible",
             "entry": "next 15m candle open with adverse entry slippage",
             "max_holding_bars": 4,
             "excursion_window": "MAE/MFE measured from next-bar entry across the same maximum holding window; gross price excursion before fees",
