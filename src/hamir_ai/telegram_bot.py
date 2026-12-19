@@ -20,6 +20,7 @@ from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import ScannerConfig, eligible_contracts
 from hamir_ai.strategy import evaluate_hsltc
 from hamir_ai.paper_ledger import PaperLedger
+from hamir_ai.gold_context import session_context
 
 log = logging.getLogger("hamir_ai.telegram")
 MAX_SCAN_SYMBOLS = 60
@@ -107,7 +108,7 @@ async def _status_text() -> str:
         "وضعیت Hamir Sniper\n"
         "• اتصال صرافی: هنگام اسکن بررسی می‌شود\n"
         "• استراتژی: Liquidity Sweep + Displacement + FVG\n"
-        "• تایم‌فریم ورود: 15m | جهت: 1h\n"
+        "• تایم‌فریم ورود: 15m/30m | جهت: 1h\n"
         "• ارسال کانال: غیرفعال\n"
         "• معامله خودکار: پیاده‌سازی نشده"
     )
@@ -158,19 +159,22 @@ async def _scan_market() -> tuple[list[str], str]:
 
     async def evaluate(contract):
         async with semaphore:
-            c15_raw, c60_raw = await asyncio.gather(
+            c15_raw, c30_raw, c60_raw = await asyncio.gather(
                 client.get_candles(contract.market_symbol, "15", now - 15 * 60 * 260, now, 260),
+                client.get_candles(contract.market_symbol, "30", now - 30 * 60 * 260, now, 260),
                 client.get_candles(contract.market_symbol, "60", now - 60 * 60 * 260, now, 260),
             )
         c15 = client.closed_candles(c15_raw, "15", now)
+        c30 = client.closed_candles(c30_raw, "30", now)
         c60 = client.closed_candles(c60_raw, "60", now)
         client.validate_candle_series(c15, "15", minimum=220)
+        client.validate_candle_series(c30, "30", minimum=220)
         client.validate_candle_series(c60, "60", minimum=200)
         # Advance prior paper positions only with closed 15m candles.
         ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
         ledger.process_candles(contract.market_symbol, c15)
         diagnostics: list[str] = []
-        candidate = evaluate_hsltc(c15, [], c60, diagnostics=diagnostics)
+        candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
         if candidate is None:
             reason = diagnostics[0] if diagnostics else "UNSPECIFIED_STRATEGY_REJECTION"
             rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
