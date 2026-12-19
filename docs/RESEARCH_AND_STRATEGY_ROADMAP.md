@@ -80,7 +80,7 @@ Avoid forcing a trade merely because an asset ranks first. If none pass, return 
 
 - `evaluate_hsltc` currently discards its `candles_30m` argument and only evaluates 15m setup candles with 1h EMA bias.
 - Telegram scanner currently fetches 15m and 1h only; it does not fetch 30m.
-- The order book is initially fetched before candle analysis. The current candidate is rebased to that earlier quote; it is not refreshed after analysis. The rebase preserves old risk distances but does not independently recompute net R:R against current spread/costs.
+- Latest code refreshes the two-sided order book after candle analysis, rejects excessive final spread and stale/chased entries, preserves structural stop/target levels rather than translating them with price, and rejects candidates whose estimated TP1 net R multiple falls below 1.2 after assumed round-trip fees/slippage. This change is committed but its latest CI run is still pending; the estimate is not a guarantee of actual fills.
 - Paper ledger currently identifies trades by symbol/side/signal timestamp and processes 15m candles with a four-bar timeout. It needs a timeframe field and timeframe-aware monitoring before 30m signals can safely enter the same ledger.
 - The current historical evidence is insufficient and OOS expectancy has been negative. Strategy approval and channel publishing must remain locked.
 
