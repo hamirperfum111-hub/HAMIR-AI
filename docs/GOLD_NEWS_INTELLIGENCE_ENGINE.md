@@ -228,3 +228,18 @@ To activate news delivery in GitHub Actions, configure repository Actions secret
 - `TRADING_ECONOMICS_API_KEY=<your licensed API key>`
 
 The existing `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHANNEL_ID` are also required. The news sender runs on the existing 15-minute scheduled workflow. Until the provider key and enable flag are configured, no news is sent; missing credentials fail closed. A 15-minute polling cadence is not a real-time breaking-news feed, and this first version covers scheduled macro calendar events rather than unscheduled geopolitical headlines.
+
+
+## News-to-gold decision overlay and paper follow-up (2026-12-19)
+
+- Added `gold_macro.py`: high-importance US calendar releases are compared with forecast (Actual vs Forecast), using event-family polarity as a research hypothesis, not a standalone directional rule.
+- Hotter inflation / stronger activity or labor data is generally classified as USD-supportive and gold-negative; higher unemployment/claims is generally classified as USD-negative and gold-supportive. The result is only a provisional macro bias.
+- The bias is accepted only when at least two fully closed 15m candles after the release move in the same direction by at least 0.25 ATR and the 1h EMA50/EMA200 regime and price location agree. Conflicting releases, missing actual/forecast, insufficient post-release candles, or an upcoming high-impact event inside 15 minutes return NEUTRAL / no new gold entry.
+- If the calendar key is configured but the calendar request fails, new gold entries fail closed for that scan. If no calendar key is configured, news cannot be scored against consensus; technical analysis continues without claiming a news-derived direction.
+- The scan explicitly includes XAUUSDT and PAXGUSDT when listed by the exchange, rather than allowing volume ranking to silently exclude them. Gold signal messages now include the macro status.
+- Added a scheduled paper monitor that invokes the same scan/ledger path without publishing signals. Gold and crypto records share TP/SL/TIME handling; the Telegram `/report` output now breaks XAUUSDT and PAXGUSDT outcomes out separately.
+- GitHub Actions attempts to carry the SQLite ledger between scheduled runs using cache and uploads a 30-day JSON report artifact. Cache is best-effort, not a durable database guarantee. A continuously running bot on a host with a persistent volume is still required for dependable long-term forward monitoring.
+
+### Important limitations
+
+The current directional macro overlay uses event surprise plus XAU/PAXG price confirmation and 1h trend. DXY and US real-yield confirmation are not yet wired because the exchange connector's verified instrument catalogue for those series has not been established. It must not fabricate those inputs. The overlay is not yet validated by a sufficiently large event-by-event historical replay; it remains paper-only.
