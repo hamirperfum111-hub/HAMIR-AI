@@ -384,6 +384,10 @@ def test_production_stop_trade_retains_candle_level_context(monkeypatch):
     assert sum(row["role"] == "pre_signal" for row in context) == 8
     assert sum(row["role"] == "signal" for row in context) == 1
     assert sum(row["role"] == "post_entry" for row in context) == stopped[0].bars_to_exit
+    assert sum(row["role"] == "post_exit" for row in context) == 16 - stopped[0].bars_to_exit
+    assert set(stopped[0].horizon_scenarios) == {"4", "8", "12", "16"}
+    assert all(stopped[0].horizon_scenarios[h]["tp1"]["outcome"] == "SL"
+               for h in ("4", "8", "12", "16"))
     assert all({"timestamp", "open", "high", "low", "close", "volume"} <= row.keys()
                for row in context)
 
@@ -407,3 +411,37 @@ def test_metrics_reports_results_by_execution_timeframe():
     assert result["by_timeframe"]["15m"]["signals"] == 1
     assert result["by_timeframe"]["30m"]["signals"] == 1
     assert result["chronological_validation"]["out_of_sample_by_timeframe"]["30m"]["signals"] == 1
+
+
+
+def test_horizon_research_can_distinguish_four_bar_timeout_from_eight_bar_target(monkeypatch):
+    import hamir_ai.backtest as module
+    from hamir_ai.strategy import SignalCandidate
+
+    c15 = series(count=1000, step=900)
+    c30 = series(count=500, step=1800)
+    c60 = series(count=300, step=3600)
+    calls = {"count": 0}
+
+    def one_long_setup(b15, b30, b60):
+        calls["count"] += 1
+        if calls["count"] > 1:
+            return None
+        price = b15[-1].close
+        return SignalCandidate(
+            side="LONG", score=90, entry_reference=price,
+            stop=price - 2.0,
+            targets=(price + 0.9, price + 2.0, price + 3.0),
+            setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
+            reasons=("test",), timeframe="15m",
+        )
+
+    monkeypatch.setattr(module, "evaluate_hsltc", one_long_setup)
+    trades = simulate_symbol(
+        "TEST", c15, c30, c60, fee_bps=0, slippage_bps=0, max_hold_bars=4
+    )
+    assert len(trades) == 1
+    trade = trades[0]
+    assert trade.tp1_outcome == "TIME"
+    assert trade.horizon_scenarios["4"]["tp1"]["outcome"] == "TIME"
+    assert trade.horizon_scenarios["8"]["tp1"]["outcome"] == "TP"

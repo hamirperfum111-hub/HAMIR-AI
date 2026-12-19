@@ -144,3 +144,24 @@ def test_30m_short_is_allowed_after_15m_local_break_down(monkeypatch):
     assert result is not None
     assert result.side == "SHORT"
     assert result.timeframe == "30m"
+
+
+
+def test_15m_execution_confirmation_uses_three_bar_micro_structure():
+    from hamir_ai.strategy import _has_15m_execution_structure_break
+
+    bars = _series(900)
+    last = bars[-1]
+    prior_three_low = min(c.low for c in bars[-4:-1])
+    prior_four_low = min(c.low for c in bars[-5:-1])
+    assert prior_four_low < prior_three_low
+    bars[-1] = Candle(
+        timestamp=last.timestamp,
+        open=prior_three_low + 0.2,
+        high=prior_three_low + 0.3,
+        low=prior_three_low - 0.3,
+        close=prior_three_low - 0.1,
+        volume=last.volume,
+    )
+    assert _has_15m_execution_structure_break(bars, "SHORT")
+    assert not _has_15m_execution_structure_break(bars, "SHORT", lookback=4)

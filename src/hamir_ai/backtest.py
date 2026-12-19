@@ -53,6 +53,7 @@ class Trade:
     # OHLCV evidence around production stops for candle-level root-cause review.
     candle_context: list[dict] = field(default_factory=list)
     timeframe: str = "15m"
+    horizon_scenarios: dict = field(default_factory=dict)
 
 
 def closed_asof(candles: list[Candle], resolution: str, asof_timestamp: int) -> list[Candle]:
@@ -186,27 +187,46 @@ def simulate_symbol(
         mae_before_exit, mfe_before_exit = _excursions(
             excursion_bars, candidate.side, entry
         )
-        candle_context: list[dict] = []
-        if tp1_details["outcome"] == "SL":
-            context_start = max(0, i - 8)
-            context_end = min(len(c15), i + 1 + tp1_details["bars_to_exit"])
-            for context_index in range(context_start, context_end):
-                bar = c15[context_index]
-                role = (
-                    "pre_signal" if context_index < i
-                    else "signal" if context_index == i
-                    else "post_entry"
+        # Compare 1h/2h/3h/4h holding windows on the exact same entry,
+        # stop, targets, fees and slippage. These are research-only outcomes;
+        # production remains on max_hold_bars until OOS evidence supports a change.
+        horizons = sorted({4, 8, 12, 16, max_hold_bars})
+        horizon_scenarios: dict[str, dict] = {}
+        for horizon in horizons:
+            horizon_scenarios[str(horizon)] = {
+                f"tp{target_index}": _simulate_target_details(
+                    c15, i + 1, candidate.side, entry, stop, targets[target_index - 1],
+                    fee_bps=fee_bps, slippage_bps=slippage_bps,
+                    max_hold_bars=horizon,
                 )
-                candle_context.append({
-                    "timestamp": bar.timestamp,
-                    "role": role,
-                    "index_from_signal": context_index - i,
-                    "open": bar.open,
-                    "high": bar.high,
-                    "low": bar.low,
-                    "close": bar.close,
-                    "volume": bar.volume,
-                })
+                for target_index in (1, 2, 3)
+            }
+        candle_context: list[dict] = []
+        context_start = max(0, i - 8)
+        context_end = min(len(c15), i + 1 + max(horizons))
+        for context_index in range(context_start, context_end):
+            bar = c15[context_index]
+            if context_index < i:
+                role = "pre_signal"
+            elif context_index == i:
+                role = "signal"
+            elif (
+                tp1_details["outcome"] in {"SL", "TP"}
+                and context_index - i > tp1_details["bars_to_exit"]
+            ):
+                role = "post_exit"
+            else:
+                role = "post_entry"
+            candle_context.append({
+                "timestamp": bar.timestamp,
+                "role": role,
+                "index_from_signal": context_index - i,
+                "open": bar.open,
+                "high": bar.high,
+                "low": bar.low,
+                "close": bar.close,
+                "volume": bar.volume,
+            })
         trades.append(Trade(
             symbol, candidate.side, candidate.score, candidate.setup_type, candidate.reasons,
             signal_bar.timestamp, entry_bar.timestamp, entry, stop,
@@ -223,6 +243,7 @@ def simulate_symbol(
             mfe_before_exit_pct=mfe_before_exit,
             candle_context=candle_context,
             timeframe=candidate.timeframe,
+            horizon_scenarios=horizon_scenarios,
         ))
         i += max_hold_bars + 1
     return trades
@@ -586,6 +607,50 @@ def _stop_diagnostics(trades: list[Trade]) -> dict:
 
 
 
+def _horizon_target_metrics(trades: list[Trade], horizon: str, target: int) -> dict:
+    scenarios = [
+        trade.horizon_scenarios.get(horizon, {}).get(f"tp{target}")
+        for trade in trades
+    ]
+    scenarios = [item for item in scenarios if item is not None]
+    if not scenarios:
+        return {"trades": 0, "message": "No holding-horizon research observations."}
+    outcomes = [item["outcome"] for item in scenarios]
+    returns = [item["net_return_pct"] for item in scenarios]
+    winners = [value for value in returns if value > 0]
+    losers = [value for value in returns if value <= 0]
+    equity = peak = 1.0
+    max_dd = 0.0
+    for value in returns:
+        equity *= 1.0 + value / 100.0
+        peak = max(peak, equity)
+        if peak > 0:
+            max_dd = max(max_dd, (peak - equity) / peak * 100.0)
+    return {
+        "trades": len(scenarios),
+        "tp_hit_count": outcomes.count("TP"),
+        "stop_count": outcomes.count("SL"),
+        "timeout_count": outcomes.count("TIME"),
+        "target_hit_rate_pct": round(100 * outcomes.count("TP") / len(scenarios), 2),
+        "win_rate_pct": round(100 * sum(value > 0 for value in returns) / len(returns), 2),
+        "loss_rate_pct": round(100 * sum(value < 0 for value in returns) / len(returns), 2),
+        "net_expectancy_pct_per_trade": round(sum(returns) / len(returns), 4),
+        "profit_factor": round(sum(winners) / abs(sum(losers)), 3) if losers and sum(losers) else None,
+        "max_drawdown_pct": round(max_dd, 3),
+    }
+
+
+def _holding_horizon_research(trades: list[Trade]) -> dict:
+    horizons = sorted({h for trade in trades for h in trade.horizon_scenarios}, key=int)
+    return {
+        horizon: {
+            f"tp{target}": _horizon_target_metrics(trades, horizon, target)
+            for target in (1, 2, 3)
+        }
+        for horizon in horizons
+    }
+
+
 def metrics(trades: list[Trade]) -> dict:
     ordered = sorted(trades, key=lambda trade: trade.signal_time)
     # Keep every symbol's signals from the same timestamp on the same side
@@ -600,6 +665,7 @@ def metrics(trades: list[Trade]) -> dict:
     return {
         **_core_metrics(ordered),
         "stop_diagnostics": _stop_diagnostics(ordered),
+        "holding_horizon_research": _holding_horizon_research(ordered),
         "chronological_validation": {
             "split": "first 70% of unique signal timestamps in-sample; latest 30% out-of-sample; simultaneous timestamps stay together",
             "cutoff_timestamp": cutoff,
@@ -610,6 +676,8 @@ def metrics(trades: list[Trade]) -> dict:
             "out_of_sample_by_symbol": _group_metrics(out_of_sample, "symbol"),
             "out_of_sample_by_timeframe": _group_metrics(out_of_sample, "timeframe"),
             "in_sample_by_timeframe": _group_metrics(in_sample, "timeframe"),
+            "in_sample_holding_horizon_research": _holding_horizon_research(in_sample),
+            "out_of_sample_holding_horizon_research": _holding_horizon_research(out_of_sample),
             "out_of_sample_stop_diagnostics": _stop_diagnostics(out_of_sample),
         },
         "by_symbol": _group_metrics(trades, "symbol"),

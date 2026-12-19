@@ -262,7 +262,7 @@ def _has_post_sweep_structure_break(candles: list[Candle], setup: _Setup, lookba
 
 
 def _has_15m_execution_structure_break(
-    candles: list[Candle], side: str, lookback: int = 4
+    candles: list[Candle], side: str, lookback: int = 3
 ) -> bool:
     """Require a 15m micro-structure break before executing a slower 30m setup."""
     if len(candles) < lookback + 1:
