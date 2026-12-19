@@ -52,7 +52,7 @@ def _gold_relevant(event: dict) -> bool:
         "switzerland", "canada", "australia",
     }
     terms = (
-        "interest rate", "fed", "fomc", "powell", "consumer price", "inflation",
+        "interest rate", "fed", "fomc", "powell", "consumer price", "cpi", "inflation",
         "pce", "non farm", "nonfarm", "unemployment", "payroll", "wage",
         "retail sales", "gross domestic product", "gdp", "ism", "pmi",
         "treasury", "central bank", "monetary policy",
