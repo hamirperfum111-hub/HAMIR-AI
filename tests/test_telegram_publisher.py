@@ -31,13 +31,13 @@ def test_live_entry_rebases_levels_and_rejects_stale_prices():
     from hamir_ai.strategy import SignalCandidate
     from hamir_ai.telegram_bot import _rebase_candidate_to_orderbook
 
-    long = SignalCandidate("LONG", 90, 100.0, 99.0, (101.5, 102.5, 103.5), "TEST", ())
+    long = SignalCandidate("LONG", 90, 100.0, 99.0, (102.0, 103.0, 104.0), "TEST", ())
     result = _rebase_candidate_to_orderbook(long, 100.05, 100.10)
     assert result is not None
     entry, stop, targets = result
     assert entry == 100.10
     assert stop == 99.0
-    assert targets == (101.5, 102.5, 103.5)
+    assert targets == (102.0, 103.0, 104.0)
     assert _rebase_candidate_to_orderbook(long, 100.8, 100.9) is None
 
 
@@ -61,7 +61,7 @@ def test_live_entry_does_not_translate_structural_levels_and_rejects_bad_net_rr(
 
     candidate = SignalCandidate("LONG", 90, 100.0, 99.0, (101.5, 102.5, 103.5), "TEST", ())
     result = _rebase_candidate_to_orderbook(candidate, 100.05, 100.10)
-    assert result == (100.10, 99.0, (101.5, 102.5, 103.5))
+    assert result == (100.10, 99.0, (102.0, 103.0, 104.0))
 
     poor_reward = SignalCandidate("LONG", 90, 100.0, 99.0, (101.0, 102.0, 103.0), "TEST", ())
     assert _rebase_candidate_to_orderbook(poor_reward, 100.05, 100.10) is None
