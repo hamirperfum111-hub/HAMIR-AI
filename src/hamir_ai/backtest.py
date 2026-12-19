@@ -6,6 +6,7 @@ Stop wins same-bar collisions. No orders are sent to the exchange.
 from __future__ import annotations
 
 import asyncio
+from bisect import bisect_right
 import json
 import logging
 import time
@@ -14,7 +15,7 @@ from dataclasses import asdict, dataclass
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc
+from hamir_ai.strategy import evaluate_hsltc, evaluate_5m_impulse_research, _directional_bias
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts
 
@@ -196,6 +197,97 @@ def simulate_symbol(
             exit_price=tp1_details["exit_price"],
             mae_before_exit_pct=mae_before_exit,
             mfe_before_exit_pct=mfe_before_exit,
+        ))
+        i += max_hold_bars + 1
+    return trades
+
+
+
+def simulate_5m_research(
+    symbol: str, c5: list[Candle], c15: list[Candle], c30: list[Candle], c60: list[Candle],
+    *, fee_bps: float = 6.0, slippage_bps: float = 3.0, max_hold_bars: int = 12,
+) -> list[Trade]:
+    """Isolated 5m impulse research; never contributes to production signals."""
+    if fee_bps < 0 or slippage_bps < 0 or max_hold_bars < 1:
+        raise ValueError("invalid backtest cost or holding parameters")
+    if len(c5) < 221:
+        return []
+    t15 = [bar.timestamp for bar in c15]
+    t30 = [bar.timestamp for bar in c30]
+    t60 = [bar.timestamp for bar in c60]
+    trades: list[Trade] = []
+    i = 220
+    while i < len(c5) - 1:
+        decision_time = c5[i].timestamp + 300
+
+        def closed_tail(bars: list[Candle], timestamps: list[int], interval: int) -> list[Candle]:
+            end = bisect_right(timestamps, decision_time - interval)
+            return bars[max(0, end - 500):end]
+
+        bias = _directional_bias(closed_tail(c60, t60, 3600))
+        bias_source = "1h"
+        if bias == "NEUTRAL":
+            bias = _directional_bias(closed_tail(c30, t30, 1800))
+            bias_source = "30m"
+        if bias == "NEUTRAL":
+            bias = _directional_bias(closed_tail(c15, t15, 900))
+            bias_source = "15m"
+        if bias == "NEUTRAL":
+            i += 1
+            continue
+
+        candidate = evaluate_5m_impulse_research(c5[max(0, i - 299):i + 1], bias)
+        if candidate is None:
+            i += 1
+            continue
+
+        entry_bar = c5[i + 1]
+        slip = slippage_bps / 10000
+        entry = entry_bar.open * (1 + slip if candidate.side == "LONG" else 1 - slip)
+        shift = entry - candidate.entry_reference
+        stop = candidate.stop + shift
+        targets = tuple(value + shift for value in candidate.targets)
+        if candidate.side == "LONG" and (stop >= entry or targets[0] <= entry):
+            i += 1
+            continue
+        if candidate.side == "SHORT" and (stop <= entry or targets[0] >= entry):
+            i += 1
+            continue
+
+        details = _simulate_target_details(
+            c5, i + 1, candidate.side, entry, stop, targets[0],
+            fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+        )
+        results = [
+            (details["outcome"], details["net_return_pct"]),
+            _simulate_target(
+                c5, i + 1, candidate.side, entry, stop, targets[1],
+                fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+            ),
+            _simulate_target(
+                c5, i + 1, candidate.side, entry, stop, targets[2],
+                fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+            ),
+        ]
+        window = c5[i + 1:min(len(c5), i + 1 + max_hold_bars)]
+        before_exit = c5[i + 1:i + details["bars_to_exit"]]
+        mae, mfe = _excursions(window, candidate.side, entry)
+        mae_exit, mfe_exit = _excursions(before_exit, candidate.side, entry)
+        reasons = (*candidate.reasons, f"higher-timeframe bias source: {bias_source}")
+        trades.append(Trade(
+            symbol, candidate.side, candidate.score, candidate.setup_type, reasons,
+            c5[i].timestamp, entry_bar.timestamp, entry, stop,
+            targets[0], targets[1], targets[2],
+            results[0][0], results[0][1], results[1][0], results[1][1],
+            results[2][0], results[2][1], mae, mfe,
+            stop_distance_pct=abs(entry - stop) / entry * 100,
+            stop_gap=details["stop_gap"],
+            stop_gap_excess_pct=details["stop_gap_excess_pct"],
+            same_bar_stop_target_collision=details["same_bar_stop_target_collision"],
+            bars_to_exit=details["bars_to_exit"],
+            exit_price=details["exit_price"],
+            mae_before_exit_pct=mae_exit,
+            mfe_before_exit_pct=mfe_exit,
         ))
         i += max_hold_bars + 1
     return trades
@@ -559,6 +651,7 @@ async def run_live_historical_backtest() -> dict:
     candidates = [c for c in liquid if c.market_symbol in selected_symbols]
     now = int(time.time())
     all_trades: list[Trade] = []
+    research_5m_trades: list[Trade] = []
     errors = []
     histories_loaded = {}
     trend_histories: dict[str, list[Candle]] = {}
@@ -566,16 +659,16 @@ async def run_live_historical_backtest() -> dict:
 
     async def load_symbol_history(contract):
         symbol = contract.market_symbol
-        target_history = {"15": 5760, "30": 2880, "60": 1440}
+        target_history = {"5": 5760, "15": 5760, "30": 2880, "60": 1440}
         try:
             async with history_semaphore:
-                # Fetch independent timeframe histories concurrently; the prior
-                # sequential loop multiplied API latency across every symbol.
+                # Fetch the isolated 5m research series alongside production context.
+                resolutions = ("5", "15", "30", "60")
                 values = await asyncio.gather(*(
                     fetch_history(client, symbol, resolution, target_history[resolution], now)
-                    for resolution in ("15", "30", "60")
+                    for resolution in resolutions
                 ))
-            histories = dict(zip(("15", "30", "60"), values))
+            histories = dict(zip(resolutions, values))
             return symbol, histories, None
         except Exception as exc:
             return symbol, None, exc
@@ -598,6 +691,9 @@ async def run_live_historical_backtest() -> dict:
         }
         all_trades.extend(simulate_symbol(
             symbol, histories["15"], histories["30"], histories["60"]
+        ))
+        research_5m_trades.extend(simulate_5m_research(
+            symbol, histories["5"], histories["15"], histories["30"], histories["60"]
         ))
     return {
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
@@ -622,6 +718,26 @@ async def run_live_historical_backtest() -> dict:
         },
         "metrics": metrics(all_trades),
         "trades": [asdict(t) for t in all_trades],
+        "research_5m": {
+            "status": "research_only_not_used_for_live_signals",
+            "history_bars_per_symbol": 5760,
+            "approximate_history_days": 20,
+            "entry": "next 5m candle open with adverse slippage",
+            "context": "latest fully closed 1h bias, fallback to 30m then 15m",
+            "max_holding_bars": 12,
+            "max_holding_minutes": 60,
+            "fee_bps_per_side": 6,
+            "slippage_bps_per_side": 3,
+            "same_bar_stop_target": "stop first",
+            "target_scenarios": "TP1, TP2 and TP3 are independent full-exit scenarios",
+            "limitations": [
+                "5m sample covers approximately 20 days and is not sufficient alone for production approval",
+                "historical spread and funding are not modeled; live spread must be checked separately",
+                "this research branch does not publish signals or place orders"
+            ],
+            "metrics": metrics(research_5m_trades),
+            "trades": [asdict(t) for t in research_5m_trades],
+        },
     }
 
 
