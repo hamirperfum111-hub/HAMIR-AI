@@ -94,3 +94,8 @@ Avoid forcing a trade merely because an asset ranks first. If none pass, return 
 6. Run chronological OOS and forward paper tests; keep publication locked.
 
 This document is a research and engineering plan, not evidence that the proposed methods are profitable.
+
+
+## Expanded asset-adaptive research
+
+The deeper evidence review, selected three-hypothesis regime router, gold-specific session/instrument treatment, asset-group research profiles, executable-entry contract, and validation gates are documented in [ASSET_ADAPTIVE_STRATEGY_RESEARCH.md](ASSET_ADAPTIVE_STRATEGY_RESEARCH.md). This is a research specification, not an activated or validated strategy. In particular, verify the connected venue's actual gold contract before enabling any XAU profile.
