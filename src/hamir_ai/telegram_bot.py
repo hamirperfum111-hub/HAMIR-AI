@@ -19,6 +19,7 @@ from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import ScannerConfig, eligible_contracts
 from hamir_ai.strategy import evaluate_hsltc
+from hamir_ai.paper_ledger import PaperLedger
 
 log = logging.getLogger("hamir_ai.telegram")
 MAX_SCAN_SYMBOLS = 60
@@ -152,6 +153,9 @@ async def _scan_market() -> tuple[list[str], str]:
         c60 = client.closed_candles(c60_raw, "60", now)
         client.validate_candle_series(c15, "15", minimum=220)
         client.validate_candle_series(c60, "60", minimum=200)
+        # Advance prior paper positions only with closed 15m candles.
+        ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
+        ledger.process_candles(contract.market_symbol, c15)
         diagnostics: list[str] = []
         candidate = evaluate_hsltc(c15, [], c60, diagnostics=diagnostics)
         if candidate is None:
@@ -163,6 +167,15 @@ async def _scan_market() -> tuple[list[str], str]:
             rejection_counts["STALE_OR_INVALID_EXECUTABLE_ENTRY"] = rejection_counts.get("STALE_OR_INVALID_EXECUTABLE_ENTRY", 0) + 1
             return None
         entry, stop, targets = rebased
+        ledger.record_signal(
+            symbol=contract.market_symbol,
+            side=candidate.side,
+            setup_type=candidate.setup_type,
+            signal_time=c15[-1].timestamp,
+            entry=entry,
+            stop=stop,
+            targets=targets,
+        )
         return (
             f"{contract.market_symbol} | {candidate.side}\n"
             f"Entry (order book): {entry:.8g}\n"
@@ -212,16 +225,27 @@ async def _scan(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await message.reply_text("اسکن ناموفق بود؛ داده صرافی یا اتصال را بررسی کنید. جزئیات در لاگ سرور ثبت شد.")
 
 
+def _paper_report_text(report: dict) -> str:
+    mean = report["mean_net_return_pct"]
+    mean_text = "هنوز داده بسته‌شده‌ای نیست" if mean is None else f"{mean:+.4f}%"
+    return (
+        "📊 گزارش معاملات آزمایشی Hamir Sniper\\n"
+        f"باز: {report['open']} | TP: {report['tp']} | SL: {report['sl']} | TIME: {report['time']}\\n"
+        f"خروج مثبت: {report['net_positive']} | خروج منفی: {report['net_negative']}\\n"
+        f"میانگین بازده خالص معاملات بسته‌شده: {mean_text}\\n"
+        f"گپ استاپ: {report['stop_gaps']} | برخورد هم‌زمان SL/TP: {report['same_bar_collisions']}\\n"
+        "این گزارش paper است؛ سفارش واقعی ارسال نمی‌شود."
+    )
+
+
 async def _report(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not _is_admin(update):
         if update.effective_message:
             await update.effective_message.reply_text("این گزارش فقط برای مدیر ربات فعال است.")
         return
     if update.effective_message:
-        await update.effective_message.reply_text(
-            "گزارش عملکرد هنوز فعال نیست؛ ابتدا باید معاملات paper با نتیجه نهایی ثبت شوند. "
-            "هیچ وین‌ریت ساختگی نمایش داده نمی‌شود."
-        )
+        report = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3")).report()
+        await update.effective_message.reply_text(_paper_report_text(report))
 
 
 async def _button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -235,9 +259,8 @@ async def _button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not _is_admin(update):
             await query.message.reply_text("این گزارش فقط برای مدیر ربات فعال است.")
             return
-        await query.message.reply_text(
-            "گزارش عملکرد پس از ثبت و ارزیابی معاملات paper فعال می‌شود."
-        )
+        report = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3")).report()
+        await query.message.reply_text(_paper_report_text(report))
     elif query.data == "scan":
         if not _is_admin(update):
             await query.message.reply_text("این بخش فقط برای مدیر ربات فعال است.")
