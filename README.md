@@ -60,3 +60,8 @@ A polling bot is available with `python -m hamir_ai.telegram_bot` (or `hamir-tel
 ### Deploy as a persistent worker
 
 The repository includes a Dockerfile and Render Blueprint. Deploy the repository as a background worker, then set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_IDS` in the host's secret environment. Configure TheTrueTrade API credentials only if required for read-only market-data routes. Do not enable trade or withdrawal permissions. A successful GitHub Actions run does not mean the persistent Telegram worker has been deployed; deployment health must be verified separately.
+
+
+## Telegram gold news
+
+Setup instructions: [Telegram Gold News Setup](docs/TELEGRAM_GOLD_NEWS_SETUP.md).
