@@ -351,10 +351,11 @@ def simulate_structure_pullback_research(
     """Isolated 15m BOS/retest research; does not contribute to production signals."""
     if fee_bps < 0 or slippage_bps < 0 or max_hold_bars < 1:
         raise ValueError("invalid backtest cost or holding parameters")
-    if len(c15) < 221:
+    # Align with production's minimum 200 fully closed 1h candles.
+    if len(c15) < 801:
         return []
     trades: list[Trade] = []
-    i = 220
+    i = 800
     while i < len(c15) - 1:
         decision_time = c15[i].timestamp + 900
         available30 = closed_asof(c30, "30", decision_time) if c30 else []
