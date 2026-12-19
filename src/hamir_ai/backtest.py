@@ -324,6 +324,32 @@ def simulate_5m_research(
         mae, mfe = _excursions(window, candidate.side, entry)
         mae_exit, mfe_exit = _excursions(before_exit, candidate.side, entry)
         reasons = (*candidate.reasons, f"higher-timeframe bias source: {bias_source}")
+        candle_context: list[dict] = []
+        context_start = max(0, i - 8)
+        context_end = min(len(c15), i + 1 + max_hold_bars)
+        for context_index in range(context_start, context_end):
+            bar = c15[context_index]
+            if context_index < i:
+                role = "pre_signal"
+            elif context_index == i:
+                role = "signal"
+            elif (
+                details["outcome"] in {"SL", "TP"}
+                and context_index - i > details["bars_to_exit"]
+            ):
+                role = "post_exit"
+            else:
+                role = "post_entry"
+            candle_context.append({
+                "timestamp": bar.timestamp,
+                "role": role,
+                "index_from_signal": context_index - i,
+                "open": bar.open,
+                "high": bar.high,
+                "low": bar.low,
+                "close": bar.close,
+                "volume": bar.volume,
+            })
         trades.append(Trade(
             symbol, candidate.side, candidate.score, candidate.setup_type, reasons,
             c5[i].timestamp, entry_bar.timestamp, entry, stop,
@@ -338,6 +364,7 @@ def simulate_5m_research(
             exit_price=details["exit_price"],
             mae_before_exit_pct=mae_exit,
             mfe_before_exit_pct=mfe_exit,
+            candle_context=candle_context,
             timeframe=candidate.timeframe,
         ))
         i += max_hold_bars + 1
