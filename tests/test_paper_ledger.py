@@ -66,3 +66,16 @@ def test_invalid_levels_rejected(tmp_path):
     with pytest.raises(ValueError):
         db.record_signal(symbol="BTCUSDT", side="LONG", setup_type="X",
                          signal_time=900, entry=100, stop=101, targets=(102,103,104))
+
+
+
+def test_gold_paper_trades_are_reported_separately_by_instrument(tmp_path):
+    db = ledger(tmp_path)
+    db.record_signal(symbol="XAUUSDT", side="LONG", setup_type="GOLD_SWEEP_FVG",
+                     signal_time=900, entry=2600, stop=2590, targets=(2615, 2625, 2635))
+    db.process_candles("XAUUSDT", [candle(1800, 2600, 2616, 2598, 2612)])
+    report = db.report()
+    assert report["tp"] == 1
+    assert report["by_symbol"]["XAUUSDT"]["tp"] == 1
+    assert report["by_symbol"]["XAUUSDT"]["sl"] == 0
+    assert report["by_symbol"]["XAUUSDT"]["time"] == 0
