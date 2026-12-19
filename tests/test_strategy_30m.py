@@ -38,3 +38,42 @@ def test_strategy_does_not_require_30m_when_not_supplied():
     # A missing 30m series preserves backwards-compatible research callers.
     result = evaluate_hsltc(bars15, [], bars1h)
     assert result is None
+
+
+
+def test_aligned_30m_setup_is_not_hidden_by_countertrend_15m_setup(monkeypatch):
+    import hamir_ai.strategy as strategy
+
+    bars15 = _series(900)
+    bars30 = _series(1800)
+    bars1h = _series(3600)
+    short_setup = _Setup("SHORT", 210, 212, 106.0, 107.0, 107.5)
+    long_setup = _Setup("LONG", 210, 212, 106.0, 107.0, 105.5)
+
+    def setup_for_timeframe(candles, _atr_value):
+        return short_setup if candles is bars15 else long_setup
+
+    monkeypatch.setattr(strategy, "_find_liquidity_setup", setup_for_timeframe)
+    monkeypatch.setattr(strategy, "_has_post_sweep_structure_break", lambda candles, setup: True)
+    result = evaluate_hsltc(bars15, bars30, bars1h)
+    assert result is not None
+    assert result.side == "LONG"
+    assert result.timeframe == "30m"
+
+
+def test_30m_setup_is_used_when_15m_bos_fails(monkeypatch):
+    import hamir_ai.strategy as strategy
+
+    bars15 = _series(900)
+    bars30 = _series(1800)
+    bars1h = _series(3600)
+    fake_setup = _Setup("LONG", 210, 212, 106.0, 107.0, 105.5)
+
+    monkeypatch.setattr(strategy, "_find_liquidity_setup", lambda candles, _atr_value: fake_setup)
+    monkeypatch.setattr(
+        strategy, "_has_post_sweep_structure_break",
+        lambda candles, setup: candles is bars30,
+    )
+    result = evaluate_hsltc(bars15, bars30, bars1h)
+    assert result is not None
+    assert result.timeframe == "30m"

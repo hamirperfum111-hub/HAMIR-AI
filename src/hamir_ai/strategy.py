@@ -333,19 +333,19 @@ def evaluate_hsltc(
         if bias != "NEUTRAL":
             bias_timeframe = "15m"
 
+    # Search both valid execution timeframes independently. A countertrend or
+    # weak 15m setup must not hide a separate aligned 30m setup. Prefer 15m
+    # when both paths independently pass direction and BOS confirmation.
+    setup_candidates: list[tuple[_Setup, list[Candle], float, str]] = []
     atr_15m = atr(candles_15m[-100:], 14)
-    setup_bars = candles_15m
-    atr_value = atr_15m
-    setup = _find_liquidity_setup(candles_15m, atr_15m)
-    setup_timeframe = "15m"
-    # The 30m path is an independent setup search, not another vote. It is
-    # considered only when 15m has no valid setup, avoiding duplicate signals.
-    if setup is None and candles_30m:
+    setup_15m = _find_liquidity_setup(candles_15m, atr_15m)
+    if setup_15m is not None:
+        setup_candidates.append((setup_15m, candles_15m, atr_15m, "15m"))
+    if candles_30m:
         atr_30m = atr(candles_30m[-100:], 14)
         setup_30m = _find_liquidity_setup(candles_30m, atr_30m)
         if setup_30m is not None:
-            setup, setup_bars, atr_value = setup_30m, candles_30m, atr_30m
-            setup_timeframe = "30m"
+            setup_candidates.append((setup_30m, candles_30m, atr_30m, "30m"))
 
     # Momentum breakouts and countertrend reversals produced the overwhelming
     # majority of historical stops and failed OOS validation. Keep their
@@ -354,18 +354,21 @@ def evaluate_hsltc(
     if bias == "NEUTRAL":
         reject("NEUTRAL_ALL_AVAILABLE_TIMEFRAME_REGIMES")
         return None
-    if setup is None:
+    if not setup_candidates:
         reject("NO_VALID_LIQUIDITY_SWEEP_FVG_RETEST")
         return None
-    if setup.side != bias:
+    aligned_candidates = [item for item in setup_candidates if item[0].side == bias]
+    if not aligned_candidates:
         reject("COUNTERTREND_SWEEP_DISABLED_PENDING_OOS_VALIDATION")
         return None
-    # A sweep/FVG alone can form without actually breaking local structure.
-    # Require the displacement candle to close beyond pre-sweep structure;
-    # this causal BOS confirmation is intended to reject weak follow-through.
-    if not _has_post_sweep_structure_break(setup_bars, setup):
+    confirmed_candidates = [
+        item for item in aligned_candidates
+        if _has_post_sweep_structure_break(item[1], item[0])
+    ]
+    if not confirmed_candidates:
         reject("NO_POST_SWEEP_BOS_CONFIRMATION")
         return None
+    setup, setup_bars, atr_value, setup_timeframe = confirmed_candidates[0]
 
     side = bias
     last = setup_bars[-1]
