@@ -47,3 +47,21 @@ def test_hot_cpi_without_price_confirmation_does_not_create_direction():
                              datetime(2026,12,19,14,0,tzinfo=timezone.utc))
     assert result.status == "NEWS_NOT_PRICE_CONFIRMED"
     assert result.bias == "NEUTRAL"
+
+
+
+def test_gold_macro_bias_requires_and_accepts_aligned_post_news_price_and_hourly_trend():
+    from datetime import timedelta
+
+    event_time = datetime.fromtimestamp(1_800_000_000, tz=timezone.utc)
+    event = {"Country":"United States","Importance":3,"Event":"Unemployment Rate",
+             "Actual":"4.5%","Forecast":"4.2%",
+             "Date":event_time.isoformat().replace("+00:00","Z")}
+    rows15 = [(110+i*0.002,110.1+i*0.002,109.9+i*0.002,110+i*0.002) for i in range(30)]
+    rows15[-2] = (110.1,111.0,110.0,110.8)
+    rows15[-1] = (110.8,111.8,110.7,111.6)
+    rows1h = [(100+i*0.05,100.1+i*0.05,99.9+i*0.05,100+i*0.05) for i in range(220)]
+    result = assess_gold_macro([event], bars(rows15,900), bars(rows1h,3600),
+                               event_time + timedelta(minutes=45))
+    assert result.status == "NEWS_AND_PRICE_CONFIRMED"
+    assert result.bias == "LONG"
