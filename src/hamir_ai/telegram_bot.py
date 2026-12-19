@@ -367,23 +367,23 @@ def _format_channel_signal(signal: str) -> str:
             key, value = line.split(":", 1)
             values[key.strip()] = value.strip()
     if symbol not in {"XAUUSDT", "PAXGUSDT"}:
-        return "🎯 Hamir Sniper | سیگنال ارز دیجیتال\\n\\n" + signal
+        return "🎯 Hamir Sniper | سیگنال ارز دیجیتال\n\n" + signal
     instrument = "انس طلا (XAUUSDT)" if symbol == "XAUUSDT" else "طلای پشتوانه‌دار PAXG (PAXGUSDT)"
     direction = "خرید (LONG)" if side == "LONG" else "فروش (SHORT)"
     return (
-        "🟡 HAMIR SNIPER | سیگنال تخصصی طلا\\n"
-        "━━━━━━━━━━━━━━━━━━\\n"
-        f"🥇 نماد: {instrument}\\n"
-        f"📍 جهت: {direction}\\n"
-        f"⏱ ستاپ و تایم‌فریم: {values.get('Setup', 'نامشخص')}\\n"
-        f"🌍 سشن بازار (تهران): {values.get('Gold session (Tehran)', 'نامشخص')}\\n"
-        "━━━━━━━━━━━━━━━━━━\\n"
-        f"🎯 ورود معتبر در لحظه صدور: {values.get('Entry (order book)', 'نامشخص')}\\n"
-        f"🛑 حد ضرر: {values.get('SL', 'نامشخص')}\\n"
-        f"🏁 تارگت‌ها: {values.get('TP1/2/3', 'نامشخص')}\\n"
-        "━━━━━━━━━━━━━━━━━━\\n"
-        f"🕒 زمان کندل سیگنال: {values.get('Signal candle', 'نامشخص')}\\n"
-        "⚠️ ورود فقط تا زمانی معتبر است که قیمت اجرایی، اسپرد و ساختار بازار تغییر نکرده باشند.\\n"
+        "🟡 HAMIR SNIPER | سیگنال تخصصی طلا\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🥇 نماد: {instrument}\n"
+        f"📍 جهت: {direction}\n"
+        f"⏱ ستاپ و تایم‌فریم: {values.get('Setup', 'نامشخص')}\n"
+        f"🌍 سشن بازار (تهران): {values.get('Gold session (Tehran)', 'نامشخص')}\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🎯 ورود معتبر در لحظه صدور: {values.get('Entry (order book)', 'نامشخص')}\n"
+        f"🛑 حد ضرر: {values.get('SL', 'نامشخص')}\n"
+        f"🏁 تارگت‌ها: {values.get('TP1/2/3', 'نامشخص')}\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🕒 زمان کندل سیگنال: {values.get('Signal candle', 'نامشخص')}\n"
+        "⚠️ ورود فقط تا زمانی معتبر است که قیمت اجرایی، اسپرد و ساختار بازار تغییر نکرده باشند.\n"
         "این پیام توصیه مالی یا تضمین اجرای سفارش نیست."
     )
 
