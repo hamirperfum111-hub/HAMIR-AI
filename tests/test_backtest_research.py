@@ -50,6 +50,8 @@ def test_structure_pullback_research_simulator_uses_next_bar_and_closed_context(
     assert trades
     assert all(t.setup_type == "STRUCTURE_BREAK_RETEST_RESEARCH" for t in trades)
     assert all(t.entry_time == t.signal_time + 900 for t in trades)
+    assert all(t.candle_context for t in trades)
+    assert all(any(row["role"] == "signal" for row in t.candle_context) for t in trades)
     assert bias_calls
     first_decision = c15[800].timestamp + 900
     expected_last_closed_1h = max(
