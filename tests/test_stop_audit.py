@@ -55,3 +55,15 @@ def test_report_audits_each_stop_but_never_auto_changes_strategy():
         "FAVORABLE_THEN_REVERSAL": 1,
     }
     assert "No strategy or stop parameter is changed automatically" in audit["policy"]
+
+
+
+def test_candle_level_context_is_preserved_in_stop_audit():
+    trade = stop("BTCUSDT", risk=1.0, mae=1.4, mfe=0.2, bars=4)
+    context = [
+        {"timestamp": 100, "role": "signal", "open": 100, "high": 101,
+         "low": 99, "close": 100.5, "volume": 10}
+    ]
+    trade["candle_context"] = context
+    result = classify_stop(trade)
+    assert result["candle_context"] == context

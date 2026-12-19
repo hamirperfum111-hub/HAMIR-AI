@@ -348,3 +348,41 @@ def test_backtest_passes_only_closed_30m_context_to_adaptive_strategy(monkeypatc
     monkeypatch.setattr(module, "evaluate_hsltc", no_signal)
     assert simulate_symbol("TEST", c15, c30, c60) == []
     assert any(len(b30) >= 220 for _, b30, _ in observed)
+
+
+
+def test_production_stop_trade_retains_candle_level_context(monkeypatch):
+    import hamir_ai.backtest as module
+    from hamir_ai.strategy import SignalCandidate
+
+    c15 = series(count=1000, step=900)
+    c30 = series(count=500, step=1800)
+    c60 = series(count=300, step=3600)
+    calls = {"count": 0}
+
+    def one_short_setup(b15, b30, b60):
+        calls["count"] += 1
+        if calls["count"] > 1:
+            return None
+        price = b15[-1].close
+        return SignalCandidate(
+            side="SHORT", score=90, entry_reference=price,
+            stop=price + 0.10,
+            targets=(price - 1.0, price - 2.0, price - 3.0),
+            setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
+            reasons=("test",), timeframe="15m",
+        )
+
+    monkeypatch.setattr(module, "evaluate_hsltc", one_short_setup)
+    trades = simulate_symbol(
+        "TEST", c15, c30, c60, fee_bps=0, slippage_bps=0, max_hold_bars=4
+    )
+    stopped = [trade for trade in trades if trade.tp1_outcome == "SL"]
+    assert stopped
+    context = stopped[0].candle_context
+    assert context
+    assert sum(row["role"] == "pre_signal" for row in context) == 8
+    assert sum(row["role"] == "signal" for row in context) == 1
+    assert sum(row["role"] == "post_entry" for row in context) == stopped[0].bars_to_exit
+    assert all({"timestamp", "open", "high", "low", "close", "volume"} <= row.keys()
+               for row in context)

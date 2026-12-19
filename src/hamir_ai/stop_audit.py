@@ -62,6 +62,9 @@ def classify_stop(trade: dict[str, Any]) -> dict[str, Any]:
         "bars_to_exit": bars,
         "stop_gap": bool(trade.get("stop_gap")),
         "same_bar_stop_target_collision": bool(trade.get("same_bar_stop_target_collision")),
+        # Raw closed OHLCV context is retained so the stop can be reviewed
+        # rather than treating an excursion label as a proven root cause.
+        "candle_context": trade.get("candle_context") or [],
         "evidence": evidence,
         "next_check": next_check,
         "review_flags": flags,

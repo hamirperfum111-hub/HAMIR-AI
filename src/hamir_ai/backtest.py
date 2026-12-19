@@ -10,7 +10,7 @@ from bisect import bisect_right
 import json
 import logging
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
@@ -50,6 +50,8 @@ class Trade:
     exit_price: float = 0.0
     mae_before_exit_pct: float = 0.0
     mfe_before_exit_pct: float = 0.0
+    # OHLCV evidence around production stops for candle-level root-cause review.
+    candle_context: list[dict] = field(default_factory=list)
 
 
 def closed_asof(candles: list[Candle], resolution: str, asof_timestamp: int) -> list[Candle]:
@@ -183,6 +185,27 @@ def simulate_symbol(
         mae_before_exit, mfe_before_exit = _excursions(
             excursion_bars, candidate.side, entry
         )
+        candle_context: list[dict] = []
+        if tp1_details["outcome"] == "SL":
+            context_start = max(0, i - 8)
+            context_end = min(len(c15), i + 1 + tp1_details["bars_to_exit"])
+            for context_index in range(context_start, context_end):
+                bar = c15[context_index]
+                role = (
+                    "pre_signal" if context_index < i
+                    else "signal" if context_index == i
+                    else "post_entry"
+                )
+                candle_context.append({
+                    "timestamp": bar.timestamp,
+                    "role": role,
+                    "index_from_signal": context_index - i,
+                    "open": bar.open,
+                    "high": bar.high,
+                    "low": bar.low,
+                    "close": bar.close,
+                    "volume": bar.volume,
+                })
         trades.append(Trade(
             symbol, candidate.side, candidate.score, candidate.setup_type, candidate.reasons,
             signal_bar.timestamp, entry_bar.timestamp, entry, stop,
@@ -197,6 +220,7 @@ def simulate_symbol(
             exit_price=tp1_details["exit_price"],
             mae_before_exit_pct=mae_before_exit,
             mfe_before_exit_pct=mfe_before_exit,
+            candle_context=candle_context,
         ))
         i += max_hold_bars + 1
     return trades
