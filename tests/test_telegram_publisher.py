@@ -45,21 +45,21 @@ def test_live_entry_uses_bid_for_short_and_preserves_ordering():
     from hamir_ai.strategy import SignalCandidate
     from hamir_ai.telegram_bot import _rebase_candidate_to_orderbook
 
-    short = SignalCandidate("SHORT", 90, 100.0, 101.0, (98.5, 97.5, 96.5), "TEST", ())
+    short = SignalCandidate("SHORT", 90, 100.0, 101.0, (98.0, 97.0, 96.0), "TEST", ())
     result = _rebase_candidate_to_orderbook(short, 99.90, 99.95)
     assert result is not None
     entry, stop, targets = result
     assert entry == 99.90
     assert stop > entry > targets[0] > targets[1] > targets[2]
     assert stop == 101.0
-    assert targets == (98.5, 97.5, 96.5)
+    assert targets == (98.0, 97.0, 96.0)
 
 
 def test_live_entry_does_not_translate_structural_levels_and_rejects_bad_net_rr():
     from hamir_ai.strategy import SignalCandidate
     from hamir_ai.telegram_bot import _rebase_candidate_to_orderbook
 
-    candidate = SignalCandidate("LONG", 90, 100.0, 99.0, (101.5, 102.5, 103.5), "TEST", ())
+    candidate = SignalCandidate("LONG", 90, 100.0, 99.0, (102.0, 103.0, 104.0), "TEST", ())
     result = _rebase_candidate_to_orderbook(candidate, 100.05, 100.10)
     assert result == (100.10, 99.0, (102.0, 103.0, 104.0))
 
