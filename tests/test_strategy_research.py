@@ -26,10 +26,10 @@ def _pullback_series(side: str):
         ))
     else:
         bars.append(Candle(
-            timestamp=1_700_000_000 + 220 * 900,
+            timestamp=1_700_000_000 + 221 * 900,
             open=100.0, high=100.05, low=99.3, close=99.35, volume=180,
         ))
-        for i in range(221, 229):
+        for i in range(222, 229):
             bars.append(Candle(
                 timestamp=1_700_000_000 + i * 900,
                 open=99.75, high=99.85, low=99.55, close=99.70, volume=100,
