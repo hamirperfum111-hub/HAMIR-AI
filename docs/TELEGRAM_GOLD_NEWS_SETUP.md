@@ -29,7 +29,7 @@ To also send upcoming high-impact event reminders and actual/forecast/previous v
 |---|---|
 | `TRADING_ECONOMICS_API_KEY` | Licensed Trading Economics API credential |
 
-This provider's API access is subscription/plan dependent. Do not purchase a subscription automatically; official RSS headline delivery does not require this optional key.
+This provider's API access is subscription/plan dependent. Do not purchase a subscription automatically; official RSS headline delivery does not require this key. However, the automated Actual-vs-Forecast surprise analysis and post-release gold-direction gate require this key. Without it, the bot can publish official headlines and use technical analysis, but it must not claim to have computed a news-derived directional bias.
 
 ## Independence from trading signals
 
