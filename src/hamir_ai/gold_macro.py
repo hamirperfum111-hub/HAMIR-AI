@@ -134,7 +134,7 @@ def assess_gold_macro(
         return GoldMacroAssessment("NEUTRAL", "CONFLICTING_MACRO_SURPRISES",
                                    reason="خبرهای اخیر اثر متناقض دارند؛ جهت‌گیری خبری صادر نمی‌شود.")
     event_bias, event, surprise = scored[-1]
-    atr15 = atr([c.close for c in candles_15m[-100:]], 14)
+    atr15 = atr(candles_15m[-100:], 14)
     move = candles_15m[-1].close - candles_15m[-5].open
     price_direction = "LONG" if move > 0 else "SHORT" if move < 0 else "NEUTRAL"
     closes = [c.close for c in candles_1h[-500:]]
