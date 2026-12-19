@@ -230,8 +230,8 @@ async def _scan_market() -> tuple[list[str], str]:
             f"Entry (order book): {entry:.8g}\n"
             f"SL: {stop:.8g}\n"
             f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in targets) + "\n"
-            f"Setup: {candidate.setup_type} | TF: {candidate.timeframe} | Score: {candidate.score}/100\\n"
-            + (f"Gold session (Tehran): {session_context(now)['active_label']}\\n" if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else "")
+            f"Setup: {candidate.setup_type} | TF: {candidate.timeframe} | Score: {candidate.score}/100\n"
+            + (f"Gold session (Tehran): {session_context(now)['active_label']}\n" if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else "")
             + f"Signal candle: {signal_candle_time}"
         )
 
@@ -279,11 +279,11 @@ def _paper_report_text(report: dict) -> str:
     mean = report["mean_net_return_pct"]
     mean_text = "هنوز داده بسته‌شده‌ای نیست" if mean is None else f"{mean:+.4f}%"
     return (
-        "📊 گزارش معاملات آزمایشی Hamir Sniper\\n"
-        f"باز: {report['open']} | TP: {report['tp']} | SL: {report['sl']} | TIME: {report['time']}\\n"
-        f"خروج مثبت: {report['net_positive']} | خروج منفی: {report['net_negative']}\\n"
-        f"میانگین بازده خالص معاملات بسته‌شده: {mean_text}\\n"
-        f"گپ استاپ: {report['stop_gaps']} | برخورد هم‌زمان SL/TP: {report['same_bar_collisions']}\\n"
+        "📊 گزارش معاملات آزمایشی Hamir Sniper\n"
+        f"باز: {report['open']} | TP: {report['tp']} | SL: {report['sl']} | TIME: {report['time']}\n"
+        f"خروج مثبت: {report['net_positive']} | خروج منفی: {report['net_negative']}\n"
+        f"میانگین بازده خالص معاملات بسته‌شده: {mean_text}\n"
+        f"گپ استاپ: {report['stop_gaps']} | برخورد هم‌زمان SL/TP: {report['same_bar_collisions']}\n"
         "این گزارش paper است؛ سفارش واقعی ارسال نمی‌شود."
     )
 
