@@ -35,7 +35,10 @@ def _event_time(value: str) -> datetime:
         dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
         try:
-            dt = datetime.strptime(raw, "%m/%d/%Y %I:%M:%S %p").replace(tzinfo=timezone.utc)
+            try:
+                dt = datetime.strptime(raw, "%m/%d/%Y %I:%M:%S %p").replace(tzinfo=timezone.utc)
+            except ValueError:
+                dt = datetime.strptime(raw, "%m/%d/%Y %I:%M %p").replace(tzinfo=timezone.utc)
         except ValueError:
             dt = parsedate_to_datetime(raw)
     if dt.tzinfo is None:
@@ -125,7 +128,7 @@ def assess_gold_macro(
                                    reason="برای تأیید واکنش خبر، کندل بسته‌شده کافی نیست.")
     recent = sorted(relevant, key=lambda x: x[0])[-3:]
     scored = []
-    for _, event in recent:
+    for event_time, event in recent:
         result = _event_bias(event)
         if result and result[0] != "NEUTRAL":
             scored.append((result[0], event, result[1]))
@@ -137,8 +140,14 @@ def assess_gold_macro(
         return GoldMacroAssessment("NEUTRAL", "CONFLICTING_MACRO_SURPRISES",
                                    reason="خبرهای اخیر اثر متناقض دارند؛ جهت‌گیری خبری صادر نمی‌شود.")
     event_bias, event, surprise = scored[-1]
+    event_time = next(ts for ts, row in recent if row is event)
+    post_event_bars = [c for c in candles_15m if c.timestamp >= int(event_time.timestamp())]
+    if len(post_event_bars) < 2:
+        return GoldMacroAssessment("NEUTRAL", "INSUFFICIENT_POST_NEWS_CANDLES",
+                                   str(event.get("Event", "")), surprise,
+                                   "پس از خبر هنوز دو کندل ۱۵دقیقه‌ای کامل برای تأیید واکنش تشکیل نشده است.")
     atr15 = atr(candles_15m[-100:], 14)
-    move = candles_15m[-1].close - candles_15m[-5].open
+    move = post_event_bars[-1].close - post_event_bars[0].open
     price_direction = "LONG" if move > 0 else "SHORT" if move < 0 else "NEUTRAL"
     closes = [c.close for c in candles_1h[-500:]]
     e50, e200 = ema(closes, 50), ema(closes, 200)
