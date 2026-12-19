@@ -159,17 +159,30 @@ async def _scan_market() -> tuple[list[str], str]:
 
     async def evaluate(contract):
         async with semaphore:
-            c15_raw, c30_raw, c60_raw = await asyncio.gather(
+            c15_raw, c30_result, c60_raw = await asyncio.gather(
                 client.get_candles(contract.market_symbol, "15", now - 15 * 60 * 260, now, 260),
                 client.get_candles(contract.market_symbol, "30", now - 30 * 60 * 260, now, 260),
                 client.get_candles(contract.market_symbol, "60", now - 60 * 60 * 260, now, 260),
+                return_exceptions=True,
             )
+        if isinstance(c15_raw, Exception):
+            raise c15_raw
+        if isinstance(c60_raw, Exception):
+            raise c60_raw
         c15 = client.closed_candles(c15_raw, "15", now)
-        c30 = client.closed_candles(c30_raw, "30", now)
         c60 = client.closed_candles(c60_raw, "60", now)
         client.validate_candle_series(c15, "15", minimum=220)
-        client.validate_candle_series(c30, "30", minimum=220)
         client.validate_candle_series(c60, "60", minimum=200)
+        # 30m is an optional independent setup path. Its failure must not
+        # disable a valid 15m strategy evaluation.
+        c30 = []
+        if not isinstance(c30_result, Exception):
+            try:
+                c30_candidate = client.closed_candles(c30_result, "30", now)
+                client.validate_candle_series(c30_candidate, "30", minimum=220)
+                c30 = c30_candidate
+            except ValueError:
+                c30 = []
         # Advance prior paper positions only with closed 15m candles.
         ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
         ledger.process_candles(contract.market_symbol, c15)
