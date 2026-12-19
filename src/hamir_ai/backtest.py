@@ -15,7 +15,10 @@ from dataclasses import asdict, dataclass, field
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc, evaluate_5m_impulse_research, _directional_bias
+from hamir_ai.strategy import (
+    evaluate_hsltc, evaluate_5m_impulse_research,
+    evaluate_structure_pullback_research, _directional_bias,
+)
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts
 
@@ -339,6 +342,94 @@ def simulate_5m_research(
         ))
         i += max_hold_bars + 1
     return trades
+
+
+def simulate_structure_pullback_research(
+    symbol: str, c15: list[Candle], c30: list[Candle], c60: list[Candle],
+    *, fee_bps: float = 6.0, slippage_bps: float = 3.0, max_hold_bars: int = 4,
+) -> list[Trade]:
+    """Isolated 15m BOS/retest research; does not contribute to production signals."""
+    if fee_bps < 0 or slippage_bps < 0 or max_hold_bars < 1:
+        raise ValueError("invalid backtest cost or holding parameters")
+    if len(c15) < 221:
+        return []
+    trades: list[Trade] = []
+    i = 220
+    while i < len(c15) - 1:
+        decision_time = c15[i].timestamp + 900
+        available30 = closed_asof(c30, "30", decision_time) if c30 else []
+        available60 = closed_asof(c60, "60", decision_time)
+        bias = _directional_bias(available60)
+        bias_source = "1h"
+        if bias == "NEUTRAL" and available30:
+            bias = _directional_bias(available30)
+            bias_source = "30m"
+        if bias == "NEUTRAL":
+            bias = _directional_bias(c15[:i + 1])
+            bias_source = "15m"
+        if bias == "NEUTRAL":
+            i += 1
+            continue
+
+        candidate = evaluate_structure_pullback_research(
+            c15[:i + 1], bias, timeframe="15m"
+        )
+        if candidate is None:
+            i += 1
+            continue
+
+        entry_bar = c15[i + 1]
+        slip = slippage_bps / 10000
+        entry = entry_bar.open * (1 + slip if candidate.side == "LONG" else 1 - slip)
+        shift = entry - candidate.entry_reference
+        stop = candidate.stop + shift
+        targets = tuple(value + shift for value in candidate.targets)
+        if candidate.side == "LONG" and (stop >= entry or targets[0] <= entry):
+            i += 1
+            continue
+        if candidate.side == "SHORT" and (stop <= entry or targets[0] >= entry):
+            i += 1
+            continue
+
+        details = _simulate_target_details(
+            c15, i + 1, candidate.side, entry, stop, targets[0],
+            fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+        )
+        results = [
+            (details["outcome"], details["net_return_pct"]),
+            _simulate_target(
+                c15, i + 1, candidate.side, entry, stop, targets[1],
+                fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+            ),
+            _simulate_target(
+                c15, i + 1, candidate.side, entry, stop, targets[2],
+                fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+            ),
+        ]
+        window = c15[i + 1:min(len(c15), i + 1 + max_hold_bars)]
+        before_exit = c15[i + 1:i + 1 + details["bars_to_exit"]]
+        mae, mfe = _excursions(window, candidate.side, entry)
+        mae_exit, mfe_exit = _excursions(before_exit, candidate.side, entry)
+        reasons = (*candidate.reasons, f"higher-timeframe bias source: {bias_source}")
+        trades.append(Trade(
+            symbol, candidate.side, candidate.score, candidate.setup_type, reasons,
+            c15[i].timestamp, entry_bar.timestamp, entry, stop,
+            targets[0], targets[1], targets[2],
+            results[0][0], results[0][1], results[1][0], results[1][1],
+            results[2][0], results[2][1], mae, mfe,
+            stop_distance_pct=abs(entry - stop) / entry * 100,
+            stop_gap=details["stop_gap"],
+            stop_gap_excess_pct=details["stop_gap_excess_pct"],
+            same_bar_stop_target_collision=details["same_bar_stop_target_collision"],
+            bars_to_exit=details["bars_to_exit"],
+            exit_price=details["exit_price"],
+            mae_before_exit_pct=mae_exit,
+            mfe_before_exit_pct=mfe_exit,
+            timeframe=candidate.timeframe,
+        ))
+        i += max_hold_bars + 1
+    return trades
+
 
 
 def _target_metrics(trades: list[Trade], target: int) -> dict:
@@ -750,6 +841,7 @@ async def run_live_historical_backtest() -> dict:
     now = int(time.time())
     all_trades: list[Trade] = []
     research_5m_trades: list[Trade] = []
+    research_structure_trades: list[Trade] = []
     errors = []
     histories_loaded = {}
     trend_histories: dict[str, list[Candle]] = {}
@@ -793,6 +885,9 @@ async def run_live_historical_backtest() -> dict:
         research_5m_trades.extend(simulate_5m_research(
             symbol, histories["5"], histories["15"], histories["30"], histories["60"]
         ))
+        research_structure_trades.extend(simulate_structure_pullback_research(
+            symbol, histories["15"], histories["30"], histories["60"]
+        ))
     return {
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
         "mode": "historical_read_only_paper_backtest",
@@ -816,6 +911,24 @@ async def run_live_historical_backtest() -> dict:
         },
         "metrics": metrics(all_trades),
         "trades": [asdict(t) for t in all_trades],
+        "research_structure_pullback": {
+            "status": "research_only_not_used_for_live_signals",
+            "timeframe": "15m",
+            "entry": "next 15m candle open with adverse slippage",
+            "context": "latest fully closed 1h bias, fallback to 30m then 15m",
+            "max_holding_bars": 4,
+            "fee_bps_per_side": 6,
+            "slippage_bps_per_side": 3,
+            "same_bar_stop_target": "stop first",
+            "setup": "range break, controlled retest of broken structure, then directional micro-structure reclaim; no liquidity sweep or FVG requirement",
+            "limitations": [
+                "research-only; no live signals or orders",
+                "historical spread and funding are not modeled",
+                "requires adequate out-of-sample and forward-paper evidence before promotion"
+            ],
+            "metrics": metrics(research_structure_trades),
+            "trades": [asdict(t) for t in research_structure_trades],
+        },
         "research_5m": {
             "status": "research_only_not_used_for_live_signals",
             "history_bars_per_symbol": 17280,
