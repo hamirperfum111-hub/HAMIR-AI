@@ -99,3 +99,8 @@ This document is a research and engineering plan, not evidence that the proposed
 ## Expanded asset-adaptive research
 
 The deeper evidence review, selected three-hypothesis regime router, gold-specific session/instrument treatment, asset-group research profiles, executable-entry contract, and validation gates are documented in [ASSET_ADAPTIVE_STRATEGY_RESEARCH.md](ASSET_ADAPTIVE_STRATEGY_RESEARCH.md). This is a research specification, not an activated or validated strategy. In particular, verify the connected venue's actual gold contract before enabling any XAU profile.
+
+
+## Gold and macro-news engine
+
+The user's exchange screenshots confirm both XAUUSDT Perp and PAXGUSDT Perp are visible on TheTrueTrade. They are separate instruments and must be researched/backtested independently. See [GOLD_NEWS_INTELLIGENCE_ENGINE.md](GOLD_NEWS_INTELLIGENCE_ENGINE.md) for screenshot observations, Tehran/London/New York timezone handling, official macro-calendar sources, event-risk state machine, news-analysis boundaries, separate gold profiles, execution contract and validation plan. This is a specification; no gold/news engine is active yet.
