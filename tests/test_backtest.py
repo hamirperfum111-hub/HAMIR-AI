@@ -15,6 +15,51 @@ def series(count=260, step=900, drift=0.15, base=100):
     return result
 
 
+def test_5m_research_simulator_uses_next_bar_and_keeps_context_causal(monkeypatch):
+    import hamir_ai.backtest as module
+    from hamir_ai.strategy import SignalCandidate
+
+    c5 = series(count=300, step=300)
+    c15 = series(count=260, step=900)
+    c30 = series(count=260, step=1800)
+    c60 = series(count=260, step=3600)
+    bias_calls = []
+
+    def directional_bias(bars):
+        bias_calls.append(bars[-1].timestamp if bars else None)
+        return "LONG"
+
+    def candidate(bars, bias):
+        assert bias == "LONG"
+        price = bars[-1].close
+        return SignalCandidate(
+            side="LONG", score=88, entry_reference=price,
+            stop=price - 1, targets=(price + 1, price + 2, price + 3),
+            setup_type="M5_IMPULSE_BREAKOUT_RESEARCH",
+            reasons=("test",), timeframe="5m",
+        )
+
+    monkeypatch.setattr(module, "_directional_bias", directional_bias)
+    monkeypatch.setattr(module, "evaluate_5m_impulse_research", candidate)
+    trades = module.simulate_5m_research(
+        "TEST", c5, c15, c30, c60, fee_bps=0, slippage_bps=0,
+        max_hold_bars=12,
+    )
+    assert trades
+    assert all(t.setup_type == "M5_IMPULSE_BREAKOUT_RESEARCH" for t in trades)
+    assert all(t.entry_time == t.signal_time + 300 for t in trades)
+    assert bias_calls
+    assert all(ts is None or ts <= trades[0].signal_time for ts in bias_calls[:3])
+
+
+def test_5m_research_simulator_rejects_negative_costs():
+    import hamir_ai.backtest as module
+    with pytest.raises(ValueError):
+        module.simulate_5m_research(
+            "TEST", series(count=300, step=300), [], [], [], fee_bps=-1
+        )
+
+
 def test_metrics_empty_is_not_zero_win_rate():
     result = metrics([])
     assert result["signals"] == 0
