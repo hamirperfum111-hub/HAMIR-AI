@@ -43,3 +43,25 @@ def test_released_news_message_shows_actual_consensus_and_previous():
     assert "واقعی: 180K" in message
     assert "پیش‌بینی: 150K" in message
     assert "قبلی: 140K" in message
+
+
+
+def test_official_rss_parser_filters_irrelevant_and_old_items():
+    from datetime import datetime, timezone
+    from hamir_ai.gold_news_publisher import _rss_items
+
+    now = datetime(2026, 12, 19, 14, 0, tzinfo=timezone.utc)
+    xml = """<?xml version="1.0"?>
+    <rss version="2.0"><channel>
+      <item><title>Consumer Price Index rises</title><link>https://www.bls.gov/news</link>
+        <guid>cpi-1</guid><pubDate>Fri, 19 Dec 2026 13:30:00 GMT</pubDate>
+        <description>Official CPI release</description></item>
+      <item><title>College enrollment report</title><link>https://www.bls.gov/college</link>
+        <guid>other-1</guid><pubDate>Fri, 19 Dec 2026 13:35:00 GMT</pubDate></item>
+      <item><title>Employment Situation</title><link>https://www.bls.gov/jobs</link>
+        <guid>old-1</guid><pubDate>Mon, 01 Dec 2026 13:30:00 GMT</pubDate></item>
+    </channel></rss>"""
+    items = _rss_items(xml, "BLS", ("consumer price", "employment situation"), now)
+    assert len(items) == 1
+    assert items[0]["id"] == "cpi-1"
+    assert items[0]["title"] == "Consumer Price Index rises"
