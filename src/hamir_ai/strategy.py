@@ -228,6 +228,20 @@ def _has_post_sweep_structure_break(candles: list[Candle], setup: _Setup, lookba
     return displacement.close < min(c.low for c in prior)
 
 
+def _directional_bias(candles: list[Candle]) -> str:
+    """Directional regime from a fully closed timeframe; no indicator voting."""
+    if len(candles) < 200 or not _valid_series(candles):
+        return "NEUTRAL"
+    closes = [c.close for c in candles[-500:]]
+    fast, slow = ema(closes, 50), ema(closes, 200)
+    close = candles[-1].close
+    if fast > slow and close > fast:
+        return "LONG"
+    if fast < slow and close < fast:
+        return "SHORT"
+    return "NEUTRAL"
+
+
 def evaluate_hsltc(
     candles_15m: list[Candle],
     candles_30m: list[Candle],
@@ -272,16 +286,19 @@ def evaluate_hsltc(
         reject(f"INVALID_OR_INSUFFICIENT_30M_HISTORY:{len(candles_30m)}")
         return None
 
-    closes_1h = [c.close for c in candles_1h[-500:]]
-    ema50 = ema(closes_1h, 50)
-    ema200 = ema(closes_1h, 200)
-    last_1h = candles_1h[-1]
-    if ema50 > ema200 and last_1h.close > ema50:
-        bias = "LONG"
-    elif ema50 < ema200 and last_1h.close < ema50:
-        bias = "SHORT"
-    else:
-        bias = "NEUTRAL"
+    # Adaptive regime hierarchy: 1h first, then 30m, then 15m.
+    # A neutral higher timeframe is not an automatic veto; a lower timeframe
+    # may provide a valid local regime, but the setup must still align with it.
+    bias = _directional_bias(candles_1h)
+    bias_timeframe = "1h"
+    if bias == "NEUTRAL" and candles_30m:
+        bias = _directional_bias(candles_30m)
+        if bias != "NEUTRAL":
+            bias_timeframe = "30m"
+    if bias == "NEUTRAL":
+        bias = _directional_bias(candles_15m)
+        if bias != "NEUTRAL":
+            bias_timeframe = "15m"
 
     atr_15m = atr(candles_15m[-100:], 14)
     setup_bars = candles_15m
@@ -302,7 +319,7 @@ def evaluate_hsltc(
     # detectors available for research, but do not publish them as trade signals
     # until a separately tested replacement proves positive OOS expectancy.
     if bias == "NEUTRAL":
-        reject("NEUTRAL_1H_REGIME_NO_TRADE")
+        reject("NEUTRAL_ALL_AVAILABLE_TIMEFRAME_REGIMES")
         return None
     if setup is None:
         reject("NO_VALID_LIQUIDITY_SWEEP_FVG_RETEST")
@@ -339,11 +356,11 @@ def evaluate_hsltc(
         return None
 
     reasons = (
-        f"1h regime={bias.lower()} (EMA50/EMA200); setup direction aligned",
+        f"{bias_timeframe} regime={bias.lower()} (EMA50/EMA200); setup direction aligned",
         f"{setup_timeframe} liquidity sweep at candle {setup.sweep_index}",
         f"{setup_timeframe} displacement and fair value gap at candle {setup.displacement_index}",
         "FVG midpoint retest and directional rejection",
-        "1h directional regime aligned with liquidity sweep setup",
+        f"{bias_timeframe} directional regime aligned with liquidity sweep setup",
         "stop placed beyond sweep extreme",
         "targets mapped to confirmed swing liquidity with risk-multiple fallback",
     )
