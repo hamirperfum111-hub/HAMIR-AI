@@ -209,3 +209,22 @@ Every signal must be valid at issuance:
 - Added timezone-aware session labels with IANA zones for Tokyo, London and New York, converted to Tehran time. This is contextual metadata only; the windows are research approximations, not venue-specific trading-hour guarantees.
 - Added a deterministic macro-event risk state machine: NORMAL, PRE_EVENT, RELEASE_SHOCK, PRICE_DISCOVERY and DATA_UNAVAILABLE. Stale or missing calendar freshness fails closed. It currently accepts verified event records but has no live calendar ingestion adapter; therefore it does not yet block live gold entries or claim news awareness.
 - XAUUSDT and PAXGUSDT are recognized for session labelling only. Their independent contract metadata, basis, funding, liquidity and strategy profiles still require verification and separate validation.
+
+
+## Telegram channel publishing update (2026-12-19)
+
+- Added `gold_news_publisher.py`: polls the Trading Economics high-importance calendar, filters events by gold relevance, converts event times to `Asia/Tehran`, and sends one upcoming reminder (within 60 minutes) plus one released-result notice (within 20 minutes when Actual is populated). Event ID + phase are deduplicated in `published_gold_news.json`.
+- Messages include event, country, Tehran time, calendar importance, source and (after release) actual/forecast/previous. They explicitly do not claim a bullish/bearish gold direction.
+- News publication is independently gated by `TELEGRAM_NEWS_ENABLED=true`; it does not require `TELEGRAM_STRATEGY_APPROVED=true`. Signal publication remains separately locked.
+- Added a dedicated XAUUSDT/PAXGUSDT Telegram signal template. Crypto signals retain their separate layout. Fixed escaped-newline output so signal fields and deduplication timestamps parse as separate lines.
+- Added tests for event relevance, UTC-to-Tehran conversion, upcoming/released news messages, and separate gold/crypto signal layouts.
+
+### Provider and activation requirements
+
+Trading Economics documents its authenticated calendar endpoint and event fields (Date, Event, Importance, Actual, Forecast, Previous, Source, SourceURL). API access is subscription/plan dependent; see https://docs.tradingeconomics.com/economic_calendar/snapshot/ and https://tradingeconomics.com/api/pricing.aspx. No key is bundled in the repository.
+
+To activate news delivery in GitHub Actions, configure repository Actions secrets:
+- `TELEGRAM_NEWS_ENABLED=true`
+- `TRADING_ECONOMICS_API_KEY=<your licensed API key>`
+
+The existing `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHANNEL_ID` are also required. The news sender runs on the existing 15-minute scheduled workflow. Until the provider key and enable flag are configured, no news is sent; missing credentials fail closed. A 15-minute polling cadence is not a real-time breaking-news feed, and this first version covers scheduled macro calendar events rather than unscheduled geopolitical headlines.
