@@ -228,3 +228,29 @@ async def publish_gold_news_once(bot: Bot, channel_id: str) -> int:
     _save_state(seen)
     log.info("Published %s official gold-relevant news/calendar notifications", sent)
     return sent
+
+
+
+async def _main_async() -> None:
+    from telegram import Bot
+
+    from hamir_ai.config import settings
+
+    if os.getenv("TELEGRAM_NEWS_ENABLED", "false").strip().lower() != "true":
+        log.info("Gold news publishing is disabled")
+        return
+    if not settings.telegram_bot_token or not settings.telegram_channel_id:
+        raise RuntimeError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID are required for news publishing")
+    async with Bot(settings.telegram_bot_token) as bot:
+        await publish_gold_news_once(bot, settings.telegram_channel_id)
+
+
+def main() -> None:
+    import asyncio
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
+    asyncio.run(_main_async())
+
+
+if __name__ == "__main__":
+    main()
