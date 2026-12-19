@@ -12,7 +12,7 @@ import logging
 import os
 import time
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup, Update, WebAppInfo
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from hamir_ai.config import settings
@@ -87,21 +87,36 @@ def _is_admin(update: Update) -> bool:
 
 
 async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    keyboard = []
-    if settings.telegram_webapp_url:
-        keyboard.append([InlineKeyboardButton("🎯 ورود به پنل Hamir Sniper", web_app=WebAppInfo(url=settings.telegram_webapp_url))])
-    keyboard.extend([
+    if not update.message:
+        return
+    action_keyboard = InlineKeyboardMarkup([
         [InlineKeyboardButton("🔎 اسکن بازار", callback_data="scan")],
         [InlineKeyboardButton("📊 وضعیت موتور", callback_data="status")],
         [InlineKeyboardButton("📈 گزارشات", callback_data="report")],
     ])
     text = (
-        "🤖 Hamir Sniper\n"
-        "موتور تحلیل در حالت آزمایشی و فقط خواندنی فعال است.\n"
+        "🤖 Hamir Sniper\\n"
+        "موتور تحلیل در حالت آزمایشی و فقط خواندنی فعال است.\\n"
         "ارسال خودکار سیگنال به کانال و ثبت سفارش غیرفعال است."
     )
-    if update.message:
-        await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    if settings.telegram_webapp_url:
+        # sendData is supported for Mini Apps launched by a ReplyKeyboard
+        # web_app button. An InlineKeyboard web_app button uses answerWebAppQuery.
+        panel_keyboard = ReplyKeyboardMarkup(
+            [[KeyboardButton(
+                "🎯 ورود به پنل Hamir Sniper",
+                web_app=WebAppInfo(url=settings.telegram_webapp_url),
+            )]],
+            resize_keyboard=True,
+            is_persistent=True,
+        )
+        await update.message.reply_text(text, reply_markup=panel_keyboard)
+        await update.message.reply_text(
+            "برای دسترسی سریع به امکانات ربات از دکمه‌های زیر استفاده کن:",
+            reply_markup=action_keyboard,
+        )
+    else:
+        await update.message.reply_text(text, reply_markup=action_keyboard)
 
 
 async def _status_text() -> str:
