@@ -1,0 +1,26 @@
+from hamir_ai.publisher import _format_signal_message
+
+
+def test_gold_signal_has_dedicated_layout_and_tehran_session():
+    raw = (
+        "XAUUSDT | LONG\n"
+        "Entry (order book): 2650.5\n"
+        "SL: 2644.0\n"
+        "TP1/2/3: 2660 / 2670 / 2680\n"
+        "Setup: LIQUIDITY_SWEEP | TF: 15m | Score: 88/100\n"
+        "Gold session (Tehran): LONDON+NEW_YORK\n"
+        "Signal candle: 123456"
+    )
+    message = _format_signal_message(raw)
+    assert "سیگنال تخصصی طلا" in message
+    assert "انس طلا (XAUUSDT)" in message
+    assert "سشن بازار (تهران): LONDON+NEW_YORK" in message
+    assert "2650.5" in message
+    assert "سیگنال ارز دیجیتال" not in message
+
+
+def test_crypto_signal_keeps_separate_crypto_template():
+    raw = "BTCUSDT | SHORT\nEntry (order book): 90000\nSL: 91000"
+    message = _format_signal_message(raw)
+    assert "سیگنال ارز دیجیتال" in message
+    assert "سیگنال تخصصی طلا" not in message
