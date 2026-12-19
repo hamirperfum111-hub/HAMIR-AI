@@ -132,7 +132,7 @@ def test_30m_short_is_allowed_after_15m_local_break_down(monkeypatch):
 
     bars15 = _series(900)
     bars30 = _series(1800)
-    bars1h = _series(3600, drift=-0.15, base=150)
+    bars1h = _down_series(3600)
     _add_15m_structure_break(bars15, "SHORT")
     fake_setup = _Setup("SHORT", 210, 212, 106.0, 107.0, 107.5)
     monkeypatch.setattr(
