@@ -24,6 +24,8 @@ def test_strategy_uses_30m_as_independent_fallback_when_15m_has_no_setup(monkeyp
         return None if calls["n"] == 1 else fake_setup
 
     monkeypatch.setattr(strategy, "_find_liquidity_setup", setup_for_timeframe)
+    # This test isolates 30m fallback selection; BOS confirmation is tested separately.
+    monkeypatch.setattr(strategy, "_has_post_sweep_structure_break", lambda candles, setup: True)
     result = evaluate_hsltc(bars15, bars30, bars1h)
     assert result is not None
     assert result.timeframe == "30m"
