@@ -24,3 +24,20 @@ def test_crypto_signal_keeps_separate_crypto_template():
     message = _format_signal_message(raw)
     assert "سیگنال ارز دیجیتال" in message
     assert "سیگنال تخصصی طلا" not in message
+
+
+
+def test_gold_channel_template_includes_macro_context():
+    from hamir_ai.telegram_bot import _format_channel_signal
+
+    raw = (
+        "XAUUSDT | SHORT\nEntry (order book): 3600\nSL: 3610\n"
+        "TP1/2/3: 3585 / 3570 / 3550\n"
+        "Setup: LIQUIDITY_SWEEP | TF: 15m | Score: 90/100\n"
+        "Gold session (Tehran): LONDON+NEW_YORK\n"
+        "Gold macro: SHORT | NEWS_AND_PRICE_CONFIRMED | CPI\n"
+        "Signal candle: 1800000000"
+    )
+    message = _format_channel_signal(raw)
+    assert "NEWS_AND_PRICE_CONFIRMED" in message
+    assert "CPI" in message
