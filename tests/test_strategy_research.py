@@ -114,3 +114,23 @@ def test_structure_pullback_research_is_not_called_by_production_strategy(monkey
     monkeypatch.setattr(strategy, "evaluate_structure_pullback_research", research_must_not_run)
     diagnostics = []
     assert strategy.evaluate_hsltc(flat15, flat30, flat1h, diagnostics=diagnostics) is None
+
+
+def test_structure_pullback_research_rejects_retest_that_loses_broken_level():
+    bars = _pullback_series("LONG")
+    bar = bars[224]
+    bars[224] = Candle(
+        timestamp=bar.timestamp, open=100.15, high=100.25,
+        low=99.9, close=99.95, volume=bar.volume,
+    )
+    assert evaluate_structure_pullback_research(bars, "LONG") is None
+
+
+def test_structure_pullback_research_rejects_overextended_breakout():
+    bars = _pullback_series("LONG")
+    breakout = bars[221]
+    bars[221] = Candle(
+        timestamp=breakout.timestamp, open=100.0, high=102.0,
+        low=99.95, close=101.8, volume=breakout.volume,
+    )
+    assert evaluate_structure_pullback_research(bars, "LONG") is None
