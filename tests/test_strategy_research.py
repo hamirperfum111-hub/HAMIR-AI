@@ -8,14 +8,14 @@ def _pullback_series(side: str):
             timestamp=1_700_000_000 + i * 900,
             open=100.0, high=100.2, low=99.8, close=100.0, volume=100,
         )
-        for i in range(220)
+        for i in range(221)
     ]
     if side == "LONG":
         bars.append(Candle(
-            timestamp=1_700_000_000 + 220 * 900,
+            timestamp=1_700_000_000 + 221 * 900,
             open=100.0, high=100.7, low=99.95, close=100.65, volume=180,
         ))
-        for i in range(221, 229):
+        for i in range(222, 229):
             bars.append(Candle(
                 timestamp=1_700_000_000 + i * 900,
                 open=100.25, high=100.45, low=100.15, close=100.30, volume=100,
