@@ -180,9 +180,9 @@ Every signal must be valid at issuance:
 
 1. Confirm exact XAUUSDT and PAXGUSDT contract metadata from TheTrueTrade API: contract type, index/mark source, tick size, min quantity, trading hours, funding, fees, risk limits.
 2. Verify API candle history and order-book coverage for both symbols; compare exchange quotes to an external gold reference for basis monitoring.
-3. Add `Asia/Tehran`, `Europe/London`, `America/New_York` timezone-aware session service and DST tests.
-4. Implement official calendar ingestion and event database; use a licensed provider only as supplementary coverage.
-5. Implement gold event risk state machine before any LLM summarization.
+3. [Implemented] Add `Asia/Tehran`, `Europe/London`, `America/New_York` timezone-aware session service and DST tests; gold scan output now labels the active session in Tehran time.
+4. [Pending] Implement official calendar ingestion and event database; use a licensed provider only as supplementary coverage.
+5. [Implemented as a pure module] Deterministic gold event risk state machine with stale-calendar fail-closed behavior; it is not connected to a live calendar feed yet.
 6. Add news summarizer with source citations and uncertainty; keep it advisory, not a signal override.
 7. Add independent XAU/PAXG strategy profiles and backtest separately.
 8. Keep publishing approval locked.
@@ -201,3 +201,11 @@ Every signal must be valid at issuance:
 - XAUUSD average hourly range/session study (2026): https://quantex.com.sg/research/2026-10-18-gold-range-by-hour/
 - Intraday precious-metals seasonality: https://doi.org/10.1371/journal.pone.0174232
 - Intraday technical trading in China's gold market (2022), warning on data snooping/costs/OOS: https://doi.org/10.1016/j.intfin.2021.101481
+
+
+## Implementation update (2026-12-19)
+
+- TheTrueTrade scan now requests closed 15m, 30m and 1h candle histories. The strategy independently evaluates the 30m Sweep/Displacement/FVG setup only when no valid 15m setup exists; 30m is not a second confirmation vote. The chosen timeframe is attached to the candidate and displayed in the scan result. Paper outcomes continue to be monitored on closed 15m candles, which is the finer interval.
+- Added timezone-aware session labels with IANA zones for Tokyo, London and New York, converted to Tehran time. This is contextual metadata only; the windows are research approximations, not venue-specific trading-hour guarantees.
+- Added a deterministic macro-event risk state machine: NORMAL, PRE_EVENT, RELEASE_SHOCK, PRICE_DISCOVERY and DATA_UNAVAILABLE. Stale or missing calendar freshness fails closed. It currently accepts verified event records but has no live calendar ingestion adapter; therefore it does not yet block live gold entries or claim news awareness.
+- XAUUSDT and PAXGUSDT are recognized for session labelling only. Their independent contract metadata, basis, funding, liquidity and strategy profiles still require verification and separate validation.
