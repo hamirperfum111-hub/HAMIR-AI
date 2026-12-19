@@ -386,3 +386,24 @@ def test_production_stop_trade_retains_candle_level_context(monkeypatch):
     assert sum(row["role"] == "post_entry" for row in context) == stopped[0].bars_to_exit
     assert all({"timestamp", "open", "high", "low", "close", "volume"} <= row.keys()
                for row in context)
+
+
+
+def test_metrics_reports_results_by_execution_timeframe():
+    def trade(ts, timeframe, outcome, net):
+        return Trade(
+            symbol="TEST", side="SHORT", score=90, setup_type="SWEEP", reasons=(),
+            signal_time=ts, entry_time=ts + 900, entry=100, stop=101,
+            tp1=99, tp2=98, tp3=97,
+            tp1_outcome=outcome, tp1_net_return_pct=net,
+            tp2_outcome=outcome, tp2_net_return_pct=net,
+            tp3_outcome=outcome, tp3_net_return_pct=net,
+            timeframe=timeframe,
+        )
+    result = metrics([
+        trade(100, "15m", "TIME", 0.2),
+        trade(200, "30m", "SL", -1.0),
+    ])
+    assert result["by_timeframe"]["15m"]["signals"] == 1
+    assert result["by_timeframe"]["30m"]["signals"] == 1
+    assert result["chronological_validation"]["out_of_sample_by_timeframe"]["30m"]["signals"] == 1

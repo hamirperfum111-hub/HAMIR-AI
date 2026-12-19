@@ -16,6 +16,7 @@ def test_strategy_uses_30m_as_independent_fallback_when_15m_has_no_setup(monkeyp
     bars15 = _series(900)
     bars30 = _series(1800)
     bars1h = _series(3600)
+    _add_15m_structure_break(bars15, "LONG")
     fake_setup = _Setup("LONG", 210, 212, 106.0, 107.0, 105.5)
     calls = {"n": 0}
 
@@ -47,6 +48,7 @@ def test_aligned_30m_setup_is_not_hidden_by_countertrend_15m_setup(monkeypatch):
     bars15 = _series(900)
     bars30 = _series(1800)
     bars1h = _series(3600)
+    _add_15m_structure_break(bars15, "LONG")
     short_setup = _Setup("SHORT", 210, 212, 106.0, 107.0, 107.5)
     long_setup = _Setup("LONG", 210, 212, 106.0, 107.0, 105.5)
 
@@ -67,6 +69,7 @@ def test_30m_setup_is_used_when_15m_bos_fails(monkeypatch):
     bars15 = _series(900)
     bars30 = _series(1800)
     bars1h = _series(3600)
+    _add_15m_structure_break(bars15, "LONG")
     fake_setup = _Setup("LONG", 210, 212, 106.0, 107.0, 105.5)
 
     monkeypatch.setattr(strategy, "_find_liquidity_setup", lambda candles, _atr_value: fake_setup)
@@ -76,4 +79,57 @@ def test_30m_setup_is_used_when_15m_bos_fails(monkeypatch):
     )
     result = evaluate_hsltc(bars15, bars30, bars1h)
     assert result is not None
+    assert result.timeframe == "30m"
+
+
+
+def _add_15m_structure_break(bars, side):
+    last = bars[-1]
+    prior = bars[-5:-1]
+    if side == "LONG":
+        level = max(c.high for c in prior)
+        bars[-1] = Candle(last.timestamp, level - 0.2, level + 0.3,
+                          level - 0.3, level + 0.1, last.volume)
+    else:
+        level = min(c.low for c in prior)
+        bars[-1] = Candle(last.timestamp, level + 0.2, level + 0.3,
+                          level - 0.3, level - 0.1, last.volume)
+    return bars
+
+
+
+def test_30m_short_is_rejected_when_15m_structure_is_still_rising(monkeypatch):
+    import hamir_ai.strategy as strategy
+
+    bars15 = _series(900)
+    bars30 = _series(1800)
+    bars1h = _series(3600, drift=-0.15, base=150)
+    fake_setup = _Setup("SHORT", 210, 212, 106.0, 107.0, 107.5)
+    monkeypatch.setattr(
+        strategy, "_find_liquidity_setup",
+        lambda candles, _atr_value: fake_setup if candles is bars30 else None,
+    )
+    monkeypatch.setattr(strategy, "_has_post_sweep_structure_break", lambda candles, setup: True)
+    diagnostics = []
+    result = evaluate_hsltc(bars15, bars30, bars1h, diagnostics=diagnostics)
+    assert result is None
+    assert diagnostics[-1] == "NO_15M_EXECUTION_STRUCTURE_BREAK_FOR_30M_SETUP"
+
+
+def test_30m_short_is_allowed_after_15m_local_break_down(monkeypatch):
+    import hamir_ai.strategy as strategy
+
+    bars15 = _series(900)
+    bars30 = _series(1800)
+    bars1h = _series(3600, drift=-0.15, base=150)
+    _add_15m_structure_break(bars15, "SHORT")
+    fake_setup = _Setup("SHORT", 210, 212, 106.0, 107.0, 107.5)
+    monkeypatch.setattr(
+        strategy, "_find_liquidity_setup",
+        lambda candles, _atr_value: fake_setup if candles is bars30 else None,
+    )
+    monkeypatch.setattr(strategy, "_has_post_sweep_structure_break", lambda candles, setup: True)
+    result = evaluate_hsltc(bars15, bars30, bars1h)
+    assert result is not None
+    assert result.side == "SHORT"
     assert result.timeframe == "30m"

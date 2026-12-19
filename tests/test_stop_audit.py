@@ -67,3 +67,11 @@ def test_candle_level_context_is_preserved_in_stop_audit():
     trade["candle_context"] = context
     result = classify_stop(trade)
     assert result["candle_context"] == context
+
+
+
+def test_stop_audit_reports_execution_timeframe():
+    trade = stop("BTCUSDT", risk=1.0, mae=1.4, mfe=0.2, bars=4)
+    trade["timeframe"] = "30m"
+    result = classify_stop(trade)
+    assert result["timeframe"] == "30m"

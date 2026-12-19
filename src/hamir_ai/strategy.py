@@ -261,6 +261,19 @@ def _has_post_sweep_structure_break(candles: list[Candle], setup: _Setup, lookba
     return displacement.close < min(c.low for c in prior)
 
 
+def _has_15m_execution_structure_break(
+    candles: list[Candle], side: str, lookback: int = 4
+) -> bool:
+    """Require a 15m micro-structure break before executing a slower 30m setup."""
+    if len(candles) < lookback + 1:
+        return False
+    prior = candles[-lookback - 1:-1]
+    last = candles[-1]
+    if side == "LONG":
+        return last.close > max(c.high for c in prior)
+    return last.close < min(c.low for c in prior)
+
+
 def _directional_bias(candles: list[Candle]) -> str:
     """Directional regime from a fully closed timeframe; no indicator voting."""
     if len(candles) < 200 or not _valid_series(candles):
@@ -369,6 +382,13 @@ def evaluate_hsltc(
         reject("NO_POST_SWEEP_BOS_CONFIRMATION")
         return None
     setup, setup_bars, atr_value, setup_timeframe = confirmed_candidates[0]
+
+    # A 30m setup has a slower trigger. Require a separate 15m execution
+    # structure break so a higher-timeframe bearish bias cannot sell directly
+    # into a still-rising local 15m structure (and vice versa).
+    if setup_timeframe == "30m" and not _has_15m_execution_structure_break(candles_15m, setup.side):
+        reject("NO_15M_EXECUTION_STRUCTURE_BREAK_FOR_30M_SETUP")
+        return None
 
     side = bias
     last = setup_bars[-1]

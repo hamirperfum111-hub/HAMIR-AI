@@ -52,6 +52,7 @@ class Trade:
     mfe_before_exit_pct: float = 0.0
     # OHLCV evidence around production stops for candle-level root-cause review.
     candle_context: list[dict] = field(default_factory=list)
+    timeframe: str = "15m"
 
 
 def closed_asof(candles: list[Candle], resolution: str, asof_timestamp: int) -> list[Candle]:
@@ -221,6 +222,7 @@ def simulate_symbol(
             mae_before_exit_pct=mae_before_exit,
             mfe_before_exit_pct=mfe_before_exit,
             candle_context=candle_context,
+            timeframe=candidate.timeframe,
         ))
         i += max_hold_bars + 1
     return trades
@@ -312,6 +314,7 @@ def simulate_5m_research(
             exit_price=details["exit_price"],
             mae_before_exit_pct=mae_exit,
             mfe_before_exit_pct=mfe_exit,
+            timeframe=candidate.timeframe,
         ))
         i += max_hold_bars + 1
     return trades
@@ -605,11 +608,14 @@ def metrics(trades: list[Trade]) -> dict:
             "out_of_sample_by_direction": _group_metrics(out_of_sample, "side"),
             "out_of_sample_by_setup_type": _group_metrics(out_of_sample, "setup_type"),
             "out_of_sample_by_symbol": _group_metrics(out_of_sample, "symbol"),
+            "out_of_sample_by_timeframe": _group_metrics(out_of_sample, "timeframe"),
+            "in_sample_by_timeframe": _group_metrics(in_sample, "timeframe"),
             "out_of_sample_stop_diagnostics": _stop_diagnostics(out_of_sample),
         },
         "by_symbol": _group_metrics(trades, "symbol"),
         "by_direction": _group_metrics(trades, "side"),
         "by_setup_type": _group_metrics(trades, "setup_type"),
+        "by_timeframe": _group_metrics(trades, "timeframe"),
         "by_score": {
             "75-84": _group_metrics([t for t in trades if 75 <= t.score <= 84], "symbol"),
             "85-100": _group_metrics([t for t in trades if 85 <= t.score <= 100], "symbol"),

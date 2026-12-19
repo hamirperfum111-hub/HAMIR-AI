@@ -53,6 +53,7 @@ def classify_stop(trade: dict[str, Any]) -> dict[str, Any]:
         "side": trade.get("side"),
         "signal_time": trade.get("signal_time"),
         "entry_time": trade.get("entry_time"),
+        "timeframe": trade.get("timeframe", "15m"),
         "category": category,
         "stop_distance_pct": round(risk, 6),
         "mae_before_exit_pct": round(mae, 6),
