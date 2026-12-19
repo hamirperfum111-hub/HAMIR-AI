@@ -49,7 +49,11 @@ def test_5m_research_simulator_uses_next_bar_and_keeps_context_causal(monkeypatc
     assert all(t.setup_type == "M5_IMPULSE_BREAKOUT_RESEARCH" for t in trades)
     assert all(t.entry_time == t.signal_time + 300 for t in trades)
     assert bias_calls
-    assert all(ts is None or ts <= trades[0].signal_time for ts in bias_calls[:3])
+    first_decision = c5[220].timestamp + 300
+    expected_last_closed_1h = max(
+        bar.timestamp for bar in c60 if bar.timestamp + 3600 <= first_decision
+    )
+    assert bias_calls[0] == expected_last_closed_1h
 
 
 def test_5m_research_simulator_rejects_negative_costs():
