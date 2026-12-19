@@ -5,7 +5,7 @@
 Reduce contradictory filters and use one explicit, testable setup instead of
 stacking indicators. The active research candidate is:
 
-**Two independent entry patterns:** (A) 1h directional bias → 15m liquidity sweep → displacement → FVG midpoint retest/rejection; (B) 1h directional bias → fresh 15m 20-bar range breakout → ATR-normalized displacement + relative-volume expansion + close near candle extreme.
+**Current production research candidate (single entry pattern):** 1h directional bias → 15m liquidity sweep → displacement → FVG midpoint retest/rejection. The momentum-breakout branch is retained only as a research helper and is disabled for candidate signal generation pending independent validation.
 
 This is inspired by common ICT/SMC concepts, but the code uses explicit OHLC
 rules rather than subjective chart labels.
@@ -80,12 +80,11 @@ until fresh backtests, independent walk-forward periods, and paper-forward
 results demonstrate positive net expectancy after realistic costs.
 
 
-## Hunter momentum continuation branch
+## Disabled momentum continuation research branch
 
-A second setup was added to avoid missing clean explosive continuation moves
-that never provide a textbook sweep/FVG retest. It requires a close beyond the
-prior 20 closed 15m bars, candle range >= 1.2 ATR, body >= 0.9 ATR, volume >=
-1.5x the prior 20-bar median, close in the outer 25% of the candle, and breakout
-extension <= 0.8 ATR. It inherits the 1h EMA regime, structural stop and
-structure/R-multiple target mapper. This is a research hypothesis, not a
-validated edge; it must be evaluated separately from the sweep/FVG branch.
+A momentum-breakout helper remains in the code for isolated research, but it is
+not allowed to generate candidate signals. The historical stop review found
+that the prior momentum branch contributed most of the earlier stop-loss cases,
+so it was removed from the current signal path. Any future reactivation requires
+separate out-of-sample and paper-forward evidence; it must not be mixed into the
+sweep/FVG results.
