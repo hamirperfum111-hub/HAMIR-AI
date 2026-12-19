@@ -217,6 +217,39 @@ def _momentum_breakout(
     )
 
 
+def evaluate_5m_impulse_research(
+    candles_5m: list[Candle], higher_timeframe_bias: str
+) -> SignalCandidate | None:
+    """Research-only 5m impulse detector; never called by the live publisher.
+
+    The higher-timeframe bias is supplied by the caller so 5m candles only
+    determine execution timing, not the broader market direction.
+    """
+    if higher_timeframe_bias not in {"LONG", "SHORT"}:
+        return None
+    if len(candles_5m) < 220 or not _valid_series(candles_5m):
+        return None
+    atr_value = atr(candles_5m[-100:], 14)
+    candidate = _momentum_breakout(candles_5m, higher_timeframe_bias, atr_value)
+    if candidate is None:
+        return None
+    return SignalCandidate(
+        side=candidate.side,
+        score=candidate.score,
+        entry_reference=candidate.entry_reference,
+        stop=candidate.stop,
+        targets=candidate.targets,
+        setup_type="M5_IMPULSE_BREAKOUT_RESEARCH",
+        reasons=(
+            "research-only 5m execution setup; higher-timeframe directional bias required",
+            "5m range expansion and candle body qualified against ATR",
+            "5m relative volume expansion and close-location confirmation",
+            "entry must be refreshed against live bid/ask before any paper evaluation",
+        ),
+        timeframe="5m",
+    )
+
+
 def _has_post_sweep_structure_break(candles: list[Candle], setup: _Setup, lookback: int = 8) -> bool:
     """Require displacement to close beyond pre-sweep local structure (no future bars)."""
     prior = candles[max(0, setup.sweep_index - lookback):setup.sweep_index]
