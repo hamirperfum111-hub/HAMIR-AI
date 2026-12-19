@@ -416,6 +416,7 @@ def _format_channel_signal(signal: str) -> str:
         f"📍 جهت: {direction}\n"
         f"⏱ ستاپ و تایم‌فریم: {values.get('Setup', 'نامشخص')}\n"
         f"🌍 سشن بازار (تهران): {values.get('Gold session (Tehran)', 'نامشخص')}\n"
+        f"🧭 ارزیابی خبر: {values.get('Gold macro', 'تقویم خبری تأییدشده در دسترس نیست')}\n"
         "━━━━━━━━━━━━━━━━━━\n"
         f"🎯 ورود معتبر در لحظه صدور: {values.get('Entry (order book)', 'نامشخص')}\n"
         f"🛑 حد ضرر: {values.get('SL', 'نامشخص')}\n"
@@ -445,7 +446,7 @@ async def _channel_publisher(app: Application) -> None:
                     continue
                 await app.bot.send_message(
                     chat_id=settings.telegram_channel_id,
-                    text="🎯 Hamir Sniper | سیگنال تأییدشده\n\n" + signal,
+                    text=_format_channel_signal(signal),
                     disable_web_page_preview=True,
                 )
                 _published_signal_keys.add(key)
