@@ -1,0 +1,31 @@
+"""Scheduled forward paper-monitor cycle; never publishes or submits orders."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+from pathlib import Path
+
+from hamir_ai.paper_ledger import PaperLedger
+from hamir_ai.telegram_bot import _scan_market
+
+log = logging.getLogger("hamir_ai.paper_monitor")
+
+
+async def run_once() -> dict:
+    _, summary = await _scan_market()
+    ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
+    report = ledger.report()
+    log.info("Forward paper scan summary:\n%s", summary)
+    log.info("Forward paper ledger:\n%s", json.dumps(report, ensure_ascii=False, sort_keys=True))
+    return report
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
+    asyncio.run(run_once())
+
+
+if __name__ == "__main__":
+    main()
