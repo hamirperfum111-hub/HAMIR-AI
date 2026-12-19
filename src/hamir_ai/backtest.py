@@ -567,26 +567,26 @@ async def run_live_historical_backtest() -> dict:
     async def load_symbol_history(contract):
         symbol = contract.market_symbol
         target_history = {"15": 5760, "30": 2880, "60": 1440}
-        async with history_semaphore:
-            # Fetch independent timeframe histories concurrently; the prior
-            # sequential loop multiplied API latency across every symbol.
-            values = await asyncio.gather(*(
-                fetch_history(client, symbol, resolution, target_history[resolution], now)
-                for resolution in ("15", "30", "60")
-            ))
-        histories = dict(zip(("15", "30", "60"), values))
-        return symbol, histories
+        try:
+            async with history_semaphore:
+                # Fetch independent timeframe histories concurrently; the prior
+                # sequential loop multiplied API latency across every symbol.
+                values = await asyncio.gather(*(
+                    fetch_history(client, symbol, resolution, target_history[resolution], now)
+                    for resolution in ("15", "30", "60")
+                ))
+            histories = dict(zip(("15", "30", "60"), values))
+            return symbol, histories, None
+        except Exception as exc:
+            return symbol, None, exc
 
     loaded_results = await asyncio.gather(
-        *(load_symbol_history(contract) for contract in candidates),
-        return_exceptions=True,
+        *(load_symbol_history(contract) for contract in candidates)
     )
-    contract_by_symbol = {contract.market_symbol: contract for contract in candidates}
-    for result in loaded_results:
-        if isinstance(result, Exception):
-            errors.append({"symbol": "unknown", "error": str(result)[:300]})
+    for symbol, histories, error in loaded_results:
+        if error is not None:
+            errors.append({"symbol": symbol, "error": str(error)[:300]})
             continue
-        symbol, histories = result
         trend_histories[symbol] = histories["60"]
         histories_loaded[symbol] = {
             key: {
