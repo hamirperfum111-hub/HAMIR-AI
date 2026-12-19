@@ -356,6 +356,38 @@ async def _webapp_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await message.reply_text("این عملیات در نسخه فعلی پنل پشتیبانی نمی‌شود.")
 
 
+def _format_channel_signal(signal: str) -> str:
+    lines = signal.splitlines()
+    first = lines[0].split("|", 1) if lines else ["UNKNOWN", "UNKNOWN"]
+    symbol = first[0].strip().upper()
+    side = first[1].strip().upper() if len(first) > 1 else "UNKNOWN"
+    values: dict[str, str] = {}
+    for line in lines[1:]:
+        if ":" in line:
+            key, value = line.split(":", 1)
+            values[key.strip()] = value.strip()
+    if symbol not in {"XAUUSDT", "PAXGUSDT"}:
+        return "🎯 Hamir Sniper | سیگنال ارز دیجیتال\\n\\n" + signal
+    instrument = "انس طلا (XAUUSDT)" if symbol == "XAUUSDT" else "طلای پشتوانه‌دار PAXG (PAXGUSDT)"
+    direction = "خرید (LONG)" if side == "LONG" else "فروش (SHORT)"
+    return (
+        "🟡 HAMIR SNIPER | سیگنال تخصصی طلا\\n"
+        "━━━━━━━━━━━━━━━━━━\\n"
+        f"🥇 نماد: {instrument}\\n"
+        f"📍 جهت: {direction}\\n"
+        f"⏱ ستاپ و تایم‌فریم: {values.get('Setup', 'نامشخص')}\\n"
+        f"🌍 سشن بازار (تهران): {values.get('Gold session (Tehran)', 'نامشخص')}\\n"
+        "━━━━━━━━━━━━━━━━━━\\n"
+        f"🎯 ورود معتبر در لحظه صدور: {values.get('Entry (order book)', 'نامشخص')}\\n"
+        f"🛑 حد ضرر: {values.get('SL', 'نامشخص')}\\n"
+        f"🏁 تارگت‌ها: {values.get('TP1/2/3', 'نامشخص')}\\n"
+        "━━━━━━━━━━━━━━━━━━\\n"
+        f"🕒 زمان کندل سیگنال: {values.get('Signal candle', 'نامشخص')}\\n"
+        "⚠️ ورود فقط تا زمانی معتبر است که قیمت اجرایی، اسپرد و ساختار بازار تغییر نکرده باشند.\\n"
+        "این پیام توصیه مالی یا تضمین اجرای سفارش نیست."
+    )
+
+
 async def _channel_publisher(app: Application) -> None:
     """Periodic publisher; disabled by default and deduplicated per closed 15m bar."""
     if not settings.telegram_publish_enabled or not settings.telegram_channel_id or not _strategy_approved():
