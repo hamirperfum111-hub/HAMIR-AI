@@ -56,13 +56,17 @@ jobs:
 
       - name: Initialize signal state file
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: test -f published_signals.json || echo '[]' > published_signals.json
+        run: |
+          test -f published_signals.json || echo '[]' > published_signals.json
+          test -f published_gold_news.json || echo '[]' > published_gold_news.json
 
       - name: Restore signal deduplication state
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         uses: actions/cache/restore@v4
         with:
-          path: published_signals.json
+          path: |
+            published_signals.json
+            published_gold_news.json
           key: hamir-sniper-published-signals-${{ github.run_id }}
           restore-keys: |
             hamir-sniper-published-signals-
@@ -73,20 +77,24 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           TELEGRAM_PUBLISH_ENABLED: ${{ secrets.TELEGRAM_PUBLISH_ENABLED }}
+          TELEGRAM_NEWS_ENABLED: ${{ secrets.TELEGRAM_NEWS_ENABLED }}
+          TRADING_ECONOMICS_API_KEY: ${{ secrets.TRADING_ECONOMICS_API_KEY }}
           TELEGRAM_STRATEGY_APPROVED: ${{ secrets.TELEGRAM_STRATEGY_APPROVED }}
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
           T3_API_KEY: ${{ secrets.T3_API_KEY }}
           T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
         run: |
-          if [ "$TELEGRAM_PUBLISH_ENABLED" = "true" ]; then
+          if [ "$TELEGRAM_PUBLISH_ENABLED" = "true" ] || [ "$TELEGRAM_NEWS_ENABLED" = "true" ]; then
             python -m hamir_ai.publisher
           else
-            echo "Channel publishing is disabled; no messages sent."
+            echo "Signal and news publishing are disabled; no messages sent."
           fi
 
       - name: Save signal deduplication state
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         uses: actions/cache/save@v4
         with:
-          path: published_signals.json
+          path: |
+            published_signals.json
+            published_gold_news.json
           key: hamir-sniper-published-signals-${{ github.run_id }}
