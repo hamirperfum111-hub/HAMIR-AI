@@ -124,6 +124,29 @@ def test_reversal_structure_break_uses_only_pre_sweep_levels():
     setup = _Setup('LONG', 10, 11, 100.0, 100.5, 99.0)
     assert _has_post_sweep_structure_break(bars, setup)
 
+def test_5m_impulse_research_requires_aligned_higher_timeframe_bias():
+    from hamir_ai.strategy import evaluate_5m_impulse_research
+    rows = [(100, 100.2, 99.8, 100.05) for _ in range(230)]
+    bars = make_candles(rows, step=300)
+    bars[-1] = bars[-1].model_copy(update={
+        "open": 100.1, "high": 101.0, "low": 100.0,
+        "close": 100.95, "volume": 200,
+    })
+    assert evaluate_5m_impulse_research(bars, "NEUTRAL") is None
+    candidate = evaluate_5m_impulse_research(bars, "LONG")
+    assert candidate is not None
+    assert candidate.timeframe == "5m"
+    assert candidate.setup_type == "M5_IMPULSE_BREAKOUT_RESEARCH"
+    assert candidate.side == "LONG"
+    assert candidate.stop < candidate.entry_reference < candidate.targets[0]
+
+
+def test_5m_impulse_research_rejects_insufficient_or_invalid_history():
+    from hamir_ai.strategy import evaluate_5m_impulse_research
+    rows = [(100, 100.2, 99.8, 100.05) for _ in range(100)]
+    assert evaluate_5m_impulse_research(make_candles(rows, step=300), "LONG") is None
+
+
 def test_strategy_reports_insufficient_history_reason():
     rows = [(100+i*.02, 100.2+i*.02, 99.8+i*.02, 100.05+i*.02) for i in range(100)]
     diagnostics = []
