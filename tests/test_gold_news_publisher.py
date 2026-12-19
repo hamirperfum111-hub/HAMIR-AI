@@ -65,3 +65,11 @@ def test_official_rss_parser_filters_irrelevant_and_old_items():
     assert len(items) == 1
     assert items[0]["id"] == "cpi-1"
     assert items[0]["title"] == "Consumer Price Index rises"
+
+
+
+def test_calendar_us_datetime_string_parses_as_utc():
+    from datetime import datetime, timezone
+    from hamir_ai.gold_news_publisher import _parse_utc
+
+    assert _parse_utc("12/19/2026 1:30:00 PM") == datetime(2026, 12, 19, 13, 30, tzinfo=timezone.utc)
