@@ -7,7 +7,7 @@ def event(at, *, verified=True):
 
 def test_stale_calendar_fails_closed():
     result = assess_gold_news_risk(10_000, [event(10_500)],
-                                   calendar_updated_at_utc=1_000)
+                                   calendar_updated_at_utc=1_000, max_calendar_age_seconds=6_000)
     assert result.state == NewsRiskState.DATA_UNAVAILABLE
     assert result.price_confirmation_required
 
