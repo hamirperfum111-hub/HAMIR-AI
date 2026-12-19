@@ -26,6 +26,7 @@ class SignalCandidate:
     targets: tuple[float, float, float]
     setup_type: str
     reasons: tuple[str, ...]
+    timeframe: str = "15m"
 
 
 @dataclass(frozen=True)
@@ -245,7 +246,7 @@ def evaluate_hsltc(
     Legacy percentage arguments remain accepted for API compatibility but do
     not impose fixed-distance targets.
     """
-    del candles_30m, min_score, min_adx
+    del min_score, min_adx
     def reject(reason: str) -> None:
         if diagnostics is not None:
             diagnostics.append(reason)
@@ -267,6 +268,9 @@ def evaluate_hsltc(
     if len(candles_15m) < 220 or len(candles_1h) < 200:
         reject(f"INSUFFICIENT_HISTORY:15m={len(candles_15m)},1h={len(candles_1h)}")
         return None
+    if candles_30m and (not _valid_series(candles_30m) or len(candles_30m) < 220):
+        reject(f"INVALID_OR_INSUFFICIENT_30M_HISTORY:{len(candles_30m)}")
+        return None
 
     closes_1h = [c.close for c in candles_1h[-500:]]
     ema50 = ema(closes_1h, 50)
@@ -279,8 +283,19 @@ def evaluate_hsltc(
     else:
         bias = "NEUTRAL"
 
-    atr_value = atr(candles_15m[-100:], 14)
-    setup = _find_liquidity_setup(candles_15m, atr_value)
+    atr_15m = atr(candles_15m[-100:], 14)
+    setup_bars = candles_15m
+    atr_value = atr_15m
+    setup = _find_liquidity_setup(candles_15m, atr_15m)
+    setup_timeframe = "15m"
+    # The 30m path is an independent setup search, not another vote. It is
+    # considered only when 15m has no valid setup, avoiding duplicate signals.
+    if setup is None and candles_30m:
+        atr_30m = atr(candles_30m[-100:], 14)
+        setup_30m = _find_liquidity_setup(candles_30m, atr_30m)
+        if setup_30m is not None:
+            setup, setup_bars, atr_value = setup_30m, candles_30m, atr_30m
+            setup_timeframe = "30m"
 
     # Momentum breakouts and countertrend reversals produced the overwhelming
     # majority of historical stops and failed OOS validation. Keep their
@@ -297,17 +312,17 @@ def evaluate_hsltc(
         return None
 
     side = bias
-    last = candles_15m[-1]
+    last = setup_bars[-1]
     entry = last.close
     buffer = max(0.10 * atr_value * atr_stop_multiple, entry * 0.0005)
     if side == "LONG":
         stop = min(setup.sweep_extreme, last.low) - buffer
         risk = entry - stop
-        targets = _structure_targets(candles_15m, side, entry, risk)
+        targets = _structure_targets(setup_bars, side, entry, risk)
     else:
         stop = max(setup.sweep_extreme, last.high) + buffer
         risk = stop - entry
-        targets = _structure_targets(candles_15m, side, entry, risk)
+        targets = _structure_targets(setup_bars, side, entry, risk)
 
     if risk <= 0 or risk >= entry * 0.02:
         reject("RISK_OUTSIDE_ALLOWED_RANGE")
@@ -319,8 +334,8 @@ def evaluate_hsltc(
 
     reasons = (
         f"1h regime={bias.lower()} (EMA50/EMA200); setup direction aligned",
-        f"15m liquidity sweep at candle {setup.sweep_index}",
-        f"15m displacement and fair value gap at candle {setup.displacement_index}",
+        f"{setup_timeframe} liquidity sweep at candle {setup.sweep_index}",
+        f"{setup_timeframe} displacement and fair value gap at candle {setup.displacement_index}",
         "FVG midpoint retest and directional rejection",
         "1h directional regime aligned with liquidity sweep setup",
         "stop placed beyond sweep extreme",
@@ -334,4 +349,5 @@ def evaluate_hsltc(
         targets=targets,
         setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
         reasons=reasons,
+        timeframe=setup_timeframe,
     )
