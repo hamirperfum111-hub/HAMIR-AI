@@ -81,3 +81,36 @@ def test_structure_pullback_research_rejects_invalid_timeframe_or_history():
     bars = _pullback_series("LONG")
     assert evaluate_structure_pullback_research(bars, "LONG", timeframe="1h") is None
     assert evaluate_structure_pullback_research(bars[:100], "LONG") is None
+
+
+def test_structure_pullback_research_is_not_called_by_production_strategy(monkeypatch):
+    import hamir_ai.strategy as strategy
+
+    flat15 = [
+        Candle(
+            timestamp=1_700_000_000 + i * 900,
+            open=100, high=100.2, low=99.8, close=100, volume=100,
+        )
+        for i in range(230)
+    ]
+    flat30 = [
+        Candle(
+            timestamp=1_700_000_000 + i * 1800,
+            open=100, high=100.2, low=99.8, close=100, volume=100,
+        )
+        for i in range(230)
+    ]
+    flat1h = [
+        Candle(
+            timestamp=1_700_000_000 + i * 3600,
+            open=100, high=100.2, low=99.8, close=100, volume=100,
+        )
+        for i in range(230)
+    ]
+
+    def research_must_not_run(*args, **kwargs):
+        raise AssertionError("research-only structure branch entered production")
+
+    monkeypatch.setattr(strategy, "evaluate_structure_pullback_research", research_must_not_run)
+    diagnostics = []
+    assert strategy.evaluate_hsltc(flat15, flat30, flat1h, diagnostics=diagnostics) is None
