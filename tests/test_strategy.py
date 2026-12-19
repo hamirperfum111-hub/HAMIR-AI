@@ -143,3 +143,43 @@ def test_strategy_keeps_unvalidated_momentum_and_countertrend_branches_disabled(
     diagnostics = []
     assert strategy.evaluate_hsltc(bars15, [], bars1h, diagnostics=diagnostics) is None
     assert diagnostics == ["NO_VALID_LIQUIDITY_SWEEP_FVG_RETEST"]
+
+
+
+def test_neutral_1h_falls_back_to_directional_30m_regime(monkeypatch):
+    import hamir_ai.strategy as strategy
+    from hamir_ai.strategy import _Setup
+
+    rows = [(100+i*.02, 100.2+i*.02, 99.8+i*.02, 100.05+i*.02) for i in range(230)]
+    bars15 = make_candles(rows)
+    bars30 = make_candles(rows, step=1800)
+    bars1h = make_candles(rows, step=3600)
+    monkeypatch.setattr(
+        strategy, "_directional_bias",
+        lambda bars: "NEUTRAL" if bars is bars1h else ("LONG" if bars is bars30 else "NEUTRAL"),
+    )
+    setup = _Setup("LONG", 220, 221, 104.0, 104.2, bars15[-1].close - 0.3)
+    monkeypatch.setattr(
+        strategy, "_find_liquidity_setup",
+        lambda bars, *_args, **_kwargs: setup if bars is bars15 else None,
+    )
+    monkeypatch.setattr(strategy, "_has_post_sweep_structure_break", lambda *_args: True)
+
+    diagnostics = []
+    candidate = strategy.evaluate_hsltc(bars15, bars30, bars1h, diagnostics=diagnostics)
+    assert candidate is not None
+    assert candidate.side == "LONG"
+    assert candidate.timeframe == "15m"
+    assert any("30m regime=long" in reason for reason in candidate.reasons)
+
+
+def test_neutral_all_timeframes_is_still_rejected(monkeypatch):
+    import hamir_ai.strategy as strategy
+    rows = [(100+i*.02, 100.2+i*.02, 99.8+i*.02, 100.05+i*.02) for i in range(230)]
+    bars15 = make_candles(rows)
+    bars30 = make_candles(rows, step=1800)
+    bars1h = make_candles(rows, step=3600)
+    monkeypatch.setattr(strategy, "_directional_bias", lambda _bars: "NEUTRAL")
+    diagnostics = []
+    assert strategy.evaluate_hsltc(bars15, bars30, bars1h, diagnostics=diagnostics) is None
+    assert diagnostics == ["NEUTRAL_ALL_AVAILABLE_TIMEFRAME_REGIMES"]
