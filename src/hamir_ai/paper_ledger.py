@@ -141,6 +141,25 @@ class PaperLedger:
                 "SELECT SUM(stop_gap) AS gaps, SUM(same_bar_collision) AS collisions "
                 "FROM paper_trades WHERE status='SL'"
             ).fetchone()
+            grouped = db.execute(
+                """SELECT symbol,
+                   SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open,
+                   SUM(CASE WHEN status='TP' THEN 1 ELSE 0 END) AS tp,
+                   SUM(CASE WHEN status='SL' THEN 1 ELSE 0 END) AS sl,
+                   SUM(CASE WHEN status='TIME' THEN 1 ELSE 0 END) AS time,
+                   COUNT(CASE WHEN status!='OPEN' THEN 1 END) AS closed,
+                   AVG(CASE WHEN status!='OPEN' THEN net_return_pct END) AS mean_net_return_pct
+                   FROM paper_trades GROUP BY symbol ORDER BY symbol"""
+            ).fetchall()
+        by_symbol = {
+            row["symbol"]: {
+                "open": int(row["open"] or 0), "tp": int(row["tp"] or 0),
+                "sl": int(row["sl"] or 0), "time": int(row["time"] or 0),
+                "closed": int(row["closed"] or 0),
+                "mean_net_return_pct": round(float(row["mean_net_return_pct"]), 4)
+                if row["mean_net_return_pct"] is not None else None,
+            } for row in grouped
+        }
         return {
             "open": totals.get("OPEN", 0), "tp": totals.get("TP", 0),
             "sl": totals.get("SL", 0), "time": totals.get("TIME", 0),
@@ -150,4 +169,5 @@ class PaperLedger:
             "mean_net_return_pct": round(sum(returns) / len(returns), 4) if returns else None,
             "stop_gaps": int(stop_meta["gaps"] or 0),
             "same_bar_collisions": int(stop_meta["collisions"] or 0),
+            "by_symbol": by_symbol,
         }
