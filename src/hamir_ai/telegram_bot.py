@@ -215,8 +215,9 @@ async def _scan_market() -> tuple[list[str], str]:
             f"Entry (order book): {entry:.8g}\n"
             f"SL: {stop:.8g}\n"
             f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in targets) + "\n"
-            f"Setup: {candidate.setup_type} | Score: {candidate.score}/100\n"
-            f"Signal candle: {c15[-1].timestamp}"
+            f"Setup: {candidate.setup_type} | TF: {candidate.timeframe} | Score: {candidate.score}/100\\n"
+            + (f"Gold session (Tehran): {session_context(now)['active_label']}\\n" if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else "")
+            + f"Signal candle: {c15[-1].timestamp}"
         )
 
     results = await asyncio.gather(*(evaluate(c) for c in selected), return_exceptions=True)
