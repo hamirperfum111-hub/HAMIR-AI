@@ -254,11 +254,17 @@ async def _scan_market() -> tuple[list[str], str]:
         entry, stop, targets = rebased
         signal_bars = c30 if candidate.timeframe == "30m" else c15
         signal_candle_time = signal_bars[-1].timestamp
+        signal_interval_seconds = 1800 if candidate.timeframe == "30m" else 900
+        # The paper position becomes eligible for candle processing only after
+        # the signal candle has fully closed. Store that close/entry boundary,
+        # not the candle open timestamp, or an already-closed 15m bar inside a
+        # 30m setup candle could be replayed as post-entry price action.
+        paper_entry_time = signal_candle_time + signal_interval_seconds
         ledger.record_signal(
             symbol=contract.market_symbol,
             side=candidate.side,
             setup_type=candidate.setup_type,
-            signal_time=signal_candle_time,
+            signal_time=paper_entry_time,
             entry=entry,
             stop=stop,
             targets=targets,
