@@ -4,7 +4,7 @@ Read-only crypto futures market scanner foundation for TheTrueTrade.
 
 ## Current status
 
-This repository is **research/paper-backtest only**. Channel publishing has a separate hard approval gate (`TELEGRAM_STRATEGY_APPROVED=true`); it defaults to locked and must remain locked until out-of-sample and paper-forward validation show positive net expectancy. It does not publish Telegram signals or place trades. GitHub Actions runs unit tests, a read-only live market-data smoke test, and a historical HSLTC backtest. The strategy has been simplified to a single price-action setup: 1h EMA50/EMA200 directional context, 15m liquidity sweep and reclaim, displacement, three-candle FVG, then midpoint retest/rejection. Correlated RSI/MACD/ADX/VWAP/Bollinger/volume voting and the old multi-trigger score stack have been removed from the signal decision. This is a research candidate only; it is NOT APPROVED for live signals until fresh backtests, walk-forward and paper-forward tests establish positive net expectancy after costs. See `docs/STRATEGY_REVIEW.md` for exact rules and limitations.
+This repository is currently **research and historical-backtest only**. The Telegram bot can perform read-only scans, and the scheduled/manual GitHub scan workflow contains a channel-publishing step; however, publication requires both `TELEGRAM_PUBLISH_ENABLED=true` and the separate hard approval gate `TELEGRAM_STRATEGY_APPROVED=true`. That approval gate must remain false until independent out-of-sample, walk-forward, and paper-forward validation demonstrate robust positive net expectancy. No exchange orders are submitted. GitHub Actions runs unit tests, a read-only live market-data smoke test, and a historical HSLTC backtest. The strategy has been simplified to a single price-action setup: 1h EMA50/EMA200 directional context, 15m liquidity sweep and reclaim, displacement, three-candle FVG, then midpoint retest/rejection. Correlated RSI/MACD/ADX/VWAP/Bollinger/volume voting and the old multi-trigger score stack have been removed from the signal decision. This is a research candidate only; it is NOT APPROVED for live signals until fresh backtests, walk-forward and paper-forward tests establish positive net expectancy after costs. See `docs/STRATEGY_REVIEW.md` for exact rules and limitations.
 
 ## Data integration
 
@@ -42,7 +42,7 @@ python -m hamir_ai.main
 
 ## GitHub Actions
 
-GitHub Actions runs the read-only market/candle smoke test and historical backtest on pushes and scheduled/manual triggers. Neither workflow publishes Telegram messages or submits orders.
+GitHub Actions runs unit tests, read-only market/candle checks, and historical backtests. The market-scan workflow may publish to the Telegram channel only on scheduled/manual runs when both publishing and strategy-approval secrets are explicitly enabled. The current strategy approval gate remains locked. Neither workflow submits exchange orders.
 
 ## Mandatory gates before strategy activation
 
