@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc, evaluate_5m_impulse_research, _directional_bias, _valid_series
+from hamir_ai.strategy import evaluate_hsltc, evaluate_5m_impulse_research, evaluate_structure_pullback_research, _directional_bias, _valid_series
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 
@@ -419,6 +419,126 @@ def simulate_5m_research(
         ))
         i += max_hold_bars + 1
     return trades
+
+
+def simulate_structure_pullback_research(
+    symbol: str, c15: list[Candle], c30: list[Candle], c60: list[Candle],
+    *, fee_bps: float = 6.0, slippage_bps: float = 3.0, max_hold_bars: int = 4,
+) -> list[Trade]:
+    """Isolated 15m BOS/retest research; does not contribute to production signals."""
+    if fee_bps < 0 or slippage_bps < 0 or max_hold_bars < 1:
+        raise ValueError("invalid backtest cost or holding parameters")
+    # Align with production's minimum 200 fully closed 1h candles.
+    if len(c15) < 801:
+        return []
+    timestamps30 = [bar.timestamp for bar in c30]
+    timestamps60 = [bar.timestamp for bar in c60]
+    trades: list[Trade] = []
+    i = 800
+    while i + 1 + max_hold_bars <= len(c15):
+        decision_time = c15[i].timestamp + 900
+        available30 = closed_asof(
+            c30, "30", decision_time,
+            timestamps=timestamps30, max_bars=500,
+        ) if c30 else []
+        available60 = closed_asof(
+            c60, "60", decision_time,
+            timestamps=timestamps60, max_bars=500,
+        )
+        # Bound all repeated decision inputs to avoid quadratic history validation.
+        c15_window = c15[max(0, i + 1 - 500):i + 1]
+        bias = _directional_bias(available60)
+        bias_source = "1h"
+        if bias == "NEUTRAL" and available30:
+            bias = _directional_bias(available30)
+            bias_source = "30m"
+        if bias == "NEUTRAL":
+            bias = _directional_bias(c15_window)
+            bias_source = "15m"
+        if bias == "NEUTRAL":
+            i += 1
+            continue
+        candidate = evaluate_structure_pullback_research(
+            c15_window, bias, timeframe="15m"
+        )
+        if candidate is None:
+            i += 1
+            continue
+
+        entry_bar = c15[i + 1]
+        slip = slippage_bps / 10000
+        entry = entry_bar.open * (1 + slip if candidate.side == "LONG" else 1 - slip)
+        levels = _executable_backtest_levels(
+            candidate, entry, fee_bps=fee_bps, slippage_bps=slippage_bps
+        )
+        if levels is None:
+            i += 1
+            continue
+        stop, targets = levels
+
+        details = _simulate_target_details(
+            c15, i + 1, candidate.side, entry, stop, targets[0],
+            fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+        )
+        results = [
+            (details["outcome"], details["net_return_pct"]),
+            _simulate_target(
+                c15, i + 1, candidate.side, entry, stop, targets[1],
+                fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+            ),
+            _simulate_target(
+                c15, i + 1, candidate.side, entry, stop, targets[2],
+                fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+            ),
+        ]
+        window = c15[i + 1:min(len(c15), i + 1 + max_hold_bars)]
+        before_exit = c15[i + 1:i + 1 + details["bars_to_exit"]]
+        mae, mfe = _excursions(window, candidate.side, entry)
+        mae_exit, mfe_exit = _excursions(before_exit, candidate.side, entry)
+        reasons = (*candidate.reasons, f"higher-timeframe bias source: {bias_source}")
+        candle_context = [
+            {
+                "timestamp": bar.timestamp,
+                "role": (
+                    "pre_signal" if index < i else
+                    "signal" if index == i else
+                    "post_exit" if details["outcome"] in {"SL", "TP"}
+                    and index - i > details["bars_to_exit"] else "post_entry"
+                ),
+                "index_from_signal": index - i,
+                "open": bar.open,
+                "high": bar.high,
+                "low": bar.low,
+                "close": bar.close,
+                "volume": bar.volume,
+            }
+            for index, bar in enumerate(
+                c15[max(0, i - 8):min(len(c15), i + 1 + max_hold_bars)],
+                start=max(0, i - 8),
+            )
+        ]
+        trades.append(Trade(
+            symbol, candidate.side, candidate.score, candidate.setup_type, reasons,
+            c15[i].timestamp, entry_bar.timestamp, entry, stop,
+            targets[0], targets[1], targets[2],
+            results[0][0], results[0][1], results[1][0], results[1][1],
+            results[2][0], results[2][1], mae, mfe,
+            stop_distance_pct=abs(entry - stop) / entry * 100,
+            stop_gap=details["stop_gap"],
+            stop_gap_excess_pct=details["stop_gap_excess_pct"],
+            same_bar_stop_target_collision=details["same_bar_stop_target_collision"],
+            bars_to_exit=details["bars_to_exit"],
+            exit_price=details["exit_price"],
+            mae_before_exit_pct=mae_exit,
+            mfe_before_exit_pct=mfe_exit,
+            candle_context=candle_context,
+            timeframe=candidate.timeframe,
+        ))
+        i += max_hold_bars + 1
+    return trades
+
+
+
 
 
 def _target_metrics(trades: list[Trade], target: int) -> dict:
@@ -917,6 +1037,7 @@ async def run_live_historical_backtest() -> dict:
     research_5m_enabled = os.getenv("HAMIR_BACKTEST_5M_RESEARCH", "").strip().lower() in {"1", "true", "yes", "on"}
     all_trades: list[Trade] = []
     research_5m_trades: list[Trade] = []
+    research_structure_trades: list[Trade] = []
     rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     errors = []
     histories_loaded = {}
@@ -974,6 +1095,9 @@ async def run_live_historical_backtest() -> dict:
             symbol, histories["15"], histories["30"], histories["60"],
             rejection_counts=symbol_rejections,
         ))
+        research_structure_trades.extend(simulate_structure_pullback_research(
+            symbol, histories["15"], histories["30"], histories["60"]
+        ))
         rejection_diagnostics_by_symbol[symbol] = symbol_rejections
         if research_5m_enabled and "5" in histories:
             research_5m_trades.extend(simulate_5m_research(
@@ -1027,6 +1151,15 @@ async def run_live_historical_backtest() -> dict:
         },
         "metrics": metrics(all_trades),
         "trades": [asdict(t) for t in all_trades],
+        "research_structure_pullback": {
+            "enabled": True,
+            "status": "research_only_not_used_for_live_signals",
+            "context": "fully closed 1h bias, fallback to 30m then 15m",
+            "entry": "next 15m candle open with adverse slippage; structural levels preserved",
+            "max_holding_bars": 4,
+            "metrics": metrics(research_structure_trades),
+            "trades": [asdict(t) for t in research_structure_trades],
+        },
         "research_5m": {
             "status": "research_only_not_used_for_live_signals" if research_5m_enabled else "disabled_by_default_enable_with_HAMIR_BACKTEST_5M_RESEARCH=true",
             "enabled": research_5m_enabled,
