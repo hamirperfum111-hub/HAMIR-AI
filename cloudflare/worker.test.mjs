@@ -173,3 +173,24 @@ test("group /start does not send a private-only Web App keyboard", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("admin scan commands are private-chat only", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(request({
+      update_id: 16,
+      message: { from: { id: 12345 }, chat: { id: -100777, type: "group" }, text: "/scan" },
+    }), env());
+    assert.equal(response.status, 200);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /api\.telegram\.org/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
