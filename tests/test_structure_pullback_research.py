@@ -30,6 +30,7 @@ def test_structure_pullback_research_simulator_uses_next_bar_and_closed_context(
         return "LONG"
 
     def candidate(bars, side, *, timeframe):
+        assert 220 <= len(bars) <= 500
         price = bars[-1].close
         return SignalCandidate(
             side="LONG", score=86, entry_reference=price,
