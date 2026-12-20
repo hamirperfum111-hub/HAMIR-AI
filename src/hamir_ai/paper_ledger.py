@@ -48,14 +48,6 @@ class PaperLedger:
         with self._connect() as db:
             db.executescript(SCHEMA)
             existing = {row["name"] for row in db.execute("PRAGMA table_info(paper_trades)")}
-            for name, declaration in (
-                ("mae_pct", "REAL NOT NULL DEFAULT 0"),
-                ("mfe_pct", "REAL NOT NULL DEFAULT 0"),
-                ("stop_cause", "TEXT"),
-            ):
-                if name not in existing:
-                    db.execute(f"ALTER TABLE paper_trades ADD COLUMN {name} {declaration}")
-            existing = {row["name"] for row in db.execute("PRAGMA table_info(paper_trades)")}
             migrations = {
                 "max_favorable_r": "ALTER TABLE paper_trades ADD COLUMN max_favorable_r REAL NOT NULL DEFAULT 0",
                 "max_adverse_r": "ALTER TABLE paper_trades ADD COLUMN max_adverse_r REAL NOT NULL DEFAULT 0",
@@ -130,15 +122,6 @@ class PaperLedger:
                         status = "SL"
                     elif target_hit:
                         exit_price, status = trade["tp1"], "TP"
-                    entry = float(trade["entry"])
-                    if side == "LONG":
-                        adverse_pct = max(0.0, (entry - float(bar.low)) / entry * 100)
-                        favorable_pct = max(0.0, (float(bar.high) - entry) / entry * 100)
-                    else:
-                        adverse_pct = max(0.0, (float(bar.high) - entry) / entry * 100)
-                        favorable_pct = max(0.0, (entry - float(bar.low)) / entry * 100)
-                    mae_pct = max(float(trade["mae_pct"] or 0), adverse_pct)
-                    mfe_pct = max(float(trade["mfe_pct"] or 0), favorable_pct)
                     bars_held = trade["bars_held"] + 1
                     if status is None and bars_held >= max_hold_bars:
                         exit_price, status = bar.close, "TIME"
