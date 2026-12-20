@@ -93,6 +93,31 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy
+      - name: Verify Worker health endpoint
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-delay 2 https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/health
+
+      - name: Verify Telegram webhook path
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_WEBHOOK_URL: ${{ secrets.TELEGRAM_WEBHOOK_URL }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request
+          token = os.environ["TELEGRAM_BOT_TOKEN"]
+          expected = os.environ["TELEGRAM_WEBHOOK_URL"].rstrip("/")
+          request = urllib.request.Request(
+              f"https://api.telegram.org/bot{token}/getWebhookInfo",
+              headers={"User-Agent": "Hamir-Sniper-deploy-check"},
+          )
+          with urllib.request.urlopen(request, timeout=20) as response:
+              data = json.load(response)
+          actual = (data.get("result") or {}).get("url", "").rstrip("/")
+          if not data.get("ok") or actual != expected or not actual.endswith("/webhook"):
+              raise SystemExit("Telegram webhook URL/path verification failed.")
+          print("Telegram webhook is registered on the expected /webhook path.")
+          PY
+
       - name: Configure Worker secrets
         working-directory: cloudflare
         env:
