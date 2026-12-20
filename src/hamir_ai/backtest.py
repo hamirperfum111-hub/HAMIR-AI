@@ -57,10 +57,18 @@ class Trade:
     horizon_scenarios: dict = field(default_factory=dict)
 
 
-def closed_asof(candles: list[Candle], resolution: str, asof_timestamp: int) -> list[Candle]:
-    """Only return higher-timeframe bars fully closed by the decision timestamp."""
+def closed_asof(
+    candles: list[Candle], resolution: str, asof_timestamp: int, *,
+    timestamps: list[int] | None = None, max_bars: int | None = None,
+) -> list[Candle]:
+    """Return fully closed bars; optional precomputed timestamps make repeated as-of lookups O(log n)."""
     interval = int(resolution) * 60
-    return [c for c in candles if c.timestamp + interval <= asof_timestamp]
+    if timestamps is None:
+        result = [c for c in candles if c.timestamp + interval <= asof_timestamp]
+        return result[-max_bars:] if max_bars is not None else result
+    end = bisect_right(timestamps, asof_timestamp - interval)
+    start = max(0, end - max_bars) if max_bars is not None else 0
+    return candles[start:end]
 
 
 def _simulate_target_details(
@@ -183,6 +191,8 @@ def simulate_symbol(
         raise ValueError("invalid 15m or 1h backtest candle history")
     if len(c30) >= 3 and not _valid_series(c30):
         raise ValueError("invalid 30m backtest candle history")
+    timestamps30 = [bar.timestamp for bar in c30]
+    timestamps60 = [bar.timestamp for bar in c60]
     trades: list[Trade] = []
     i = 200
     # Full 16-bar forward window is required for every horizon comparison.
@@ -191,8 +201,14 @@ def simulate_symbol(
         decision_time = signal_bar.timestamp + 900
         # Match the live adaptive hierarchy: only fully closed 30m and 1h
         # candles may inform a 15m decision. Missing 30m remains optional.
-        available30 = closed_asof(c30, "30", decision_time)
-        available60 = closed_asof(c60, "60", decision_time)
+        # The evaluator only consumes the most recent 500 bars for EMA bias
+        # and much shorter windows for structure/targets. Keep those bounded.
+        available30 = closed_asof(
+            c30, "30", decision_time, timestamps=timestamps30, max_bars=500
+        )
+        available60 = closed_asof(
+            c60, "60", decision_time, timestamps=timestamps60, max_bars=500
+        )
         if len(available60) < 200:
             i += 1
             continue
@@ -201,8 +217,9 @@ def simulate_symbol(
         strategy_reasons: list[str] = []
         if rejection_counts is not None:
             rejection_counts["EVALUATIONS"] = rejection_counts.get("EVALUATIONS", 0) + 1
+        c15_window = c15[max(0, i + 1 - 500):i + 1]
         candidate = evaluate_hsltc(
-            c15[: i + 1], available30, available60,
+            c15_window, available30, available60,
             diagnostics=strategy_reasons, _prevalidated=True,
         )
         if candidate is None:
