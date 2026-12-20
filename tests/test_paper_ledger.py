@@ -131,6 +131,12 @@ def test_ordinary_stop_touch_has_distinct_reason_and_excursion_metrics(tmp_path)
     assert record["same_bar_collision"] == 0
     assert record["max_favorable_r"] == pytest.approx(0.4)
     assert record["max_adverse_r"] == pytest.approx(1.1)
+    diagnostics = db.report()["stop_diagnostics"]["ORDINARY_STOP_TOUCH"]
+    assert diagnostics["count"] == 1
+    assert diagnostics["avg_mfe_r"] == pytest.approx(0.4)
+    assert diagnostics["avg_mae_r"] == pytest.approx(1.1)
+    assert diagnostics["gaps"] == 0
+    assert diagnostics["collisions"] == 0
 
 
 def test_legacy_paper_database_is_migrated_without_losing_rows(tmp_path):
