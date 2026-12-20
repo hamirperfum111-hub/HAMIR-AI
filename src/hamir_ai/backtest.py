@@ -993,7 +993,7 @@ async def run_live_historical_backtest() -> dict:
             },
             "note": (
                 "Counts are historical closed-candle evaluation outcomes, not live scan totals. "
-                "A single evaluation records the first applicable strategy rejection reason."
+                "A no-setup evaluation may emit one stage-specific rejection reason per execution timeframe, so diagnostic reason totals can exceed the evaluation count."
             ),
         },
         "assumptions": {

@@ -158,6 +158,17 @@ def _paper_entry_boundary(candles_15m) -> int:
     return int(candles_15m[-1].timestamp) + 900
 
 
+def _signal_candle_label(timestamp: int) -> str:
+    """Format the actual decision/entry boundary consistently for Telegram deduplication."""
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(int(timestamp)))
+
+
+def _record_rejection_counts(counts: dict[str, int], diagnostics: list[str]) -> None:
+    """Count every timeframe-specific reason instead of hiding the second one."""
+    for reason in diagnostics or ["UNSPECIFIED_STRATEGY_REJECTION"]:
+        counts[reason] = counts.get(reason, 0) + 1
+
+
 async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool = False) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
@@ -194,7 +205,14 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         return contract.model_copy(update={"bid": bid, "ask": ask})
 
     enriched = await asyncio.gather(*(enrich(c) for c in liquid), return_exceptions=True)
-    enrichment_errors = sum(isinstance(item, Exception) for item in enriched)
+    enrichment_failures = [
+        (contract.market_symbol, str(result)[:180])
+        for contract, result in zip(liquid, enriched)
+        if isinstance(result, Exception)
+    ]
+    enrichment_errors = len(enrichment_failures)
+    for symbol, error in enrichment_failures:
+        log.error("Order-book enrichment failed for %s: %s", symbol, error)
     valid = [item for item in enriched if not isinstance(item, Exception)]
     selected = eligible_contracts(
         valid,
@@ -266,8 +284,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
                 return None
         candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
         if candidate is None:
-            reason = diagnostics[0] if diagnostics else "UNSPECIFIED_STRATEGY_REJECTION"
-            rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
+            _record_rejection_counts(rejection_counts, diagnostics)
             return None
         if is_gold and macro is not None and macro.status == "NEWS_AND_PRICE_CONFIRMED":
             if candidate.side != macro.bias:
@@ -297,6 +314,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         # Anchor paper evaluation after the latest closed 15m candle used by
         # the live decision, even when the underlying setup is 30m.
         paper_entry_time = _paper_entry_boundary(c15)
+        signal_candle_time = _signal_candle_label(paper_entry_time)
         ledger.record_signal(
             symbol=contract.market_symbol,
             side=candidate.side,
@@ -323,7 +341,14 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     if smart:
         ranked_signals = ranked_signals[:5]
     signals = [message for _, message in ranked_signals]
-    errors = sum(isinstance(item, Exception) for item in results)
+    evaluation_failures = [
+        (contract.market_symbol, str(result)[:180])
+        for contract, result in zip(selected, results)
+        if isinstance(result, Exception)
+    ]
+    errors = len(evaluation_failures)
+    for symbol, error in evaluation_failures:
+        log.error("Market analysis failed for %s: %s", symbol, error)
     if smart and ranked_signals:
         summary = "بهترین فرصت‌های تأییدشده بر اساس امتیاز موتور (حداکثر ۵ نماد):\n\n" + "\n\n".join(signals)
     elif not signals:
@@ -345,6 +370,14 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         f" | خطاهای دفتر سفارش: {enrichment_errors}"
         f" | خطاهای کندل/تحلیل: {errors}"
     )
+    if enrichment_failures:
+        summary += "\nخطای دفتر سفارش: " + " | ".join(
+            f"{symbol}: {error}" for symbol, error in enrichment_failures[:3]
+        )
+    if evaluation_failures:
+        summary += "\nخطای تحلیل: " + " | ".join(
+            f"{symbol}: {error}" for symbol, error in evaluation_failures[:3]
+        )
     return signals, summary
 
 
