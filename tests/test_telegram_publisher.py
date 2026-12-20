@@ -69,13 +69,13 @@ def test_live_entry_does_not_translate_structural_levels_and_rejects_bad_net_rr(
 
 def test_best_orderbook_quotes_ignores_zero_quantity_levels():
     from hamir_ai.exchange.models import OrderBook
-    from hamir_ai.telegram_bot import _best_orderbook_quotes
+    from hamir_ai.scanner import best_executable_quotes
 
     book = OrderBook(
         bids=[[100.0, 0.0], [99.9, 2.0], [99.8, 5.0]],
         asks=[[99.8, 0.0], [100.1, 3.0], [100.2, 4.0]],
     )
-    assert _best_orderbook_quotes(book) == (99.9, 100.1)
+    assert best_executable_quotes(book) == (99.9, 100.1)
 
 
 def test_best_orderbook_quotes_fails_closed_for_empty_or_crossed_liquidity():
@@ -84,5 +84,5 @@ def test_best_orderbook_quotes_fails_closed_for_empty_or_crossed_liquidity():
 
     empty = OrderBook(bids=[[100.0, 0.0]], asks=[[101.0, 0.0]])
     crossed = OrderBook(bids=[[101.0, 2.0]], asks=[[100.0, 2.0]])
-    assert _best_orderbook_quotes(empty) == (None, None)
-    assert _best_orderbook_quotes(crossed) == (None, None)
+    assert best_executable_quotes(empty) == (None, None)
+    assert best_executable_quotes(crossed) == (None, None)
