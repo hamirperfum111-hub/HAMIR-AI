@@ -148,6 +148,13 @@ def normalize_requested_symbols(symbols: list[str] | None) -> set[str] | None:
     return normalized
 
 
+def _paper_entry_boundary(candles_15m) -> int:
+    """Return the close time of the latest 15m candle used for the live decision."""
+    if not candles_15m:
+        raise ValueError("a closed 15m candle is required for a paper entry boundary")
+    return int(candles_15m[-1].timestamp) + 900
+
+
 async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool = False) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
