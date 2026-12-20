@@ -607,6 +607,88 @@ def _stop_diagnostics(trades: list[Trade]) -> dict:
 
 
 
+def _timeout_classification(trade: Trade) -> str:
+    """Research-only label for why a TP1 scenario reached its time limit.
+
+    Thresholds are expressed in initial-risk units (R); they diagnose the
+    sample and do not alter production exits or stop placement.
+    """
+    if trade.tp1_outcome != "TIME":
+        return "NOT_A_TIMEOUT"
+    risk_pct = trade.stop_distance_pct or (
+        abs(trade.entry - trade.stop) / trade.entry * 100 if trade.entry > 0 else 0.0
+    )
+    if trade.tp1_net_return_pct > 0:
+        return "PROFITABLE_TIMEOUT"
+    if risk_pct <= 0:
+        return "UNCLASSIFIED_MISSING_RISK"
+    mae_r = trade.mae_before_exit_pct / risk_pct
+    mfe_r = trade.mfe_before_exit_pct / risk_pct
+    if mae_r >= 0.5 and mfe_r < 0.25:
+        return "ADVERSE_PRESSURE_NO_FOLLOW_THROUGH"
+    if mfe_r >= 0.5:
+        return "PARTIAL_FAVORABLE_PROGRESS"
+    if mfe_r < 0.25 and mae_r < 0.5:
+        return "NO_FOLLOW_THROUGH"
+    return "MIXED_PRICE_ACTION"
+
+
+def _timeout_diagnostics(trades: list[Trade]) -> dict:
+    timed_out = [trade for trade in trades if trade.tp1_outcome == "TIME"]
+    if not timed_out:
+        return {
+            "timeouts": 0,
+            "message": "No time-based exits in this sample.",
+            "classification_thresholds_r": {
+                "adverse_pressure_mae_at_least": 0.5,
+                "adverse_pressure_mfe_below": 0.25,
+                "no_follow_through_mfe_below": 0.25,
+                "no_follow_through_mae_below": 0.5,
+                "partial_progress_mfe_at_least": 0.5,
+            },
+            "by_classification": {},
+        }
+    groups: dict[str, list[Trade]] = {}
+    for trade in timed_out:
+        groups.setdefault(_timeout_classification(trade), []).append(trade)
+    by_classification = {}
+    for name, items in sorted(groups.items()):
+        count = len(items)
+        by_classification[name] = {
+            "trades": count,
+            "share_pct": round(100 * count / len(timed_out), 2),
+            "profitable_count": sum(t.tp1_net_return_pct > 0 for t in items),
+            "mean_net_return_pct": round(
+                sum(t.tp1_net_return_pct for t in items) / count, 4
+            ),
+            "mean_mae_before_exit_pct": round(
+                sum(t.mae_before_exit_pct for t in items) / count, 5
+            ),
+            "mean_mfe_before_exit_pct": round(
+                sum(t.mfe_before_exit_pct for t in items) / count, 5
+            ),
+            "symbols": sorted({t.symbol for t in items}),
+            "directions": sorted({t.side for t in items}),
+            "timeframes": sorted({t.timeframe for t in items}),
+        }
+    return {
+        "timeouts": len(timed_out),
+        "message": (
+            "Diagnostic labels only; they do not change live exits. "
+            "R is initial entry-to-stop distance. A profitable TIME is not "
+            "classified as a loss or as a TP target hit."
+        ),
+        "classification_thresholds_r": {
+            "adverse_pressure_mae_at_least": 0.5,
+            "adverse_pressure_mfe_below": 0.25,
+            "no_follow_through_mfe_below": 0.25,
+            "no_follow_through_mae_below": 0.5,
+            "partial_progress_mfe_at_least": 0.5,
+        },
+        "by_classification": by_classification,
+    }
+
+
 def _horizon_target_metrics(trades: list[Trade], horizon: str, target: int) -> dict:
     scenarios = [
         trade.horizon_scenarios.get(horizon, {}).get(f"tp{target}")
@@ -665,6 +747,7 @@ def metrics(trades: list[Trade]) -> dict:
     return {
         **_core_metrics(ordered),
         "stop_diagnostics": _stop_diagnostics(ordered),
+        "timeout_diagnostics": _timeout_diagnostics(ordered),
         "holding_horizon_research": _holding_horizon_research(ordered),
         "chronological_validation": {
             "split": "first 70% of unique signal timestamps in-sample; latest 30% out-of-sample; simultaneous timestamps stay together",
