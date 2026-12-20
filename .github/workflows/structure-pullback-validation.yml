@@ -1,0 +1,50 @@
+name: HAMIR structure-pullback 60d research validation
+
+on:
+  push:
+    branches: [research/structure-pullback-validation]
+    paths:
+      - "src/hamir_ai/backtest.py"
+      - "src/hamir_ai/strategy.py"
+      - "src/hamir_ai/scanner.py"
+      - "tests/**"
+      - ".github/workflows/structure-pullback-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hamir-structure-pullback-validation
+  cancel-in-progress: true
+
+jobs:
+  research-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run unit tests
+        run: pytest -q
+      - name: Run read-only 60-day structure-pullback comparison
+        env:
+          T3_API_BASE_URL: https://apiv2.thetruetrade.io
+          T3_API_KEY: ${{ secrets.T3_API_KEY }}
+          T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
+        run: |
+          mkdir -p reports
+          python -m hamir_ai.backtest > reports/structure-pullback-60d.json
+      - name: Upload research report
+        uses: actions/upload-artifact@v4
+        with:
+          name: hamir-structure-pullback-60d
+          path: reports/structure-pullback-60d.json
+          retention-days: 30
