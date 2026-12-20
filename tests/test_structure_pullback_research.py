@@ -89,3 +89,37 @@ def test_structure_pullback_research_rejects_negative_costs():
             "TEST", _series(), _series(500, 1800), _series(260, 3600),
             fee_bps=-1,
         )
+
+
+def test_structure_pullback_detector_finds_long_break_retest_without_liquidity_sweep():
+    from hamir_ai.strategy import evaluate_structure_pullback_research
+
+    rows = [(100.0, 100.3, 99.7, 100.05) for _ in range(230)]
+    rows[227] = (100.0, 101.0, 99.9, 100.8)   # bullish range break
+    rows[228] = (100.45, 100.55, 100.25, 100.4)  # controlled retest
+    rows[229] = (100.45, 100.9, 100.35, 100.8)  # reclaim trigger
+    bars = [
+        Candle(timestamp=1_700_000_000 + i * 900, open=o, high=h, low=l, close=c, volume=100)
+        for i, (o, h, l, c) in enumerate(rows)
+    ]
+    candidate = evaluate_structure_pullback_research(bars, "LONG")
+    assert candidate is not None
+    assert candidate.side == "LONG"
+    assert candidate.setup_type == "STRUCTURE_BREAK_RETEST_RESEARCH"
+
+
+def test_structure_pullback_detector_finds_short_break_retest_without_liquidity_sweep():
+    from hamir_ai.strategy import evaluate_structure_pullback_research
+
+    rows = [(100.0, 100.3, 99.7, 100.05) for _ in range(230)]
+    rows[227] = (100.0, 100.1, 99.0, 99.2)   # bearish range break
+    rows[228] = (99.55, 99.75, 99.45, 99.6)  # controlled retest
+    rows[229] = (99.55, 99.65, 99.2, 99.3)   # breakdown trigger
+    bars = [
+        Candle(timestamp=1_700_000_000 + i * 900, open=o, high=h, low=l, close=c, volume=100)
+        for i, (o, h, l, c) in enumerate(rows)
+    ]
+    candidate = evaluate_structure_pullback_research(bars, "SHORT")
+    assert candidate is not None
+    assert candidate.side == "SHORT"
+    assert candidate.setup_type == "STRUCTURE_BREAK_RETEST_RESEARCH"
