@@ -284,14 +284,11 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
             rejection_counts["STALE_OR_INVALID_EXECUTABLE_ENTRY"] = rejection_counts.get("STALE_OR_INVALID_EXECUTABLE_ENTRY", 0) + 1
             return None
         entry, stop, targets = rebased
-        signal_bars = c30 if candidate.timeframe == "30m" else c15
-        signal_candle_time = signal_bars[-1].timestamp
-        signal_interval_seconds = 1800 if candidate.timeframe == "30m" else 900
-        # The paper position becomes eligible for candle processing only after
-        # the signal candle has fully closed. Store that close/entry boundary,
-        # not the candle open timestamp, or an already-closed 15m bar inside a
-        # 30m setup candle could be replayed as post-entry price action.
-        paper_entry_time = signal_candle_time + signal_interval_seconds
+        # Every live evaluation is made only after the latest 15m candle
+        # has closed, including a slower 30m setup. Use that actual decision
+        # boundary so a 15m candle that closed after the 30m setup candle but
+        # before this scan is never replayed as post-entry paper price action.
+        paper_entry_time = c15[-1].timestamp + 900
         ledger.record_signal(
             symbol=contract.market_symbol,
             side=candidate.side,
