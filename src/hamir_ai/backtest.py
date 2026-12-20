@@ -69,6 +69,7 @@ def _simulate_target_details(
 ) -> dict:
     direction = 1 if side == "LONG" else -1
     end = min(len(bars), start_index + max_hold_bars)
+    complete_horizon = start_index + max_hold_bars <= len(bars)
     outcome = "TIME"
     exit_price = bars[end - 1].close
     bars_to_exit = end - start_index
@@ -89,6 +90,8 @@ def _simulate_target_details(
         if target_hit:
             outcome, exit_price, bars_to_exit = "TP", target, offset
             break
+    if outcome == "TIME" and not complete_horizon:
+        outcome = "CENSORED"
     exit_fill = exit_price * (
         1 - slippage_bps / 10000 if side == "LONG" else 1 + slippage_bps / 10000
     )
@@ -121,6 +124,7 @@ def _simulate_adaptive_time_exit(
         raise ValueError("adaptive exit requires positive initial risk")
     direction = 1 if side == "LONG" else -1
     end = min(len(bars), start_index + max_hold_bars)
+    complete_horizon = start_index + max_hold_bars <= len(bars)
     outcome, reason = "TIME", "MAX_HOLD_REACHED"
     exit_price = bars[end - 1].close
     bars_to_exit = end - start_index
@@ -146,6 +150,8 @@ def _simulate_adaptive_time_exit(
             if adverse_close and favorable < required_mfe_r:
                 exit_price, outcome, reason, bars_to_exit = bar.close, "EXIT", "ADVERSE_CLOSE_WITHOUT_PROGRESS", offset
                 break
+    if outcome == "TIME" and not complete_horizon:
+        outcome, reason = "CENSORED", "INCOMPLETE_POST_ENTRY_HISTORY"
     fill = exit_price * (1 - slippage_bps / 10000 if side == "LONG" else 1 + slippage_bps / 10000)
     gross = direction * (fill - entry) / entry * 100
     net = gross - (2 * fee_bps) / 100
@@ -190,7 +196,9 @@ def simulate_symbol(
         raise ValueError("invalid backtest cost or holding parameters")
     trades: list[Trade] = []
     i = 200
-    while i < len(c15) - 1:
+    # The report compares up to 16 post-entry candles; exclude tail signals
+    # that cannot be observed for the full horizon instead of mislabeling them TIME.
+    while i + 1 + max(16, max_hold_bars) <= len(c15):
         signal_bar = c15[i]
         decision_time = signal_bar.timestamp + 900
         # Match the live adaptive hierarchy: only fully closed 30m and 1h
@@ -324,7 +332,8 @@ def simulate_5m_research(
     t60 = [bar.timestamp for bar in c60]
     trades: list[Trade] = []
     i = 220
-    while i < len(c5) - 1:
+    # Only include entries with a complete forward holding window.
+    while i + 1 + max_hold_bars <= len(c5):
         decision_time = c5[i].timestamp + 300
 
         def closed_tail(bars: list[Candle], timestamps: list[int], interval: int) -> list[Candle]:
