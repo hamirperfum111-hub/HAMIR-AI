@@ -170,7 +170,8 @@ def simulate_symbol(
         raise ValueError("invalid backtest cost or holding parameters")
     trades: list[Trade] = []
     i = 200
-    # The 15m report compares up to 16 post-entry bars; require a complete window.\n    while i + 1 + max(16, max_hold_bars) <= len(c15):
+    # The 15m report compares up to 16 post-entry bars; require a complete window.
+    while i + 1 + max(16, max_hold_bars) <= len(c15):
         signal_bar = c15[i]
         decision_time = signal_bar.timestamp + 900
         # Match the live adaptive hierarchy: only fully closed 30m and 1h
@@ -296,7 +297,8 @@ def simulate_5m_research(
     t60 = [bar.timestamp for bar in c60]
     trades: list[Trade] = []
     i = 220
-    # Do not score a partial 5m holding window as a TIME exit.\n    while i + 1 + max_hold_bars <= len(c5):
+    # Do not score a partial 5m holding window as a TIME exit.
+    while i + 1 + max_hold_bars <= len(c5):
         decision_time = c5[i].timestamp + 300
 
         def closed_tail(bars: list[Candle], timestamps: list[int], interval: int) -> list[Candle]:
@@ -410,7 +412,8 @@ def simulate_structure_pullback_research(
         return []
     trades: list[Trade] = []
     i = 800
-    # Structure-pullback results also require a complete forward holding window.\n    while i + 1 + max_hold_bars <= len(c15):
+    # Structure-pullback results also require a complete forward holding window.
+    while i + 1 + max_hold_bars <= len(c15):
         decision_time = c15[i].timestamp + 900
         available30 = closed_asof(c30, "30", decision_time) if c30 else []
         available60 = closed_asof(c60, "60", decision_time)
