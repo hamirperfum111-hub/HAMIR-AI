@@ -35,6 +35,7 @@ jobs:
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
           T3_API_KEY: ${{ secrets.T3_API_KEY }}
           T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
+          HAMIR_BACKTEST_5M_RESEARCH: "true"
         run: |
           mkdir -p reports
           python -m hamir_ai.backtest > reports/latest-backtest.json
