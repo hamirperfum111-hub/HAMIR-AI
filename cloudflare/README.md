@@ -4,7 +4,7 @@ This Worker replaces the unavailable always-on polling process for Telegram comm
 
 ## Free-tier design
 
-- Cloudflare Workers Free currently includes 100,000 requests/day and 10 ms CPU time per invocation. This webhook performs only authentication, routing, atomic D1 update claims and API dispatch.
+- Cloudflare Workers Free includes 100,000 requests/day and 10 ms CPU time per invocation. D1 Free includes 5 million rows read/day, 100,000 rows written/day, and 5 GB total storage. This webhook performs only authentication, routing, atomic update-ID claims and API dispatch.
 - Cloudflare advertises a free Workers signup with no credit card required.
 - Telegram signals remain blocked by `TELEGRAM_STRATEGY_APPROVED`; the Worker never changes that gate.
 - No exchange trade, transfer or withdrawal permission is used.
@@ -16,7 +16,7 @@ Official references:
 
 ## Mobile-friendly deployment through GitHub Actions
 
-If you are using a phone and do not have a terminal, use the repository workflows after merging this feature to `main`:
+If you are using a phone and do not have a terminal, use the repository workflows already available in `main`:
 
 1. In Cloudflare, open **Workers & Pages → D1 SQL Database → Create database**, name it `hamir-sniper-updates`, and copy its database ID. The Free plan includes D1; no paid plan or card is required.
 2. Create a Cloudflare API token scoped to this account with Workers Scripts **Edit** and D1 **Edit**.
