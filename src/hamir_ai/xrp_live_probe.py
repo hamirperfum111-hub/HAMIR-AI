@@ -9,7 +9,8 @@ from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.indicators import ema
 from hamir_ai.strategy import evaluate_hsltc
-from hamir_ai.scanner import spread_pct
+from hamir_ai.scanner import spread_pct, best_executable_quotes
+from hamir_ai.telegram_bot import _rebase_candidate_to_orderbook
 
 
 async def run() -> None:
@@ -27,10 +28,9 @@ async def run() -> None:
             raise RuntimeError("XRPUSDT perpetual contract is not listed by the exchange")
 
         book = await client.get_orderbook("XRPUSDT")
-        if not book.bids or not book.asks:
-            raise RuntimeError("XRPUSDT order book is missing one side")
-        bid = max(level[0] for level in book.bids)
-        ask = min(level[0] for level in book.asks)
+        bid, ask = best_executable_quotes(book)
+        if bid is None or ask is None:
+            raise RuntimeError("XRPUSDT order book has no valid positive-size two-sided quote")
         contract = contract.model_copy(update={"bid": bid, "ask": ask})
         spread = spread_pct(contract)
         if spread is None or spread > settings.scanner_max_spread_pct:
@@ -74,21 +74,11 @@ async def run() -> None:
             print(f"XRPUSDT | NO SIGNAL | rejection={reason}")
             return
 
-        entry = ask if candidate.side == "LONG" else bid
-        risk0 = candidate.entry_reference - candidate.stop if candidate.side == "LONG" else candidate.stop - candidate.entry_reference
-        if risk0 <= 0 or abs(entry - candidate.entry_reference) > 0.20 * risk0:
-            print("XRPUSDT | NO SIGNAL | setup became stale versus executable order-book price")
+        executable = _rebase_candidate_to_orderbook(candidate, bid, ask)
+        if executable is None:
+            print("XRPUSDT | NO SIGNAL | stale entry, structural levels, risk or net-RR validation failed")
             return
-        shift = entry - candidate.entry_reference
-        stop = candidate.stop + shift
-        targets = tuple(x + shift for x in candidate.targets)
-        if candidate.side == "LONG":
-            valid = stop < entry < targets[0] < targets[1] < targets[2]
-        else:
-            valid = stop > entry > targets[0] > targets[1] > targets[2]
-        if not valid:
-            print("XRPUSDT | NO SIGNAL | rebased levels failed risk/order validation")
-            return
+        entry, stop, targets = executable
         print(
             f"XRPUSDT | {candidate.side} | ENTRY={entry:.8g} | SL={stop:.8g} "
             f"| TP1={targets[0]:.8g} | TP2={targets[1]:.8g} | TP3={targets[2]:.8g}"
