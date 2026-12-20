@@ -10,7 +10,7 @@ from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.indicators import ema
 from hamir_ai.strategy import evaluate_hsltc
 from hamir_ai.scanner import spread_pct, best_executable_quotes
-from hamir_ai.telegram_bot import _rebase_candidate_to_orderbook
+from hamir_ai.telegram_bot import _decision_candle_is_fresh, _rebase_candidate_to_orderbook
 
 
 async def run() -> None:
@@ -50,6 +50,9 @@ async def run() -> None:
             candles("15", 260), candles("30", 260),
             candles("60", 260), candles("240", 220)
         )
+        if not _decision_candle_is_fresh(c15, now):
+            print("XRPUSDT | NO SIGNAL | rejection=STALE_15M_DECISION_CANDLE")
+            return
         diagnostics: list[str] = []
         candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
         e50_4h = ema([c.close for c in c240], 50)
@@ -70,8 +73,8 @@ async def run() -> None:
             f"| 4h={len(c240)} latest={c240[-1].timestamp}"
         )
         if candidate is None:
-            reason = diagnostics[0] if diagnostics else "UNSPECIFIED_STRATEGY_REJECTION"
-            print(f"XRPUSDT | NO SIGNAL | rejection={reason}")
+            reasons = " | ".join(diagnostics) if diagnostics else "UNSPECIFIED_STRATEGY_REJECTION"
+            print(f"XRPUSDT | NO SIGNAL | rejection={reasons}")
             return
 
         executable = _rebase_candidate_to_orderbook(candidate, bid, ask)
