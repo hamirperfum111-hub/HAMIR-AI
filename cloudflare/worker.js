@@ -204,6 +204,12 @@ async function handleCallback(env, callback) {
 }
 
 export default {
+  async scheduled(controller, env, ctx) {
+    // Cloudflare Cron is the reliable 15-minute trigger. GitHub Actions performs
+    // the Python market analysis; this Worker only dispatches the read-only job.
+    await dispatchWorkflow(env, "", "scan", { symbols: [], mode: "smart" });
+  },
+
   async fetch(request, env) {
 
 const PANEL_ORIGIN = "https://hamirperfum111-hub.github.io";
