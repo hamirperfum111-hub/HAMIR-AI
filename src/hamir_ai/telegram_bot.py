@@ -151,6 +151,13 @@ def normalize_requested_symbols(symbols: list[str] | None) -> set[str] | None:
     return normalized
 
 
+def _paper_entry_boundary(candles_15m) -> int:
+    """Return the close time of the latest 15m candle used for the live decision."""
+    if not candles_15m:
+        raise ValueError("a closed 15m candle is required for a paper entry boundary")
+    return int(candles_15m[-1].timestamp) + 900
+
+
 async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool = False) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
@@ -287,14 +294,9 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
             rejection_counts["STALE_OR_INVALID_EXECUTABLE_ENTRY"] = rejection_counts.get("STALE_OR_INVALID_EXECUTABLE_ENTRY", 0) + 1
             return None
         entry, stop, targets = rebased
-        signal_bars = c30 if candidate.timeframe == "30m" else c15
-        signal_candle_time = signal_bars[-1].timestamp
-        signal_interval_seconds = 1800 if candidate.timeframe == "30m" else 900
-        # The paper position becomes eligible for candle processing only after
-        # the signal candle has fully closed. Store that close/entry boundary,
-        # not the candle open timestamp, or an already-closed 15m bar inside a
-        # 30m setup candle could be replayed as post-entry price action.
-        paper_entry_time = signal_candle_time + signal_interval_seconds
+        # Anchor paper evaluation after the latest closed 15m candle used by
+        # the live decision, even when the underlying setup is 30m.
+        paper_entry_time = _paper_entry_boundary(c15)
         ledger.record_signal(
             symbol=contract.market_symbol,
             side=candidate.side,
