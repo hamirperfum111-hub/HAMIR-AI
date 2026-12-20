@@ -363,3 +363,29 @@ test("admin data API denies a signed non-admin user", async () => {
   }), env());
   assert.equal(response.status, 403);
 });
+
+
+test("signed admin can block a registered panel user", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/admin-user", {
+    method: "POST",
+    headers: {
+      Authorization: "tma " + signedInitData(12345),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ user_id: "77777", blocked: true }),
+  }), env());
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, updated: 1 });
+});
+
+test("signed non-admin cannot change panel user access", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/admin-user", {
+    method: "POST",
+    headers: {
+      Authorization: "tma " + signedInitData(99999),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ user_id: "77777", blocked: true }),
+  }), env());
+  assert.equal(response.status, 403);
+});
