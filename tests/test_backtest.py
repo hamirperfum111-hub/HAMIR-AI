@@ -445,3 +445,51 @@ def test_horizon_research_can_distinguish_four_bar_timeout_from_eight_bar_target
     assert trade.tp1_outcome == "TIME"
     assert trade.horizon_scenarios["4"]["tp1"]["outcome"] == "TIME"
     assert trade.horizon_scenarios["8"]["tp1"]["outcome"] == "TP"
+
+
+
+def test_timeout_diagnostics_classify_progress_and_adverse_pressure():
+    from hamir_ai.backtest import _timeout_classification, _timeout_diagnostics
+
+    def trade(symbol, net, mae, mfe):
+        return Trade(
+            symbol=symbol, side="SHORT", score=85, setup_type="SWEEP", reasons=(),
+            signal_time=100, entry_time=200, entry=100, stop=101,
+            tp1=99, tp2=98, tp3=97,
+            tp1_outcome="TIME", tp1_net_return_pct=net,
+            tp2_outcome="TIME", tp2_net_return_pct=net,
+            tp3_outcome="TIME", tp3_net_return_pct=net,
+            stop_distance_pct=1.0,
+            mae_before_exit_pct=mae,
+            mfe_before_exit_pct=mfe,
+            timeframe="15m",
+        )
+
+    profitable = trade("BTCUSDT", 0.2, 0.1, 0.6)
+    adverse = trade("ETHUSDT", -0.5, 0.7, 0.1)
+    stalled = trade("XRPUSDT", -0.1, 0.2, 0.1)
+    partial = trade("BNBUSDT", -0.2, 0.3, 0.6)
+
+    assert _timeout_classification(profitable) == "PROFITABLE_TIMEOUT"
+    assert _timeout_classification(adverse) == "ADVERSE_PRESSURE_NO_FOLLOW_THROUGH"
+    assert _timeout_classification(stalled) == "NO_FOLLOW_THROUGH"
+    assert _timeout_classification(partial) == "PARTIAL_FAVORABLE_PROGRESS"
+
+    report = _timeout_diagnostics([profitable, adverse, stalled, partial])
+    assert report["timeouts"] == 4
+    assert report["by_classification"]["PROFITABLE_TIMEOUT"]["profitable_count"] == 1
+    assert report["by_classification"]["ADVERSE_PRESSURE_NO_FOLLOW_THROUGH"]["trades"] == 1
+
+
+def test_timeout_diagnostics_keeps_tp_and_sl_out_of_timeout_groups():
+    from hamir_ai.backtest import _timeout_diagnostics
+
+    sample = Trade(
+        symbol="TEST", side="LONG", score=80, setup_type="TEST", reasons=(),
+        signal_time=100, entry_time=200, entry=100, stop=99,
+        tp1=101, tp2=102, tp3=103,
+        tp1_outcome="TP", tp1_net_return_pct=0.8,
+        tp2_outcome="TP", tp2_net_return_pct=0.8,
+        tp3_outcome="TP", tp3_net_return_pct=0.8,
+    )
+    assert _timeout_diagnostics([sample])["timeouts"] == 0
