@@ -17,7 +17,7 @@ from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
 from hamir_ai.strategy import evaluate_hsltc, evaluate_5m_impulse_research, _directional_bias
 from hamir_ai.indicators import ema
-from hamir_ai.scanner import ScannerConfig, eligible_contracts
+from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 
 
 @dataclass
@@ -810,12 +810,8 @@ async def run_live_historical_backtest() -> dict:
     async def enrich(contract):
         async with semaphore:
             book = await client.get_orderbook(contract.market_symbol)
-        if not book.bids or not book.asks:
-            return contract
-        return contract.model_copy(update={
-            "bid": max(level[0] for level in book.bids),
-            "ask": min(level[0] for level in book.asks),
-        })
+        bid, ask = best_executable_quotes(book)
+        return contract.model_copy(update={"bid": bid, "ask": ask})
 
     enriched_results = await asyncio.gather(
         *(enrich(contract) for contract in top_volume), return_exceptions=True
