@@ -148,7 +148,7 @@ def normalize_requested_symbols(symbols: list[str] | None) -> set[str] | None:
     return normalized
 
 
-async def _scan_market(selected_symbols: list[str] | None = None) -> tuple[list[str], str]:
+async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool = False) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
         api_key=settings.t3_api_key,
@@ -301,8 +301,8 @@ async def _scan_market(selected_symbols: list[str] | None = None) -> tuple[list[
             stop=stop,
             targets=targets,
         )
-        return (
-            f"{contract.market_symbol} | {candidate.side}\n"
+        return (candidate.score, (
+            f"{contract.market_symbol} | {candidate.side} | Score: {candidate.score}\n"
             f"Entry (order book): {entry:.8g}\n"
             f"SL: {stop:.8g}\n"
             f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in targets) + "\n"
@@ -310,12 +310,18 @@ async def _scan_market(selected_symbols: list[str] | None = None) -> tuple[list[
             + (f"Gold session (Tehran): {session_context(now)['active_label']}\n" if is_gold else "")
             + (f"Gold macro: {macro.bias} | {macro.status} | {macro.event_name}\n" if macro is not None else "")
             + f"Signal candle: {signal_candle_time}"
-        )
+        ))
 
     results = await asyncio.gather(*(evaluate(c) for c in selected), return_exceptions=True)
-    signals = [item for item in results if isinstance(item, str)]
+    ranked_signals = [item for item in results if isinstance(item, tuple) and len(item) == 2]
+    ranked_signals.sort(key=lambda item: item[0], reverse=True)
+    if smart:
+        ranked_signals = ranked_signals[:5]
+    signals = [message for _, message in ranked_signals]
     errors = sum(isinstance(item, Exception) for item in results)
-    if not signals:
+    if smart and ranked_signals:
+        summary = "بهترین فرصت‌های تأییدشده بر اساس امتیاز موتور (حداکثر ۵ نماد):\n\n" + "\n\n".join(signals)
+    elif not signals:
         summary = (
             f"اسکن {len(selected)} نماد واجد شرایط انجام شد؛ ستاپ تأییدشده‌ای وجود ندارد.\n"
             "هیچ سیگنالی صادر یا به کانال ارسال نشد."
