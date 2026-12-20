@@ -98,7 +98,7 @@ async function handleMessage(env, message) {
   const text = String(message.text || "").trim();
   const command = text.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
   if (command === "/start" || command === "/help") {
-    const panel = env.WEBAPP_URL
+    const panel = env.WEBAPP_URL && message.chat.type === "private"
       ? {
           keyboard: [[{
             text: "🎯 ورود به پنل Hamir Sniper",
