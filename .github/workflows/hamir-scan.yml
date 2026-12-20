@@ -70,6 +70,7 @@ jobs:
         run: pytest -q
 
       - name: Run read-only exchange data smoke test
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id != '')
         env:
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
           T3_API_KEY: ${{ secrets.T3_API_KEY }}
@@ -80,6 +81,7 @@ jobs:
         run: python -m hamir_ai.main
 
       - name: Run live XRPUSDT strategy probe (read-only)
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id != '')
         env:
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
           T3_API_KEY: ${{ secrets.T3_API_KEY }}
