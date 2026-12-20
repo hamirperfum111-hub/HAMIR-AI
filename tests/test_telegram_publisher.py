@@ -130,3 +130,19 @@ def test_live_rejection_accounting_keeps_15m_and_30m_causes():
         "15M_NO_LIQUIDITY_SWEEP_IN_LOOKBACK": 1,
         "30M_FVG_WITHOUT_CURRENT_MIDPOINT_REJECTION": 1,
     }
+
+
+def test_live_scan_rejects_stale_or_future_15m_decision_candles():
+    from hamir_ai.telegram_bot import _decision_candle_is_fresh
+    # Candle opened at 10:00 and closed at 10:15; a scan at 10:25 is fresh.
+    candles = [type("CandleStub", (), {"timestamp": 10 * 3600})()]
+    assert _decision_candle_is_fresh(candles, 10 * 3600 + 15 * 60 + 10 * 60)
+    assert not _decision_candle_is_fresh(candles, 10 * 3600 + 15 * 60 + 20 * 60 + 1)
+    assert not _decision_candle_is_fresh(candles, 10 * 3600 + 15 * 60 - 1)
+
+
+def test_live_scan_freshness_boundary_is_exactly_20_minutes():
+    from hamir_ai.telegram_bot import _decision_candle_is_fresh
+    candles = [type("CandleStub", (), {"timestamp": 10 * 3600})()]
+    assert _decision_candle_is_fresh(candles, 10 * 3600 + 15 * 60 + 20 * 60)
+    assert not _decision_candle_is_fresh(candles, 10 * 3600 + 15 * 60 + 20 * 60 + 1)
