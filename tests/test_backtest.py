@@ -493,3 +493,59 @@ def test_timeout_diagnostics_keeps_tp_and_sl_out_of_timeout_groups():
         tp3_outcome="TP", tp3_net_return_pct=0.8,
     )
     assert _timeout_diagnostics([sample])["timeouts"] == 0
+
+
+def test_adaptive_time_exit_exits_stalled_trade_and_keeps_stop_priority():
+    from hamir_ai.backtest import _simulate_adaptive_time_exit
+    stalled = [
+        Candle(timestamp=1000+i*900, open=100, high=100.1, low=99.9, close=100, volume=10)
+        for i in range(8)
+    ]
+    result = _simulate_adaptive_time_exit(
+        stalled, 0, "LONG", 100, 98, 102, fee_bps=0, slippage_bps=0
+    )
+    assert result["outcome"] == "EXIT"
+    assert result["reason"] == "NO_FAVORABLE_PROGRESS"
+    assert result["bars_to_exit"] == 4
+
+    collision = [Candle(timestamp=1000, open=100, high=103, low=97, close=101, volume=10)]
+    stopped = _simulate_adaptive_time_exit(
+        collision, 0, "LONG", 100, 98, 102, fee_bps=0, slippage_bps=0,
+        checkpoint_bars=1, max_hold_bars=4,
+    )
+    assert stopped["outcome"] == "SL"
+    assert stopped["reason"] == "INITIAL_STOP"
+
+
+def test_adaptive_time_exit_continues_after_progress_and_hits_target():
+    from hamir_ai.backtest import _simulate_adaptive_time_exit
+    bars = [
+        Candle(timestamp=1000, open=100, high=100.2, low=99.9, close=100.1, volume=10),
+        Candle(timestamp=1900, open=100.1, high=100.3, low=100, close=100.2, volume=10),
+        Candle(timestamp=2800, open=100.2, high=100.4, low=100.1, close=100.3, volume=10),
+        Candle(timestamp=3700, open=100.3, high=101.2, low=100.2, close=101, volume=10),
+        Candle(timestamp=4600, open=101, high=102.2, low=100.9, close=102, volume=10),
+    ]
+    result = _simulate_adaptive_time_exit(
+        bars, 0, "LONG", 100, 98, 102, fee_bps=0, slippage_bps=0,
+        checkpoint_bars=4, max_hold_bars=8,
+    )
+    assert result["outcome"] == "TP"
+    assert result["reason"] == "TP1_HIT"
+
+
+def test_adaptive_exit_research_is_separate_from_live_target_metrics():
+    from hamir_ai.backtest import _adaptive_exit_research
+    sample = Trade(
+        symbol="TEST", side="LONG", score=80, setup_type="TEST", reasons=(),
+        signal_time=100, entry_time=200, entry=100, stop=99, tp1=101, tp2=102, tp3=103,
+        tp1_outcome="TIME", tp1_net_return_pct=-0.1,
+        tp2_outcome="TIME", tp2_net_return_pct=-0.1,
+        tp3_outcome="TIME", tp3_net_return_pct=-0.1,
+        adaptive_exit_scenario={"outcome":"EXIT","reason":"NO_FAVORABLE_PROGRESS",
+                                "net_return_pct":-0.02,"bars_to_exit":4},
+    )
+    report = _adaptive_exit_research([sample])
+    assert report["status"] == "RESEARCH_ONLY_NOT_LIVE"
+    assert report["early_exit_count"] == 1
+    assert report["trades"] == 1
