@@ -329,7 +329,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     else:
         summary = "نتیجه اسکن آزمایشی (بدون انتشار):\n\n" + "\n\n".join(signals)
     if missing_symbols:
-        summary += "\\nنمادهای در دسترس نبودند: " + ", ".join(sorted(missing_symbols))
+        summary += "\nنمادهای در دسترس نبودند: " + ", ".join(sorted(missing_symbols))
     if rejection_counts:
         top_reasons = sorted(rejection_counts.items(), key=lambda item: (-item[1], item[0]))[:5]
         summary += "\nدلایل اصلی رد سیگنال: " + " | ".join(
