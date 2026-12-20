@@ -68,6 +68,7 @@ def _simulate_target_details(
 ) -> dict:
     direction = 1 if side == "LONG" else -1
     end = min(len(bars), start_index + max_hold_bars)
+    complete_horizon = start_index + max_hold_bars <= len(bars)
     outcome = "TIME"
     exit_price = bars[end - 1].close
     bars_to_exit = end - start_index
@@ -88,6 +89,8 @@ def _simulate_target_details(
         if target_hit:
             outcome, exit_price, bars_to_exit = "TP", target, offset
             break
+    if outcome == "TIME" and not complete_horizon:
+        outcome = "CENSORED"
     exit_fill = exit_price * (
         1 - slippage_bps / 10000 if side == "LONG" else 1 + slippage_bps / 10000
     )
@@ -115,6 +118,40 @@ def _simulate_target(
     return details["outcome"], details["net_return_pct"]
 
 
+def _executable_backtest_levels(
+    candidate, entry: float, *, fee_bps: float, slippage_bps: float,
+    max_entry_move_r: float = 0.20,
+) -> tuple[float, tuple[float, float, float]] | None:
+    """Match live quote validation: preserve structural levels and reject stale entries."""
+    if candidate.side not in {"LONG", "SHORT"} or entry <= 0:
+        return None
+    if len(candidate.targets) != 3 or max_entry_move_r <= 0:
+        return None
+    reference_risk = (
+        candidate.entry_reference - candidate.stop
+        if candidate.side == "LONG"
+        else candidate.stop - candidate.entry_reference
+    )
+    if reference_risk <= 0:
+        return None
+    if abs(entry - candidate.entry_reference) > max_entry_move_r * reference_risk:
+        return None
+    stop, targets = candidate.stop, tuple(candidate.targets)
+    if candidate.side == "LONG":
+        valid_order = stop < entry < targets[0] < targets[1] < targets[2]
+        risk, reward = entry - stop, targets[0] - entry
+    else:
+        valid_order = stop > entry > targets[0] > targets[1] > targets[2]
+        risk, reward = stop - entry, entry - targets[0]
+    if not valid_order or risk <= 0 or risk >= entry * 0.02:
+        return None
+    friction_fraction = 2 * (fee_bps + slippage_bps) / 10000
+    net_reward_fraction = reward / entry - friction_fraction
+    if net_reward_fraction / (risk / entry) < 1.2:
+        return None
+    return stop, targets
+
+
 def _excursions(bars: list[Candle], side: str, entry: float) -> tuple[float, float]:
     """Return maximum adverse and favorable excursion in percent of entry."""
     if not bars or entry <= 0:
@@ -136,7 +173,8 @@ def simulate_symbol(
         raise ValueError("invalid backtest cost or holding parameters")
     trades: list[Trade] = []
     i = 200
-    while i < len(c15) - 1:
+    # Full 16-bar forward window is required for every horizon comparison.
+    while i + 1 + max(16, max_hold_bars) <= len(c15):
         signal_bar = c15[i]
         decision_time = signal_bar.timestamp + 900
         # Match the live adaptive hierarchy: only fully closed 30m and 1h
@@ -155,15 +193,13 @@ def simulate_symbol(
         entry_bar = c15[i + 1]
         slip = slippage_bps / 10000
         entry = entry_bar.open * (1 + slip if candidate.side == "LONG" else 1 - slip)
-        shift = entry - candidate.entry_reference
-        stop = candidate.stop + shift
-        targets = tuple(value + shift for value in candidate.targets)
-        if candidate.side == "LONG" and (stop >= entry or targets[0] <= entry):
+        levels = _executable_backtest_levels(
+            candidate, entry, fee_bps=fee_bps, slippage_bps=slippage_bps
+        )
+        if levels is None:
             i += 1
             continue
-        if candidate.side == "SHORT" and (stop <= entry or targets[0] >= entry):
-            i += 1
-            continue
+        stop, targets = levels
         tp1_details = _simulate_target_details(
             c15, i + 1, candidate.side, entry, stop, targets[0],
             fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
@@ -264,7 +300,8 @@ def simulate_5m_research(
     t60 = [bar.timestamp for bar in c60]
     trades: list[Trade] = []
     i = 220
-    while i < len(c5) - 1:
+    # Only include entries with a complete forward holding window.
+    while i + 1 + max_hold_bars <= len(c5):
         decision_time = c5[i].timestamp + 300
 
         def closed_tail(bars: list[Candle], timestamps: list[int], interval: int) -> list[Candle]:
@@ -369,6 +406,7 @@ def _target_metrics(trades: list[Trade], target: int) -> dict:
         "net_expectancy_pct_per_trade": round(sum(returns) / len(returns), 4),
         "profit_factor": round(gross_profit / gross_loss, 3) if gross_loss else None,
         "max_drawdown_pct": round(max_dd, 3),
+        "drawdown_is_sequential_trade_proxy": True,
     }
 
 
@@ -719,6 +757,7 @@ def _horizon_target_metrics(trades: list[Trade], horizon: str, target: int) -> d
         "net_expectancy_pct_per_trade": round(sum(returns) / len(returns), 4),
         "profit_factor": round(sum(winners) / abs(sum(losers)), 3) if losers and sum(losers) else None,
         "max_drawdown_pct": round(max_dd, 3),
+        "drawdown_is_sequential_trade_proxy": True,
     }
 
 
@@ -746,6 +785,11 @@ def metrics(trades: list[Trade]) -> dict:
         in_sample = ordered
     return {
         **_core_metrics(ordered),
+        "drawdown_interpretation": (
+            "max_drawdown_pct is a sequential trade-return proxy, not portfolio drawdown. "
+            "Cross-symbol concurrency, position sizing, margin, and overlapping extended-horizon "
+            "scenarios are not modeled."
+        ),
         "stop_diagnostics": _stop_diagnostics(ordered),
         "timeout_diagnostics": _timeout_diagnostics(ordered),
         "holding_horizon_research": _holding_horizon_research(ordered),
@@ -888,10 +932,13 @@ async def run_live_historical_backtest() -> dict:
             "fee_bps_per_side": 6,
             "slippage_bps_per_side": 3,
             "same_bar_stop_target": "stop first",
-            "position_overlap": "disabled",
+            "position_overlap": (
+                "disabled only within each symbol for the baseline holding window; "
+                "cross-symbol concurrency and overlapping extended-horizon scenarios are not modeled"
+            ),
             "universe": "up to 2 major assets, 5 meme coins, and 5 other altcoins, selected after top-60 volume discovery and order-book/spread screening",
             "target_scenarios": "TP1, TP2 and TP3 are independent full-exit scenarios; no partial allocation assumed",
-            "returns": "unleveraged net price-return approximation; funding excluded",
+            "returns": "unleveraged net price-return approximation; funding excluded; drawdown is a sequential trade-return proxy, not a portfolio estimate",
         },
         "metrics": metrics(all_trades),
         "trades": [asdict(t) for t in all_trades],
