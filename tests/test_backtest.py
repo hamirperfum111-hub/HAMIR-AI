@@ -34,7 +34,7 @@ def test_5m_research_simulator_uses_next_bar_and_keeps_context_causal(monkeypatc
         price = bars[-1].close
         return SignalCandidate(
             side="LONG", score=88, entry_reference=price,
-            stop=price - 1, targets=(price + 1, price + 2, price + 3),
+            stop=price - 0.8, targets=(price + 1.5, price + 2.5, price + 3.5),
             setup_type="M5_IMPULSE_BREAKOUT_RESEARCH",
             reasons=("test",), timeframe="5m",
         )
@@ -355,7 +355,7 @@ def test_production_stop_trade_retains_candle_level_context(monkeypatch):
     import hamir_ai.backtest as module
     from hamir_ai.strategy import SignalCandidate
 
-    c15 = series(count=1000, step=900)
+    c15 = series(count=1000, step=900, drift=0.05)
     c30 = series(count=500, step=1800)
     c60 = series(count=300, step=3600)
     calls = {"count": 0}
@@ -367,7 +367,7 @@ def test_production_stop_trade_retains_candle_level_context(monkeypatch):
         price = b15[-1].close
         return SignalCandidate(
             side="SHORT", score=90, entry_reference=price,
-            stop=price + 0.10,
+            stop=price + 0.20,
             targets=(price - 1.0, price - 2.0, price - 3.0),
             setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
             reasons=("test",), timeframe="15m",
@@ -430,8 +430,8 @@ def test_horizon_research_can_distinguish_four_bar_timeout_from_eight_bar_target
         price = b15[-1].close
         return SignalCandidate(
             side="LONG", score=90, entry_reference=price,
-            stop=price - 2.0,
-            targets=(price + 0.9, price + 2.0, price + 3.0),
+            stop=price - 0.8,
+            targets=(price + 1.35, price + 2.0, price + 3.0),
             setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
             reasons=("test",), timeframe="15m",
         )
@@ -445,3 +445,28 @@ def test_horizon_research_can_distinguish_four_bar_timeout_from_eight_bar_target
     assert trade.tp1_outcome == "TIME"
     assert trade.horizon_scenarios["4"]["tp1"]["outcome"] == "TIME"
     assert trade.horizon_scenarios["8"]["tp1"]["outcome"] == "TP"
+
+
+def test_structure_pullback_simulator_uses_fixed_structural_levels_and_full_window(monkeypatch):
+    import hamir_ai.backtest as module
+    from hamir_ai.strategy import SignalCandidate
+    c15 = series(count=1000, step=900, drift=0.05)
+    c30 = series(count=500, step=1800)
+    c60 = series(count=300, step=3600)
+    calls = {"count": 0}
+    def candidate(*args, **kwargs):
+        calls["count"] += 1
+        if calls["count"] > 1:
+            return None
+        price = args[0][-1].close
+        return SignalCandidate(
+            side="LONG", score=80, entry_reference=price,
+            stop=price - 0.8, targets=(price + 1.5, price + 2.5, price + 3.5),
+            setup_type="STRUCTURE_PULLBACK_RESEARCH", reasons=("test",), timeframe="15m",
+        )
+    monkeypatch.setattr(module, "evaluate_structure_pullback_research", candidate)
+    trades = module.simulate_structure_pullback_research(
+        "TEST", c15, c30, c60, fee_bps=0, slippage_bps=0, max_hold_bars=4
+    )
+    assert trades
+    assert trades[0].stop ==  c15[800].close - 0.8
