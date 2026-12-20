@@ -184,7 +184,7 @@ test("admin scan dispatches the GitHub workflow with the right chat and command"
   try {
     const response = await worker.fetch(request({
       update_id: 12,
-      message: { from: { id: 12345 }, chat: { id: 777 }, text: "/scan" },
+      message: { from: { id: 12345 }, chat: { id: 777, type: "private" }, text: "/scan" },
     }), env());
     assert.equal(response.status, 200);
     const dispatch = calls.find(call => call.url.includes("api.github.com"));
@@ -209,7 +209,7 @@ test("admin Mini App report action dispatches a report workflow", async () => {
     const response = await worker.fetch(request({
       update_id: 13,
       message: {
-        from: { id: 12345 }, chat: { id: 777 },
+        from: { id: 12345 }, chat: { id: 777, type: "private" },
         web_app_data: { data: JSON.stringify({ action: "report" }) },
       },
     }), env());
@@ -237,7 +237,7 @@ test("duplicate Telegram update is handled only once using the D1 primary key", 
     const e = env();
     const update = {
       update_id: 14,
-      message: { from: { id: 12345 }, chat: { id: 777 }, text: "/scan" },
+      message: { from: { id: 12345 }, chat: { id: 777, type: "private" }, text: "/scan" },
     };
     assert.equal((await worker.fetch(request(update), e)).status, 200);
     assert.equal((await worker.fetch(request(update), e)).status, 200);
