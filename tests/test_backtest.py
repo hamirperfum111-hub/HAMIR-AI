@@ -355,7 +355,7 @@ def test_production_stop_trade_retains_candle_level_context(monkeypatch):
     import hamir_ai.backtest as module
     from hamir_ai.strategy import SignalCandidate
 
-    c15 = series(count=1000, step=900)
+    c15 = series(count=1000, step=900, drift=0.05)
     c30 = series(count=500, step=1800)
     c60 = series(count=300, step=3600)
     calls = {"count": 0}
@@ -430,8 +430,8 @@ def test_horizon_research_can_distinguish_four_bar_timeout_from_eight_bar_target
         price = b15[-1].close
         return SignalCandidate(
             side="LONG", score=90, entry_reference=price,
-            stop=price - 0.5,
-            targets=(price + 0.9, price + 2.0, price + 3.0),
+            stop=price - 0.8,
+            targets=(price + 1.35, price + 2.0, price + 3.0),
             setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
             reasons=("test",), timeframe="15m",
         )
