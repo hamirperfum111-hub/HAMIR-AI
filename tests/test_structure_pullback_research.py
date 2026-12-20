@@ -113,7 +113,7 @@ def test_structure_pullback_detector_finds_short_break_retest_without_liquidity_
 
     rows = [(100.0, 100.3, 99.7, 100.05) for _ in range(230)]
     rows[227] = (100.0, 100.1, 99.0, 99.2)   # bearish range break
-    rows[228] = (99.55, 99.75, 99.45, 99.6)  # controlled retest
+    rows[228] = (99.7, 100.2, 99.45, 99.6)  # controlled retest
     rows[229] = (99.55, 99.65, 99.2, 99.3)   # breakdown trigger
     bars = [
         Candle(timestamp=1_700_000_000 + i * 900, open=o, high=h, low=l, close=c, volume=100)
