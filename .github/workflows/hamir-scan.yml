@@ -89,7 +89,7 @@ jobs:
         run: python -m hamir_ai.paper_monitor
 
       - name: Reply to Telegram admin command
-        if: github.event_name == 'workflow_dispatch' && inputs.chat_id != ''
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.chat_id != ''
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ inputs.chat_id }}
