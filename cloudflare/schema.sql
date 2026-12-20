@@ -34,3 +34,17 @@ CREATE INDEX IF NOT EXISTS idx_paper_signals_status_time
   ON paper_signals(status, signal_time DESC);
 CREATE INDEX IF NOT EXISTS idx_paper_signals_exit_time
   ON paper_signals(exit_time DESC);
+
+
+CREATE TABLE IF NOT EXISTS panel_users (
+  user_id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  username TEXT,
+  first_name TEXT,
+  last_name TEXT,
+  language_code TEXT,
+  first_seen INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL,
+  blocked INTEGER NOT NULL DEFAULT 0 CHECK(blocked IN (0,1))
+);
+CREATE INDEX IF NOT EXISTS idx_panel_users_last_seen ON panel_users(last_seen DESC);
