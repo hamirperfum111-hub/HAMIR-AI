@@ -142,10 +142,13 @@ class PaperLedger:
                                          else 1 + slippage_bps_per_side / 10000)
                     net = direction * (fill - trade["entry"]) / trade["entry"] * 100
                     net -= 2 * fee_bps_per_side / 100
+                    mfe_r = max_favorable_r
                     stop_reason = (
-                        "GAP_THROUGH" if gap else
-                        "SAME_BAR_SL_TP_COLLISION" if collision else
-                        "ORDINARY_STOP_TOUCH" if status == "SL" else None
+                        "STOP_GAP" if gap else
+                        "SAME_BAR_AMBIGUITY" if collision else
+                        "IMMEDIATE_ADVERSE_INVALIDATION" if status == "SL" and bars_held <= 1 and mfe_r < 0.25 else
+                        "FAVORABLE_THEN_REVERSAL" if status == "SL" and mfe_r >= 0.5 else
+                        "NO_FOLLOW_THROUGH" if status == "SL" else None
                     )
                     db.execute(
                         """UPDATE paper_trades SET status=?,exit_time=?,exit_price=?,
