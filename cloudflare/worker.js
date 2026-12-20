@@ -28,7 +28,7 @@ async function sendText(env, chatId, text, replyMarkup) {
   return telegram(env, "sendMessage", payload);
 }
 
-async function dispatchWorkflow(env, chatId, command) {
+async function dispatchWorkflow(env, chatId, command, inputs = {}) {
   if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not configured");
   const owner = env.REPO_OWNER || "hamirperfum111-hub";
   const repo = env.REPO_NAME || "HAMIR-AI";
@@ -43,7 +43,7 @@ async function dispatchWorkflow(env, chatId, command) {
     },
     body: JSON.stringify({
       ref: "main",
-      inputs: { chat_id: String(chatId), command },
+      inputs: { chat_id: String(chatId), command, selected_symbols: JSON.stringify(inputs.symbols || []), scan_mode: inputs.mode === "smart" ? "smart" : "manual" },
     }),
   });
   if (response.status !== 204) {
@@ -52,7 +52,7 @@ async function dispatchWorkflow(env, chatId, command) {
   }
 }
 
-async function handleAction(env, chatId, userId, action, chatType = "private") {
+async function handleAction(env, chatId, userId, action, chatType = "private", details = {}) {
   if (action === "status") {
     await sendText(
       env,
@@ -73,7 +73,9 @@ async function handleAction(env, chatId, userId, action, chatType = "private") {
     await sendText(env, chatId, "برای امنیت، اسکن و گزارش فقط در گفت‌وگوی خصوصی با ربات اجرا می‌شود.");
     return;
   }
-  await dispatchWorkflow(env, chatId, action);
+  const symbols = Array.isArray(details.symbols) ? details.symbols : [];
+  const mode = details.mode === "smart" ? "smart" : "manual";
+  await dispatchWorkflow(env, chatId, action, { symbols, mode });
   await sendText(
     env,
     chatId,
@@ -95,7 +97,7 @@ async function handleMessage(env, message) {
       await sendText(env, chatId, "درخواست پنل معتبر نیست.");
       return;
     }
-    await handleAction(env, chatId, userId, payload?.action, message.chat.type);
+    await handleAction(env, chatId, userId, payload?.action, message.chat.type, payload);
     return;
   }
 
