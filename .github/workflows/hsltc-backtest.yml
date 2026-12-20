@@ -30,6 +30,9 @@ jobs:
           pip install -e ".[dev]"
       - name: Unit tests
         run: pytest -q
+
+      - name: Check for undefined Python names
+        run: ruff check --select F821 src/hamir_ai tests
       - name: Run read-only historical backtest
         env:
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
