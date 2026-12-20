@@ -185,7 +185,7 @@ jobs:
       - name: Sync forward paper ledger to the authenticated panel
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         env:
-          TELEGRAM_WEBHOOK_SECRET: \${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
           HAMIR_PANEL_API_URL: https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev
           HAMIR_PAPER_DB_PATH: data/hamir_paper.sqlite3
         run: python -m hamir_ai.panel_sync
