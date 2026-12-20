@@ -45,6 +45,26 @@ def test_no_sweep_means_no_setup():
     rows = [(100, 100.2, 99.8, 100.05) for _ in range(40)]
     assert _find_liquidity_setup(make_candles(rows), .5) is None
 
+def test_no_setup_diagnostics_identify_missing_liquidity_sweep():
+    rows = [(100, 100.2, 99.8, 100.05) for _ in range(40)]
+    diagnostics = []
+    assert _find_liquidity_setup(make_candles(rows), .5, diagnostics=diagnostics) is None
+    assert diagnostics == ["NO_LIQUIDITY_SWEEP_IN_LOOKBACK"]
+
+
+def test_setup_diagnostics_identify_sweep_without_displacement():
+    rows = [(100, 100.3, 99.7, 100.05) for _ in range(30)]
+    rows += [
+        (99.9, 100.0, 99.2, 99.85),
+        (99.9, 100.1, 99.8, 100.0),
+        (100.0, 100.1, 99.9, 100.02),
+        (100.0, 100.1, 99.9, 100.01),
+        (100.0, 100.1, 99.9, 100.02),
+    ]
+    diagnostics = []
+    assert _find_liquidity_setup(make_candles(rows), .5, diagnostics=diagnostics) is None
+    assert diagnostics == ["SWEEP_WITHOUT_QUALIFYING_DISPLACEMENT"]
+
 
 def test_bad_ohlc_rejected():
     from hamir_ai.strategy import _valid_series
