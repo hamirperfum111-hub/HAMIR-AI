@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc, evaluate_5m_impulse_research, _directional_bias
+from hamir_ai.strategy import evaluate_hsltc, evaluate_5m_impulse_research, _directional_bias, _valid_series
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 
@@ -174,6 +174,15 @@ def simulate_symbol(
 ) -> list[Trade]:
     if fee_bps < 0 or slippage_bps < 0 or max_hold_bars < 1:
         raise ValueError("invalid backtest cost or holding parameters")
+    if len(c15) < 220 or len(c60) < 200:
+        return []
+    # Validate each complete history once. Every per-decision input below is a
+    # chronological prefix/subset of these immutable histories; revalidating
+    # thousands of growing prefixes made the 60-day backtest quadratic.
+    if not _valid_series(c15) or not _valid_series(c60):
+        raise ValueError("invalid 15m or 1h backtest candle history")
+    if len(c30) >= 3 and not _valid_series(c30):
+        raise ValueError("invalid 30m backtest candle history")
     trades: list[Trade] = []
     i = 200
     # Full 16-bar forward window is required for every horizon comparison.
@@ -193,7 +202,8 @@ def simulate_symbol(
         if rejection_counts is not None:
             rejection_counts["EVALUATIONS"] = rejection_counts.get("EVALUATIONS", 0) + 1
         candidate = evaluate_hsltc(
-            c15[: i + 1], available30, available60, diagnostics=strategy_reasons
+            c15[: i + 1], available30, available60,
+            diagnostics=strategy_reasons, _prevalidated=True,
         )
         if candidate is None:
             if rejection_counts is not None:
