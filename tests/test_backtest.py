@@ -577,3 +577,11 @@ def test_adaptive_exit_report_has_chronological_oos_and_group_breakdowns():
     assert set(validation["out_of_sample_adaptive_exit_by_symbol"]) == {"BTCUSDT", "ETHUSDT"}
     assert set(validation["out_of_sample_adaptive_exit_by_direction"]) == {"LONG", "SHORT"}
     assert set(validation["out_of_sample_adaptive_exit_by_timeframe"]) == {"15m", "30m"}
+
+
+def test_adaptive_time_exit_rejects_missing_post_entry_candles():
+    from hamir_ai.backtest import _simulate_adaptive_time_exit
+    with pytest.raises(ValueError, match="post-entry candle"):
+        _simulate_adaptive_time_exit(
+            [], 0, "LONG", 100, 99, 101, fee_bps=0, slippage_bps=0
+        )
