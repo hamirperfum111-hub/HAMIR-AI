@@ -630,3 +630,21 @@ def test_15m_backtest_excludes_tail_entries_without_full_sixteen_bar_horizon(mon
     monkeypatch.setattr(module, "evaluate_hsltc", candidate)
     assert simulate_symbol("TEST", c15, c30, c60) == []
     assert calls == []
+
+
+def test_metrics_disclose_that_drawdown_is_not_a_portfolio_estimate():
+    sample = Trade(
+        symbol="TEST", side="LONG", score=80, setup_type="TEST", reasons=(),
+        signal_time=100, entry_time=200, entry=100, stop=99,
+        tp1=101, tp2=102, tp3=103,
+        tp1_outcome="TIME", tp1_net_return_pct=-0.1,
+        tp2_outcome="TIME", tp2_net_return_pct=-0.1,
+        tp3_outcome="TIME", tp3_net_return_pct=-0.1,
+        horizon_scenarios={"4": {"tp1": {
+            "outcome": "TIME", "net_return_pct": -0.1
+        }}},
+    )
+    report = metrics([sample])
+    assert "not portfolio drawdown" in report["drawdown_interpretation"]
+    assert report["tp1_scenario"]["drawdown_is_sequential_trade_proxy"] is True
+    assert report["holding_horizon_research"]["4"]["tp1"]["drawdown_is_sequential_trade_proxy"] is True
