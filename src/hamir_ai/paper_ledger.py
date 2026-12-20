@@ -130,6 +130,15 @@ class PaperLedger:
                         status = "SL"
                     elif target_hit:
                         exit_price, status = trade["tp1"], "TP"
+                    entry = float(trade["entry"])
+                    if side == "LONG":
+                        adverse_pct = max(0.0, (entry - float(bar.low)) / entry * 100)
+                        favorable_pct = max(0.0, (float(bar.high) - entry) / entry * 100)
+                    else:
+                        adverse_pct = max(0.0, (float(bar.high) - entry) / entry * 100)
+                        favorable_pct = max(0.0, (entry - float(bar.low)) / entry * 100)
+                    mae_pct = max(float(trade["mae_pct"] or 0), adverse_pct)
+                    mfe_pct = max(float(trade["mfe_pct"] or 0), favorable_pct)
                     bars_held = trade["bars_held"] + 1
                     if status is None and bars_held >= max_hold_bars:
                         exit_price, status = bar.close, "TIME"
