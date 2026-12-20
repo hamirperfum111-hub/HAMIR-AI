@@ -549,3 +549,31 @@ def test_adaptive_exit_research_is_separate_from_live_target_metrics():
     assert report["status"] == "RESEARCH_ONLY_NOT_LIVE"
     assert report["early_exit_count"] == 1
     assert report["trades"] == 1
+
+
+def test_adaptive_exit_report_has_chronological_oos_and_group_breakdowns():
+    from hamir_ai.backtest import metrics
+    sample = []
+    for index in range(10):
+        sample.append(Trade(
+            symbol="BTCUSDT" if index % 2 == 0 else "ETHUSDT",
+            side="LONG" if index % 2 == 0 else "SHORT",
+            score=80, setup_type="TEST", reasons=(),
+            signal_time=100 + index * 100, entry_time=200 + index * 100,
+            entry=100, stop=99, tp1=101, tp2=102, tp3=103,
+            tp1_outcome="TIME", tp1_net_return_pct=-0.1,
+            tp2_outcome="TIME", tp2_net_return_pct=-0.1,
+            tp3_outcome="TIME", tp3_net_return_pct=-0.1,
+            timeframe="15m" if index % 2 == 0 else "30m",
+            adaptive_exit_scenario={
+                "outcome": "EXIT", "reason": "NO_FAVORABLE_PROGRESS",
+                "net_return_pct": 0.05 if index >= 7 else -0.02,
+                "bars_to_exit": 4,
+            },
+        ))
+    report = metrics(sample)
+    validation = report["chronological_validation"]
+    assert validation["out_of_sample_adaptive_exit_research"]["trades"] == 3
+    assert set(validation["out_of_sample_adaptive_exit_by_symbol"]) == {"BTCUSDT", "ETHUSDT"}
+    assert set(validation["out_of_sample_adaptive_exit_by_direction"]) == {"LONG", "SHORT"}
+    assert set(validation["out_of_sample_adaptive_exit_by_timeframe"]) == {"15m", "30m"}
