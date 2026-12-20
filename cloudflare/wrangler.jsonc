@@ -9,10 +9,11 @@
     "REPO_NAME": "HAMIR-AI",
     "WEBAPP_URL": "https://hamirperfum111-hub.github.io/HAMIR-AI/"
   },
-  "kv_namespaces": [
+  "d1_databases": [
     {
       "binding": "UPDATES",
-      "id": "REPLACE_WITH_UPDATES_KV_NAMESPACE_ID"
+      "database_name": "hamir-sniper-updates",
+      "database_id": "REPLACE_WITH_UPDATES_D1_DATABASE_ID"
     }
   ]
 }
