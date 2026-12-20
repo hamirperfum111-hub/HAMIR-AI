@@ -119,3 +119,28 @@ jobs:
           PY
           npx wrangler secret bulk /tmp/hamir-worker-secrets.json
           rm -f /tmp/hamir-worker-secrets.json
+
+      - name: Register Telegram webhook on the deployed Worker
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_WEBHOOK_URL: ${{ secrets.TELEGRAM_WEBHOOK_URL }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+        run: |
+          test -n "$TELEGRAM_BOT_TOKEN"
+          test -n "$TELEGRAM_WEBHOOK_SECRET"
+          case "$TELEGRAM_WEBHOOK_URL" in
+            */webhook) ;;
+            *) echo "TELEGRAM_WEBHOOK_URL must end with /webhook"; exit 1 ;;
+          esac
+          payload="$(python -c 'import json,os; print(json.dumps({
+            "url": os.environ["TELEGRAM_WEBHOOK_URL"],
+            "secret_token": os.environ["TELEGRAM_WEBHOOK_SECRET"],
+            "allowed_updates": ["message", "callback_query"],
+            "drop_pending_updates": False
+          }))')"
+          response="$(curl --fail-with-body --silent --show-error \
+            --request POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
+            --header "Content-Type: application/json" --data "$payload")"
+          echo "$response"
+          python -c 'import json,sys; result=json.loads(sys.argv[1]); assert result.get("ok") is True, result' "$response"
+
