@@ -2,11 +2,38 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "./worker.js";
 
-class FakeKV {
+class FakeD1 {
   constructor() { this.values = new Map(); }
-  async get(key) { return this.values.get(key) ?? null; }
-  async put(key, value) { this.values.set(key, value); }
-  async delete(key) { this.values.delete(key); }
+  prepare(sql) {
+    const db = this;
+    return {
+      bind(...values) {
+        return {
+          async run() {
+            if (sql.startsWith("INSERT OR IGNORE")) {
+              const [id, receivedAt] = values;
+              if (db.values.has(id)) return { success: true, meta: { changes: 0 } };
+              db.values.set(id, { status: "processing", received_at: receivedAt });
+              return { success: true, meta: { changes: 1 } };
+            }
+            if (sql.startsWith("UPDATE telegram_updates SET status = 'done'")) {
+              const [completedAt, id] = values;
+              const row = db.values.get(id);
+              if (row) Object.assign(row, { status: "done", completed_at: completedAt });
+              return { success: true, meta: { changes: row ? 1 : 0 } };
+            }
+            if (sql.startsWith("UPDATE telegram_updates SET status = 'failed'")) {
+              const [completedAt, error, id] = values;
+              const row = db.values.get(id);
+              if (row) Object.assign(row, { status: "failed", completed_at: completedAt, error });
+              return { success: true, meta: { changes: row ? 1 : 0 } };
+            }
+            return { success: true, meta: { changes: 0 } };
+          },
+        };
+      },
+    };
+  }
 }
 
 function env() {
@@ -18,7 +45,7 @@ function env() {
     REPO_OWNER: "hamirperfum111-hub",
     REPO_NAME: "HAMIR-AI",
     WEBAPP_URL: "https://example.pages.dev/",
-    UPDATES: new FakeKV(),
+    UPDATES: new FakeD1(),
   };
 }
 
@@ -129,7 +156,7 @@ test("admin Mini App report action dispatches a report workflow", async () => {
   }
 });
 
-test("duplicate Telegram update is handled only once", async () => {
+test("duplicate Telegram update is handled only once using the D1 primary key", async () => {
   const originalFetch = globalThis.fetch;
   let dispatches = 0;
   globalThis.fetch = async (url, options) => {
@@ -193,4 +220,37 @@ test("admin scan commands are private-chat only", async () => {
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test("failed Telegram update remains claimed so retries cannot repeat a dispatch", async () => {
+  const originalFetch = globalThis.fetch;
+  let dispatches = 0;
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes("api.github.com")) {
+      dispatches += 1;
+      return new Response("workflow unavailable", { status: 503 });
+    }
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const e = env();
+    const update = {
+      update_id: 17,
+      message: { from: { id: 12345 }, chat: { id: 777, type: "private" }, text: "/scan" },
+    };
+    assert.equal((await worker.fetch(request(update), e)).status, 200);
+    assert.equal((await worker.fetch(request(update), e)).status, 200);
+    assert.equal(dispatches, 1);
+    assert.equal(e.UPDATES.values.get(17).status, "failed");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("webhook fails closed when D1 storage is unavailable", async () => {
+  const e = env();
+  e.UPDATES = undefined;
+  const response = await worker.fetch(request({ update_id: 18 }), e);
+  assert.equal(response.status, 503);
 });

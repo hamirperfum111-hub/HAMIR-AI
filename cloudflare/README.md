@@ -4,7 +4,7 @@ This Worker replaces the unavailable always-on polling process for Telegram comm
 
 ## Free-tier design
 
-- Cloudflare Workers Free currently includes 100,000 requests/day and 10 ms CPU time per invocation. This webhook performs only authentication, routing, KV deduplication and API dispatch.
+- Cloudflare Workers Free includes 100,000 requests/day and 10 ms CPU time per invocation. D1 Free includes 5 million rows read/day, 100,000 rows written/day, and 5 GB total storage. This webhook performs only authentication, routing, atomic update-ID claims and API dispatch.
 - Cloudflare advertises a free Workers signup with no credit card required.
 - Telegram signals remain blocked by `TELEGRAM_STRATEGY_APPROVED`; the Worker never changes that gate.
 - No exchange trade, transfer or withdrawal permission is used.
@@ -16,14 +16,14 @@ Official references:
 
 ## Mobile-friendly deployment through GitHub Actions
 
-If you are using a phone and do not have a terminal, use the repository workflows after merging this feature to `main`:
+If you are using a phone and do not have a terminal, use the repository workflows already available in `main`:
 
-1. In Cloudflare, create a KV namespace named `UPDATES` and copy its namespace ID.
-2. Create a Cloudflare API token scoped to this account with Workers Scripts **Edit** and Workers KV Storage **Edit**.
+1. In Cloudflare, open **Workers & Pages → D1 SQL Database → Create database**, name it `hamir-sniper-updates`, and copy its database ID. The Free plan includes D1; no paid plan or card is required.
+2. Create a Cloudflare API token scoped to this account with Workers Scripts **Edit** and D1 **Edit**.
 3. In GitHub repository Settings → Secrets and variables → Actions, add:
    - `CLOUDFLARE_API_TOKEN`
    - `CLOUDFLARE_ACCOUNT_ID`
-   - `CLOUDFLARE_KV_NAMESPACE_ID`
+   - `CLOUDFLARE_D1_DATABASE_ID`
    - `GH_DISPATCH_TOKEN` (fine-grained token limited to this repository with Actions: Read and write)
    - `TELEGRAM_WEBHOOK_SECRET` (random 64-character hex value)
    Existing `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_IDS` secrets are reused.
@@ -40,16 +40,16 @@ The deploy workflow uploads the four Worker secrets from GitHub Actions to Cloud
 
 Use the Free plan. No paid Worker plan is needed.
 
-### 2. Create the update-deduplication KV namespace
+### 2. Create the update-deduplication D1 database
 
 From this directory:
 
 ```bash
 npx wrangler login
-npx wrangler kv namespace create UPDATES
+npx wrangler d1 create hamir-sniper-updates
 ```
 
-Copy the returned namespace ID into `wrangler.jsonc`, replacing `REPLACE_WITH_UPDATES_KV_NAMESPACE_ID`.
+Copy the returned database ID into GitHub Actions secret `CLOUDFLARE_D1_DATABASE_ID`. The deploy workflow injects it into `wrangler.jsonc` and applies `schema.sql` automatically.
 
 ### 3. Deploy the Worker
 
@@ -100,7 +100,7 @@ Check the Worker health URL in a browser. Then open the bot in Telegram and send
 - `/report`: admin-only; runs the paper monitor and returns its report.
 - The Mini App's `scan`, `status`, and `report` actions use the same permission checks.
 
-The Worker deduplicates Telegram update IDs in KV for 24 hours. Admin commands are checked against `TELEGRAM_ADMIN_IDS` before a GitHub workflow can be dispatched.
+The Worker claims each Telegram `update_id` using a unique D1 primary key before processing it. Duplicate deliveries cannot dispatch the same update twice; failed updates remain recorded so Telegram retries do not repeat a partially completed admin action. A user can explicitly send the command again. Admin commands are checked against `TELEGRAM_ADMIN_IDS` before a GitHub workflow can be dispatched.
 
 ## Important boundaries
 
