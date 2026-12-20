@@ -33,7 +33,7 @@ def test_stop_first_on_same_bar_and_gap_is_recorded(tmp_path):
     assert report["stop_gaps"] == 1
     assert report["same_bar_collisions"] == 1
     stop = db.export_records()[0]
-    assert stop["stop_reason"] == "GAP_THROUGH"
+    assert stop["stop_reason"] == "STOP_GAP"
     assert stop["max_favorable_r"] == pytest.approx(1.2)
     assert stop["max_adverse_r"] == pytest.approx(1.5)
 
@@ -126,7 +126,7 @@ def test_ordinary_stop_touch_has_distinct_reason_and_excursion_metrics(tmp_path)
     db.process_candles("ETHUSDT", [candle(1800, 100, 100.4, 98.9, 99.2)])
     record = db.export_records()[0]
     assert record["status"] == "SL"
-    assert record["stop_reason"] == "ORDINARY_STOP_TOUCH"
+    assert record["stop_reason"] == "NO_FOLLOW_THROUGH"
     assert record["stop_gap"] == 0
     assert record["same_bar_collision"] == 0
     assert record["max_favorable_r"] == pytest.approx(0.4)
@@ -162,3 +162,21 @@ def test_legacy_paper_database_is_migrated_without_losing_rows(tmp_path):
     assert record["max_favorable_r"] == 0
     assert record["max_adverse_r"] == 0
     assert record["stop_reason"] is None
+
+
+def test_stop_audit_classifies_immediate_and_favorable_then_reversal(tmp_path):
+    immediate = ledger(tmp_path / "immediate")
+    immediate.record_signal(
+        symbol="AAAUSDT", side="LONG", setup_type="SWEEP_FVG",
+        signal_time=900, entry=100, stop=99, targets=(102, 103, 104),
+    )
+    immediate.process_candles("AAAUSDT", [candle(1800, 100, 100.1, 98.9, 99)])
+    assert immediate.export_records()[0]["stop_reason"] == "IMMEDIATE_ADVERSE_INVALIDATION"
+
+    reversal = ledger(tmp_path / "reversal")
+    reversal.record_signal(
+        symbol="BBBUSDT", side="LONG", setup_type="SWEEP_FVG",
+        signal_time=900, entry=100, stop=99, targets=(102, 103, 104),
+    )
+    reversal.process_candles("BBBUSDT", [candle(1800, 100, 100.7, 98.9, 99.2)])
+    assert reversal.export_records()[0]["stop_reason"] == "FAVORABLE_THEN_REVERSAL"
