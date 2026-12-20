@@ -118,7 +118,7 @@ def test_30m_short_is_rejected_when_15m_structure_is_still_rising(monkeypatch):
     fake_setup = _Setup("SHORT", 210, 212, 106.0, 107.0, 107.5)
     monkeypatch.setattr(
         strategy, "_find_liquidity_setup",
-        lambda candles, _atr_value: fake_setup if candles is bars30 else None,
+        lambda candles, _atr_value, **kwargs: fake_setup if candles is bars30 else None,
     )
     monkeypatch.setattr(strategy, "_has_post_sweep_structure_break", lambda candles, setup: True)
     diagnostics = []
