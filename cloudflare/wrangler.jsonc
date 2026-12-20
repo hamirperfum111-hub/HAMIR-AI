@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hamir-sniper-telegram-webhook",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-20",
+  "observability": { "enabled": true },
+  "vars": {
+    "REPO_OWNER": "hamirperfum111-hub",
+    "REPO_NAME": "HAMIR-AI",
+    "WEBAPP_URL": "https://hamirperfum111-hub.github.io/HAMIR-AI/"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "UPDATES",
+      "id": "REPLACE_WITH_UPDATES_KV_NAMESPACE_ID"
+    }
+  ]
+}

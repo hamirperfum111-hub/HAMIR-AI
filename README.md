@@ -57,9 +57,15 @@ GitHub Actions runs unit tests, read-only market/candle checks, and historical b
 
 A polling bot is available with `python -m hamir_ai.telegram_bot` (or `hamir-telegram`). It provides /start, /status, /scan and /report, plus a Telegram Mini App dashboard. The Mini App is served from GitHub Pages at `https://hamirperfum111-hub.github.io/HAMIR-AI/`; the `Deploy HAMIR Telegram Mini App` workflow publishes `webapp/`. If Pages has not been enabled automatically, set Repository Settings → Pages → Build and deployment → Source to GitHub Actions. The bot's default `TELEGRAM_WEBAPP_URL` points to this page. Mini App actions are passed back to the bot and privileged actions are restricted to Telegram user IDs listed in `TELEGRAM_ADMIN_IDS`. Market scan remains read-only. The bot does not place orders and does not publish to the channel; `TELEGRAM_PUBLISH_ENABLED` defaults to false and a separate `TELEGRAM_STRATEGY_APPROVED=true` gate is required.
 
+### Free webhook deployment (no paid worker)
+
+For a free Telegram command endpoint, use the Cloudflare Worker webhook in [cloudflare/README.md](cloudflare/README.md). It serves `/start`, `/status`, the Telegram Mini App actions, and admin-only `/scan` and `/report` by dispatching GitHub Actions. Cloudflare advertises a free Workers signup without a credit card; current Free limits are 100,000 requests/day and 10 ms CPU per invocation. The webhook does not run the strategy or place orders.
+
+The Worker requires a Cloudflare KV namespace, a scoped Cloudflare API token, and a fine-grained GitHub token with Actions write permission. The GitHub Actions deployment and webhook-registration workflows are included. No token values should be committed or shared in chat.
+
 ### Deploy as a persistent worker
 
-The repository includes a Dockerfile and Render Blueprint. Deploy the repository as a background worker, then set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_IDS` in the host's secret environment. Configure TheTrueTrade API credentials only if required for read-only market-data routes. Do not enable trade or withdrawal permissions. A successful GitHub Actions run does not mean the persistent Telegram worker has been deployed; deployment health must be verified separately.
+The repository includes a Dockerfile and Render Blueprint for a persistent polling worker; Render's background-worker deployment is not the free/no-card path. Prefer the Cloudflare webhook option above when staying on the free tier. If a polling worker is used, set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_IDS` in its secret environment. Configure TheTrueTrade API credentials only if required for read-only market-data routes. Do not enable trade or withdrawal permissions. A successful GitHub Actions run does not mean the persistent Telegram worker has been deployed; deployment health must be verified separately.
 
 
 ## Telegram gold news
