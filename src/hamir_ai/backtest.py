@@ -9,6 +9,7 @@ import asyncio
 from bisect import bisect_right
 import json
 import logging
+import os
 import time
 from dataclasses import asdict, dataclass, field
 
@@ -871,6 +872,7 @@ async def run_live_historical_backtest() -> dict:
     selected_symbols = {c.market_symbol for c in (*majors, *memes, *alts)}
     candidates = [c for c in liquid if c.market_symbol in selected_symbols]
     now = int(time.time())
+    research_5m_enabled = os.getenv("HAMIR_BACKTEST_5M_RESEARCH", "").strip().lower() in {"1", "true", "yes", "on"}
     all_trades: list[Trade] = []
     research_5m_trades: list[Trade] = []
     errors = []
@@ -880,11 +882,13 @@ async def run_live_historical_backtest() -> dict:
 
     async def load_symbol_history(contract):
         symbol = contract.market_symbol
-        target_history = {"5": 17280, "15": 5760, "30": 2880, "60": 1440}
+        target_history = {"15": 5760, "30": 2880, "60": 1440}
+        if research_5m_enabled:
+            target_history["5"] = 17280
         try:
             async with history_semaphore:
-                # Fetch the isolated 5m research series alongside production context.
-                resolutions = ("5", "15", "30", "60")
+                # The expensive 60-day 5m branch is opt-in and remains research-only.
+                resolutions = ("5", "15", "30", "60") if research_5m_enabled else ("15", "30", "60")
                 values = await asyncio.gather(*(
                     fetch_history(client, symbol, resolution, target_history[resolution], now)
                     for resolution in resolutions
@@ -913,9 +917,10 @@ async def run_live_historical_backtest() -> dict:
         all_trades.extend(simulate_symbol(
             symbol, histories["15"], histories["30"], histories["60"]
         ))
-        research_5m_trades.extend(simulate_5m_research(
-            symbol, histories["5"], histories["15"], histories["30"], histories["60"]
-        ))
+        if research_5m_enabled:
+            research_5m_trades.extend(simulate_5m_research(
+                symbol, histories["5"], histories["15"], histories["30"], histories["60"]
+            ))
     return {
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
         "mode": "historical_read_only_paper_backtest",
@@ -943,8 +948,9 @@ async def run_live_historical_backtest() -> dict:
         "metrics": metrics(all_trades),
         "trades": [asdict(t) for t in all_trades],
         "research_5m": {
-            "status": "research_only_not_used_for_live_signals",
-            "history_bars_per_symbol": 17280,
+            "status": "research_only_not_used_for_live_signals" if research_5m_enabled else "disabled_by_default_enable_with_HAMIR_BACKTEST_5M_RESEARCH=true",
+            "enabled": research_5m_enabled,
+            "history_bars_per_symbol": 17280 if research_5m_enabled else 0,
             "approximate_history_days": 60,
             "entry": "next 5m candle open with adverse slippage",
             "context": "latest fully closed 1h bias, fallback to 30m then 15m",
