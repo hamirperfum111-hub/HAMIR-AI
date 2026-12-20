@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup, Update, WebAppInfo
@@ -135,7 +136,19 @@ async def _status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text(await _status_text())
 
 
-async def _scan_market() -> tuple[list[str], str]:
+def normalize_requested_symbols(symbols: list[str] | None) -> set[str] | None:
+    """Validate an optional user-selected USDT universe; None means top-volume scan."""
+    if symbols is None or symbols == []:
+        return None
+    if not isinstance(symbols, list) or len(symbols) > MAX_SCAN_SYMBOLS:
+        raise ValueError("at most 60 selected symbols are allowed")
+    normalized = {str(item).strip().upper() for item in symbols}
+    if any(not re.fullmatch(r"[A-Z0-9]{2,16}USDT", item) for item in normalized):
+        raise ValueError("selected symbols must be valid USDT perpetual symbols")
+    return normalized
+
+
+async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool = False) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
         api_key=settings.t3_api_key,
@@ -143,6 +156,13 @@ async def _scan_market() -> tuple[list[str], str]:
     )
     now = int(time.time())
     contracts = await client.get_contracts()
+    requested = normalize_requested_symbols(selected_symbols)
+    missing_symbols: set[str] = set()
+    if requested is not None:
+        contracts = [c for c in contracts if c.market_symbol.upper() in requested]
+        missing_symbols = requested - {c.market_symbol.upper() for c in contracts}
+        if not contracts:
+            return [], "هیچ‌یک از نمادهای انتخاب‌شده در بازار فیوچرز قابل‌دسترسی نیستند."
     ranked = sorted(
         (c for c in contracts if c.target_volume and c.target_volume > 0),
         key=lambda c: c.target_volume or 0,
@@ -151,8 +171,10 @@ async def _scan_market() -> tuple[list[str], str]:
     # Gold-linked instruments are a dedicated universe and must not disappear
     # merely because their reported volume ranks below crypto contracts.
     gold_contracts = [c for c in contracts if c.market_symbol in {"XAUUSDT", "PAXGUSDT"}]
-    liquid_by_symbol = {c.market_symbol: c for c in [*ranked[:MAX_SCAN_SYMBOLS], *gold_contracts]}
+    liquid_by_symbol = {c.market_symbol: c for c in ([*ranked, *gold_contracts] if requested is not None else [*ranked[:MAX_SCAN_SYMBOLS], *gold_contracts])}
     liquid = list(liquid_by_symbol.values())
+    if requested is not None:
+        liquid = [c for c in liquid if c.market_symbol.upper() in requested]
     semaphore = asyncio.Semaphore(2)
 
     async def enrich(contract):
@@ -279,8 +301,8 @@ async def _scan_market() -> tuple[list[str], str]:
             stop=stop,
             targets=targets,
         )
-        return (
-            f"{contract.market_symbol} | {candidate.side}\n"
+        return (candidate.score, (
+            f"{contract.market_symbol} | {candidate.side} | Score: {candidate.score}\n"
             f"Entry (order book): {entry:.8g}\n"
             f"SL: {stop:.8g}\n"
             f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in targets) + "\n"
@@ -288,18 +310,26 @@ async def _scan_market() -> tuple[list[str], str]:
             + (f"Gold session (Tehran): {session_context(now)['active_label']}\n" if is_gold else "")
             + (f"Gold macro: {macro.bias} | {macro.status} | {macro.event_name}\n" if macro is not None else "")
             + f"Signal candle: {signal_candle_time}"
-        )
+        ))
 
     results = await asyncio.gather(*(evaluate(c) for c in selected), return_exceptions=True)
-    signals = [item for item in results if isinstance(item, str)]
+    ranked_signals = [item for item in results if isinstance(item, tuple) and len(item) == 2]
+    ranked_signals.sort(key=lambda item: item[0], reverse=True)
+    if smart:
+        ranked_signals = ranked_signals[:5]
+    signals = [message for _, message in ranked_signals]
     errors = sum(isinstance(item, Exception) for item in results)
-    if not signals:
+    if smart and ranked_signals:
+        summary = "بهترین فرصت‌های تأییدشده بر اساس امتیاز موتور (حداکثر ۵ نماد):\n\n" + "\n\n".join(signals)
+    elif not signals:
         summary = (
             f"اسکن {len(selected)} نماد واجد شرایط انجام شد؛ ستاپ تأییدشده‌ای وجود ندارد.\n"
             "هیچ سیگنالی صادر یا به کانال ارسال نشد."
         )
     else:
         summary = "نتیجه اسکن آزمایشی (بدون انتشار):\n\n" + "\n\n".join(signals)
+    if missing_symbols:
+        summary += "\nنمادهای در دسترس نبودند: " + ", ".join(sorted(missing_symbols))
     if rejection_counts:
         top_reasons = sorted(rejection_counts.items(), key=lambda item: (-item[1], item[0]))[:5]
         summary += "\nدلایل اصلی رد سیگنال: " + " | ".join(
@@ -343,12 +373,18 @@ def _paper_report_text(report: dict) -> str:
                 f"{symbol}: باز {item['open']} | TP {item['tp']} | SL {item['sl']} | TIME {item['time']} | میانگین {avg}"
             )
     gold_section = "\n".join(gold_lines) if gold_lines else "هنوز معامله آزمایشی برای طلا ثبت نشده است."
+    stop_lines = [
+        f"{reason}: {item['count']} | MFE میانگین {item['avg_mfe_r']:.2f}R | MAE میانگین {item['avg_mae_r']:.2f}R"
+        for reason, item in report.get("stop_diagnostics", {}).items()
+    ]
+    stop_section = "\n".join(stop_lines) if stop_lines else "هنوز استاپی برای تحلیل ثبت نشده است."
     return (
         "📊 گزارش معاملات آزمایشی Hamir Sniper\n"
         f"باز: {report['open']} | TP: {report['tp']} | SL: {report['sl']} | TIME: {report['time']}\n"
         f"خروج مثبت: {report['net_positive']} | خروج منفی: {report['net_negative']}\n"
         f"میانگین بازده خالص معاملات بسته‌شده: {mean_text}\n"
         f"گپ استاپ: {report['stop_gaps']} | برخورد هم‌زمان SL/TP: {report['same_bar_collisions']}\n"
+        "علت‌یابی استاپ و MFE/MAE:\n" + stop_section + "\n"
         "🥇 گزارش اختصاصی طلا:\n" + gold_section + "\n"
         "این گزارش paper است؛ سفارش واقعی ارسال نمی‌شود."
     )

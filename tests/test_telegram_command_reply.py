@@ -7,12 +7,16 @@ import hamir_ai.telegram_command_reply as reply
 
 def test_scan_command_sends_private_scan_summary(monkeypatch):
     sent = []
-    async def scan():
+    async def scan(selected_symbols=None, *, smart=False):
+        assert selected_symbols == ["BTCUSDT"]
+        assert smart is True
         return [], "scan summary"
     async def send(chat_id, message):
         sent.append((chat_id, message))
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "777")
     monkeypatch.setenv("TELEGRAM_COMMAND", "scan")
+    monkeypatch.setenv("TELEGRAM_SCAN_MODE", "smart")
+    monkeypatch.setenv("TELEGRAM_SELECTED_SYMBOLS", '["BTCUSDT"]')
     monkeypatch.setattr(reply, "_scan_market", scan)
     monkeypatch.setattr(reply, "_send", send)
 

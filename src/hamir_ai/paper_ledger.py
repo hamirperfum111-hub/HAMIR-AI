@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS paper_trades (
     last_processed_time INTEGER NOT NULL DEFAULT 0,
     stop_gap INTEGER NOT NULL DEFAULT 0,
     same_bar_collision INTEGER NOT NULL DEFAULT 0,
+    max_favorable_r REAL NOT NULL DEFAULT 0,
+    max_adverse_r REAL NOT NULL DEFAULT 0,
+    stop_reason TEXT,
     UNIQUE(symbol, side, signal_time)
 );
 CREATE INDEX IF NOT EXISTS idx_paper_status_symbol
@@ -44,6 +47,15 @@ class PaperLedger:
             Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
             db.executescript(SCHEMA)
+            existing = {row["name"] for row in db.execute("PRAGMA table_info(paper_trades)")}
+            migrations = {
+                "max_favorable_r": "ALTER TABLE paper_trades ADD COLUMN max_favorable_r REAL NOT NULL DEFAULT 0",
+                "max_adverse_r": "ALTER TABLE paper_trades ADD COLUMN max_adverse_r REAL NOT NULL DEFAULT 0",
+                "stop_reason": "ALTER TABLE paper_trades ADD COLUMN stop_reason TEXT",
+            }
+            for column, statement in migrations.items():
+                if column not in existing:
+                    db.execute(statement)
 
     def _connect(self):
         db = sqlite3.connect(self.db_path, timeout=15)
@@ -87,6 +99,17 @@ class PaperLedger:
                     if ts <= trade["last_processed_time"]:
                         continue
                     side = trade["side"]
+                    risk = abs(float(trade["entry"]) - float(trade["stop"]))
+                    if risk <= 0:
+                        continue
+                    if side == "LONG":
+                        favorable_r = (float(bar.high) - float(trade["entry"])) / risk
+                        adverse_r = (float(trade["entry"]) - float(bar.low)) / risk
+                    else:
+                        favorable_r = (float(trade["entry"]) - float(bar.low)) / risk
+                        adverse_r = (float(bar.high) - float(trade["entry"])) / risk
+                    max_favorable_r = max(float(trade["max_favorable_r"]), favorable_r, 0.0)
+                    max_adverse_r = max(float(trade["max_adverse_r"]), adverse_r, 0.0)
                     stop_hit = bar.low <= trade["stop"] if side == "LONG" else bar.high >= trade["stop"]
                     target_hit = bar.high >= trade["tp1"] if side == "LONG" else bar.low <= trade["tp1"]
                     status = None
@@ -104,28 +127,73 @@ class PaperLedger:
                         exit_price, status = bar.close, "TIME"
                     if status is None:
                         db.execute(
-                            "UPDATE paper_trades SET bars_held=?,last_processed_time=? WHERE id=?",
-                            (bars_held, ts, trade["id"]),
+                            """UPDATE paper_trades SET bars_held=?,last_processed_time=?,
+                            max_favorable_r=?,max_adverse_r=? WHERE id=?""",
+                            (bars_held, ts, max_favorable_r, max_adverse_r, trade["id"]),
                         )
                         trade = dict(trade)
                         trade["bars_held"] = bars_held
                         trade["last_processed_time"] = ts
+                        trade["max_favorable_r"] = max_favorable_r
+                        trade["max_adverse_r"] = max_adverse_r
                         continue
                     direction = 1 if side == "LONG" else -1
                     fill = exit_price * (1 - slippage_bps_per_side / 10000 if side == "LONG"
                                          else 1 + slippage_bps_per_side / 10000)
                     net = direction * (fill - trade["entry"]) / trade["entry"] * 100
                     net -= 2 * fee_bps_per_side / 100
+                    mfe_r = max_favorable_r
+                    stop_reason = (
+                        "STOP_GAP" if gap else
+                        "SAME_BAR_AMBIGUITY" if collision else
+                        "IMMEDIATE_ADVERSE_INVALIDATION" if status == "SL" and bars_held <= 1 and mfe_r < 0.25 else
+                        "FAVORABLE_THEN_REVERSAL" if status == "SL" and mfe_r >= 0.5 else
+                        "NO_FOLLOW_THROUGH" if status == "SL" else None
+                    )
                     db.execute(
                         """UPDATE paper_trades SET status=?,exit_time=?,exit_price=?,
                         net_return_pct=?,bars_held=?,last_processed_time=?,stop_gap=?,
-                        same_bar_collision=? WHERE id=?""",
+                        same_bar_collision=?,max_favorable_r=?,max_adverse_r=?,stop_reason=?
+                        WHERE id=?""",
                         (status, ts, exit_price, net, bars_held, ts, int(gap),
-                         int(collision), trade["id"]),
+                         int(collision), max_favorable_r, max_adverse_r, stop_reason, trade["id"]),
                     )
                     updated += 1
                     break
         return updated
+
+    def export_records(self, *, limit: int = 5000) -> list[dict]:
+        """Return a bounded, JSON-safe snapshot for the authenticated panel sync."""
+        if limit < 1 or limit > 10000:
+            raise ValueError("export limit must be between 1 and 10000")
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT id, symbol, side, setup_type, signal_time, entry, stop,
+                   tp1, tp2, tp3, status, exit_time, exit_price, net_return_pct,
+                   bars_held, stop_gap, same_bar_collision, max_favorable_r,
+                   max_adverse_r, stop_reason
+                   FROM paper_trades ORDER BY signal_time DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [
+            {
+                "signal_id": f"{row['symbol']}:{row['side']}:{row['signal_time']}",
+                "symbol": row["symbol"], "side": row["side"],
+                "setup_type": row["setup_type"], "signal_time": int(row["signal_time"]),
+                "entry": float(row["entry"]), "stop": float(row["stop"]),
+                "tp1": float(row["tp1"]), "tp2": float(row["tp2"]),
+                "tp3": float(row["tp3"]), "status": row["status"],
+                "exit_time": int(row["exit_time"]) if row["exit_time"] is not None else None,
+                "exit_price": float(row["exit_price"]) if row["exit_price"] is not None else None,
+                "net_return_pct": float(row["net_return_pct"]) if row["net_return_pct"] is not None else None,
+                "bars_held": int(row["bars_held"]), "stop_gap": int(row["stop_gap"]),
+                "same_bar_collision": int(row["same_bar_collision"]),
+                "max_favorable_r": float(row["max_favorable_r"]),
+                "max_adverse_r": float(row["max_adverse_r"]),
+                "stop_reason": row["stop_reason"],
+            }
+            for row in rows
+        ]
 
     def report(self) -> dict:
         with self._connect() as db:
@@ -141,6 +209,13 @@ class PaperLedger:
                 "SELECT SUM(stop_gap) AS gaps, SUM(same_bar_collision) AS collisions "
                 "FROM paper_trades WHERE status='SL'"
             ).fetchone()
+            stop_groups = db.execute(
+                """SELECT COALESCE(stop_reason, 'UNKNOWN') AS reason, COUNT(*) AS count,
+                   AVG(max_favorable_r) AS avg_mfe_r, AVG(max_adverse_r) AS avg_mae_r,
+                   SUM(stop_gap) AS gaps, SUM(same_bar_collision) AS collisions
+                   FROM paper_trades WHERE status='SL' GROUP BY COALESCE(stop_reason, 'UNKNOWN')
+                   ORDER BY count DESC"""
+            ).fetchall()
             grouped = db.execute(
                 """SELECT symbol,
                    SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open,
@@ -169,5 +244,15 @@ class PaperLedger:
             "mean_net_return_pct": round(sum(returns) / len(returns), 4) if returns else None,
             "stop_gaps": int(stop_meta["gaps"] or 0),
             "same_bar_collisions": int(stop_meta["collisions"] or 0),
+            "stop_diagnostics": {
+                row["reason"]: {
+                    "count": int(row["count"]),
+                    "avg_mfe_r": round(float(row["avg_mfe_r"] or 0), 4),
+                    "avg_mae_r": round(float(row["avg_mae_r"] or 0), 4),
+                    "gaps": int(row["gaps"] or 0),
+                    "collisions": int(row["collisions"] or 0),
+                }
+                for row in stop_groups
+            },
             "by_symbol": by_symbol,
         }

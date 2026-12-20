@@ -1,14 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import worker from "./worker.js";
 
 class FakeD1 {
-  constructor() { this.values = new Map(); }
+  constructor() { this.values = new Map(); this.sql = []; this.bindings = []; }
   prepare(sql) {
     const db = this;
+    db.sql.push(sql);
     return {
+      async all() { return { results: [] }; },
+      async first() { return {}; },
       bind(...values) {
+        db.bindings.push(values);
         return {
+          async first() { return {}; },
           async run() {
             if (sql.startsWith("INSERT OR IGNORE")) {
               const [id, receivedAt] = values;
@@ -28,7 +34,7 @@ class FakeD1 {
               if (row) Object.assign(row, { status: "failed", completed_at: completedAt, error });
               return { success: true, meta: { changes: row ? 1 : 0 } };
             }
-            return { success: true, meta: { changes: 0 } };
+            return { success: true, meta: { changes: 1 } };
           },
         };
       },
@@ -65,7 +71,7 @@ test("webhook rejects requests without Telegram secret", async () => {
   assert.equal(response.status, 401);
 });
 
-test("start sends panel web-app and admin action keyboards", async () => {
+test("start shows the exact private Live Signal, Verification and Support menu", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url, options) => {
@@ -78,9 +84,37 @@ test("start sends panel web-app and admin action keyboards", async () => {
       message: { from: { id: 12345 }, chat: { id: 777, type: "private" }, text: "/start" },
     }), env());
     assert.equal(response.status, 200);
-    assert.equal(calls.length, 2);
-    assert.equal(calls[0].body.reply_markup.keyboard[0][0].web_app.url, "https://example.pages.dev/");
-    assert.equal(calls[1].body.reply_markup.inline_keyboard[0][0].callback_data, "scan");
+    assert.equal(calls.length, 1);
+    const menu = calls[0].body.reply_markup.keyboard;
+    assert.equal(menu[0][0].text, "⚡ Live Signal");
+    assert.equal(menu[0][0].web_app.url, "https://example.pages.dev/?startapp=live");
+    assert.equal(menu[1][0].text, "🔐 Verification · Coming Soon");
+    assert.equal(menu[2][0].text, "🆘 Support");
+    assert.equal(calls[0].body.reply_markup.is_persistent, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Verification and Support reply-keyboard buttons have working handlers", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    for (const [update_id, text] of [
+      [101, "🔐 Verification · Coming Soon"],
+      [102, "🆘 Support"],
+    ]) {
+      await worker.fetch(request({
+        update_id,
+        message: { from: { id: 12345 }, chat: { id: 777, type: "private" }, text },
+      }), env());
+    }
+    assert.match(calls[0].body.text, /به‌زودی فعال/);
+    assert.equal(calls[1].body.reply_markup.inline_keyboard[0][0].url, "https://t.me/Hamir_Ai_signal");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -123,7 +157,7 @@ test("admin scan dispatches the GitHub workflow with the right chat and command"
     const dispatch = calls.find(call => call.url.includes("api.github.com"));
     assert.ok(dispatch);
     assert.deepEqual(JSON.parse(dispatch.options.body), {
-      ref: "main", inputs: { chat_id: "777", command: "scan" },
+      ref: "main", inputs: { chat_id: "777", command: "scan", selected_symbols: "[]", scan_mode: "manual" },
     });
   } finally {
     globalThis.fetch = originalFetch;
@@ -149,7 +183,7 @@ test("admin Mini App report action dispatches a report workflow", async () => {
     assert.equal(response.status, 200);
     const dispatch = calls.find(call => call.url.includes("api.github.com"));
     assert.deepEqual(JSON.parse(dispatch.options.body).inputs, {
-      chat_id: "777", command: "report",
+      chat_id: "777", command: "report", selected_symbols: "[]", scan_mode: "manual",
     });
   } finally {
     globalThis.fetch = originalFetch;
@@ -194,7 +228,7 @@ test("group /start does not send a private-only Web App keyboard", async () => {
       message: { from: { id: 12345 }, chat: { id: -100777, type: "group" }, text: "/start" },
     }), env());
     assert.equal(response.status, 200);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 1);
     assert.equal(calls[0].body.reply_markup, undefined);
   } finally {
     globalThis.fetch = originalFetch;
@@ -253,4 +287,193 @@ test("webhook fails closed when D1 storage is unavailable", async () => {
   e.UPDATES = undefined;
   const response = await worker.fetch(request({ update_id: 18 }), e);
   assert.equal(response.status, 503);
+});
+
+
+test("admin Mini App scan forwards selected symbols and smart mode", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), options });
+    if (String(url).includes("api.github.com")) return new Response(null, { status: 204 });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(request({
+      update_id: 19,
+      message: {
+        from: { id: 12345 }, chat: { id: 777, type: "private" },
+        web_app_data: { data: JSON.stringify({ action: "scan", mode: "smart", symbols: ["BTCUSDT", "ETHUSDT"] }) },
+      },
+    }), env());
+    assert.equal(response.status, 200);
+    const dispatch = calls.find(call => call.url.includes("api.github.com"));
+    assert.deepEqual(JSON.parse(dispatch.options.body).inputs, {
+      chat_id: "777", command: "scan",
+      selected_symbols: '["BTCUSDT","ETHUSDT"]', scan_mode: "smart",
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("panel ledger sync rejects an incorrect internal token", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/internal/paper-ledger", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Hamir-Internal-Token": "wrong" },
+    body: JSON.stringify({ signals: [] }),
+  }), env());
+  assert.equal(response.status, 401);
+});
+
+test("panel data API requires a valid Telegram Mini App signature", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/panel-data", {
+    method: "GET",
+  }), env());
+  assert.equal(response.status, 401);
+});
+
+
+test("internal panel ledger sync accepts validated paper records", async () => {
+  const e = env();
+  const response = await worker.fetch(new Request("https://worker.example/internal/paper-ledger", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Hamir-Internal-Token": "test-webhook-secret" },
+    body: JSON.stringify({ signals: [{
+      signal_id: "BTCUSDT:LONG:900", symbol: "BTCUSDT", side: "LONG",
+      setup_type: "SWEEP_FVG", signal_time: 900, entry: 100, stop: 99,
+      tp1: 101, tp2: 102, tp3: 103, status: "OPEN",
+      exit_time: null, exit_price: null, net_return_pct: null,
+      bars_held: 0, stop_gap: 0, same_bar_collision: 0,
+    }] }),
+  }), e);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, synced: 1 });
+});
+
+test("internal panel ledger sync rejects malformed signal records", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/internal/paper-ledger", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Hamir-Internal-Token": "test-webhook-secret" },
+    body: JSON.stringify({ signals: [{ symbol: "BTCUSDT", side: "BUY", status: "OPEN" }] }),
+  }), env());
+  assert.equal(response.status, 400);
+});
+
+
+function signedInitData(userId) {
+  const authDate = Math.floor(Date.now() / 1000);
+  const params = new URLSearchParams({
+    auth_date: String(authDate),
+    user: JSON.stringify({ id: userId, first_name: "Test" }),
+  });
+  const dataCheckString = Array.from(params.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => key + "=" + value)
+    .join("\n");
+  const secret = createHmac("sha256", "WebAppData").update("test-token").digest();
+  const hash = createHmac("sha256", secret).update(dataCheckString).digest("hex");
+  params.set("hash", hash);
+  return params.toString();
+}
+
+test("admin data API accepts signed admin Mini App data", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/admin-data", {
+    headers: { Authorization: "tma " + signedInitData(12345) },
+  }), env());
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.ok, true);
+  assert.equal(result.admin.user_id, "12345");
+});
+
+test("admin data API denies a signed non-admin user", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/admin-data", {
+    headers: { Authorization: "tma " + signedInitData(99999) },
+  }), env());
+  assert.equal(response.status, 403);
+});
+
+
+test("signed admin can block a registered panel user", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/admin-user", {
+    method: "POST",
+    headers: {
+      Authorization: "tma " + signedInitData(12345),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ user_id: "77777", blocked: true }),
+  }), env());
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, updated: 1 });
+});
+
+test("signed non-admin cannot change panel user access", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/admin-user", {
+    method: "POST",
+    headers: {
+      Authorization: "tma " + signedInitData(99999),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ user_id: "77777", blocked: true }),
+  }), env());
+  assert.equal(response.status, 403);
+});
+
+
+test("internal paper ledger sync stores stop reason and R excursion metrics", async () => {
+  const e = env();
+  const response = await worker.fetch(new Request("https://worker.example/internal/paper-ledger", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "X-Hamir-Internal-Token": "test-webhook-secret",
+    },
+    body: JSON.stringify({
+      signals: [{
+        signal_id: "BTCUSDT:SHORT:123",
+        symbol: "BTCUSDT", side: "SHORT", setup_type: "SWEEP_FVG",
+        signal_time: 123, entry: 100, stop: 101, tp1: 99, tp2: 98, tp3: 97,
+        status: "SL", exit_time: 456, exit_price: 101, net_return_pct: -1.2,
+        bars_held: 2, stop_gap: 0, same_bar_collision: 0,
+        max_favorable_r: 0.3, max_adverse_r: 1.1,
+        stop_reason: "ORDINARY_STOP_TOUCH",
+      }],
+    }),
+  }), e);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, synced: 1 });
+  assert.match(e.UPDATES.sql[0], /max_favorable_r,max_adverse_r,stop_reason/);
+  assert.equal(e.UPDATES.bindings[0][17], 0.3);
+  assert.equal(e.UPDATES.bindings[0][18], 1.1);
+  assert.equal(e.UPDATES.bindings[0][19], "ORDINARY_STOP_TOUCH");
+});
+
+
+test("verification menu callback answers Coming Soon without dispatching admin actions", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(request({
+      update_id: 20,
+      callback_query: {
+        id: "callback-20",
+        from: { id: 12345 },
+        data: "verification_coming_soon",
+        message: { chat: { id: 777, type: "private" } },
+      },
+    }), env());
+    assert.equal(response.status, 200);
+    const answer = calls.find(call => call.url.includes("answerCallbackQuery"));
+    assert.equal(answer.body.text, "Verification به‌زودی فعال می‌شود.");
+    assert.equal(answer.body.show_alert, true);
+    assert.equal(calls.length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

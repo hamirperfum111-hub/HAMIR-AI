@@ -17,6 +17,19 @@ on:
         options:
           - scan
           - report
+      selected_symbols:
+        description: "JSON array of selected USDT symbols"
+        required: false
+        default: "[]"
+        type: string
+      scan_mode:
+        description: "Manual selection or smart top-volume scan"
+        required: false
+        default: "manual"
+        type: choice
+        options:
+          - manual
+          - smart
   schedule:
     - cron: "*/15 * * * *"
 
@@ -94,6 +107,8 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ inputs.chat_id }}
           TELEGRAM_COMMAND: ${{ inputs.command }}
+          TELEGRAM_SELECTED_SYMBOLS: ${{ inputs.selected_symbols }}
+          TELEGRAM_SCAN_MODE: ${{ inputs.scan_mode }}
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
           T3_API_KEY: ${{ secrets.T3_API_KEY }}
           T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
@@ -166,6 +181,14 @@ jobs:
         with:
           path: data/hamir_paper.sqlite3
           key: hamir-sniper-paper-ledger-${{ github.run_id }}
+
+      - name: Sync forward paper ledger to the authenticated panel
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        env:
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          HAMIR_PANEL_API_URL: https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev
+          HAMIR_PAPER_DB_PATH: data/hamir_paper.sqlite3
+        run: python -m hamir_ai.panel_sync
 
       - name: Upload forward paper report
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')

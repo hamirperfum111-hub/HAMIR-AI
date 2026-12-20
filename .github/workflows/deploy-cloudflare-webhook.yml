@@ -1,6 +1,11 @@
 name: Deploy free Cloudflare Telegram webhook
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "cloudflare/**"
+      - ".github/workflows/deploy-cloudflare-webhook.yml"
   workflow_dispatch:
 
 permissions:
@@ -34,6 +39,19 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler d1 execute hamir-sniper-updates-eu --remote --file=./schema.sql
+      - name: Apply versioned stop-diagnostics migration
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler d1 execute hamir-sniper-updates-eu --remote --json --command "SELECT version FROM schema_migrations WHERE version=2" > /tmp/hamir-schema-migration.json
+          if ! grep -Eq '"version"[[:space:]]*:[[:space:]]*2' /tmp/hamir-schema-migration.json; then
+            npx wrangler d1 execute hamir-sniper-updates-eu --remote --file=./migrations/0002_stop_diagnostics.sql
+          else
+            echo "Stop-diagnostics migration already applied."
+          fi
+
       - name: Deploy Worker
         working-directory: cloudflare
         env:

@@ -28,7 +28,7 @@ async function sendText(env, chatId, text, replyMarkup) {
   return telegram(env, "sendMessage", payload);
 }
 
-async function dispatchWorkflow(env, chatId, command) {
+async function dispatchWorkflow(env, chatId, command, inputs = {}) {
   if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not configured");
   const owner = env.REPO_OWNER || "hamirperfum111-hub";
   const repo = env.REPO_NAME || "HAMIR-AI";
@@ -43,7 +43,7 @@ async function dispatchWorkflow(env, chatId, command) {
     },
     body: JSON.stringify({
       ref: "main",
-      inputs: { chat_id: String(chatId), command },
+      inputs: { chat_id: String(chatId), command, selected_symbols: JSON.stringify(inputs.symbols || []), scan_mode: inputs.mode === "smart" ? "smart" : "manual" },
     }),
   });
   if (response.status !== 204) {
@@ -52,7 +52,7 @@ async function dispatchWorkflow(env, chatId, command) {
   }
 }
 
-async function handleAction(env, chatId, userId, action, chatType = "private") {
+async function handleAction(env, chatId, userId, action, chatType = "private", details = {}) {
   if (action === "status") {
     await sendText(
       env,
@@ -73,7 +73,9 @@ async function handleAction(env, chatId, userId, action, chatType = "private") {
     await sendText(env, chatId, "برای امنیت، اسکن و گزارش فقط در گفت‌وگوی خصوصی با ربات اجرا می‌شود.");
     return;
   }
-  await dispatchWorkflow(env, chatId, action);
+  const symbols = Array.isArray(details.symbols) ? details.symbols : [];
+  const mode = details.mode === "smart" ? "smart" : "manual";
+  await dispatchWorkflow(env, chatId, action, { symbols, mode });
   await sendText(
     env,
     chatId,
@@ -83,10 +85,29 @@ async function handleAction(env, chatId, userId, action, chatType = "private") {
   );
 }
 
+async function recordPanelUser(env, message) {
+  if (!env.UPDATES || message.chat?.type !== "private" || !message.from || message.from.is_bot) return;
+  const now = Date.now();
+  await env.UPDATES.prepare(
+    "INSERT INTO panel_users (user_id,chat_id,username,first_name,last_name,language_code,first_seen,last_seen) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET chat_id=excluded.chat_id,username=excluded.username,first_name=excluded.first_name,last_name=excluded.last_name,language_code=excluded.language_code,last_seen=excluded.last_seen"
+  ).bind(
+    String(message.from.id), String(message.chat.id), message.from.username || null,
+    message.from.first_name || null, message.from.last_name || null,
+    message.from.language_code || null, now, now
+  ).run();
+}
+
 async function handleMessage(env, message) {
   if (!message?.chat || !message?.from) return;
   const chatId = message.chat.id;
   const userId = message.from.id;
+  await recordPanelUser(env, message);
+  const userStatus = await env.UPDATES.prepare("SELECT blocked FROM panel_users WHERE user_id=?")
+    .bind(String(userId)).first();
+  if (userStatus?.blocked) {
+    await sendText(env, chatId, "دسترسی این حساب به پنل توسط مدیر غیرفعال شده است.");
+    return;
+  }
   if (message.web_app_data?.data) {
     let payload;
     try {
@@ -95,19 +116,30 @@ async function handleMessage(env, message) {
       await sendText(env, chatId, "درخواست پنل معتبر نیست.");
       return;
     }
-    await handleAction(env, chatId, userId, payload?.action, message.chat.type);
+    await handleAction(env, chatId, userId, payload?.action, message.chat.type, payload);
     return;
   }
 
   const text = String(message.text || "").trim();
   const command = text.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
+  if (text === "🔐 Verification · Coming Soon") {
+    await sendText(env, chatId, "🔐 بخش احراز هویت به‌زودی فعال می‌شود.");
+    return;
+  }
+  if (text === "🆘 Support") {
+    await sendText(env, chatId, "برای دریافت پشتیبانی از طریق کانال رسمی اقدام کن:", {
+      inline_keyboard: [[{ text: "🆘 Hamir Sniper Support", url: "https://t.me/Hamir_Ai_signal" }]],
+    });
+    return;
+  }
   if (command === "/start" || command === "/help") {
-    const panel = env.WEBAPP_URL && message.chat.type === "private"
+    const menu = message.chat.type === "private" && env.WEBAPP_URL
       ? {
-          keyboard: [[{
-            text: "🎯 ورود به پنل Hamir Sniper",
-            web_app: { url: env.WEBAPP_URL },
-          }]],
+          keyboard: [
+            [{ text: "⚡ Live Signal", web_app: { url: env.WEBAPP_URL + "?startapp=live" } }],
+            [{ text: "🔐 Verification · Coming Soon" }],
+            [{ text: "🆘 Support" }],
+          ],
           resize_keyboard: true,
           is_persistent: true,
         }
@@ -115,16 +147,9 @@ async function handleMessage(env, message) {
     await sendText(
       env,
       chatId,
-      "🤖 Hamir Sniper\nربات از طریق Webhook فعال است. موتور تحلیل فقط‌خواندنی و انتشار سیگنال همچنان قفل است.",
-      panel
+      "🤖 Hamir Sniper\nبرای شروع، یکی از گزینه‌های زیر را انتخاب کن.\nتحلیل فقط‌خواندنی است و هیچ سفارش معاملاتی ارسال نمی‌شود.",
+      menu
     );
-    await sendText(env, chatId, "برای استفاده از امکانات مدیریتی:", {
-      inline_keyboard: [
-        [{ text: "🔎 اسکن بازار", callback_data: "scan" }],
-        [{ text: "📊 وضعیت موتور", callback_data: "status" }],
-        [{ text: "📈 گزارش معاملات آزمایشی", callback_data: "report" }],
-      ],
-    });
     return;
   }
   if (command === "/status") {
@@ -138,6 +163,16 @@ async function handleMessage(env, message) {
 
 async function handleCallback(env, callback) {
   if (!callback?.message?.chat || !callback?.from) return;
+  if (callback.data === "verification_coming_soon") {
+    if (callback.id) {
+      await telegram(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "Verification به‌زودی فعال می‌شود.",
+        show_alert: true,
+      });
+    }
+    return;
+  }
   if (callback.id) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
   }
@@ -152,7 +187,170 @@ async function handleCallback(env, callback) {
 
 export default {
   async fetch(request, env) {
+
+const PANEL_ORIGIN = "https://hamirperfum111-hub.github.io";
+
+function panelHeaders() {
+  return {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "access-control-allow-origin": PANEL_ORIGIN,
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers": "Authorization, Content-Type, X-Hamir-Internal-Token",
+    "vary": "Origin",
+  };
+}
+
+function panelJson(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: panelHeaders() });
+}
+
+async function hmacSha256(keyBytes, message) {
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message)));
+}
+
+function hex(bytes) {
+  return Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
+}
+
+function telegramUserFromInitData(initData) {
+  try {
+    const raw = new URLSearchParams(initData).get("user");
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function verifyTelegramInitData(initData, botToken) {
+  if (!initData || !botToken || initData.length > 8192) return false;
+  const params = new URLSearchParams(initData);
+  const suppliedHash = params.get("hash");
+  const authDate = Number(params.get("auth_date"));
+  const now = Math.floor(Date.now() / 1000);
+  if (!suppliedHash || !/^[a-f0-9]{64}$/i.test(suppliedHash)) return false;
+  if (!Number.isFinite(authDate) || authDate > now + 60 || now - authDate > 86400) return false;
+  params.delete("hash");
+  const dataCheckString = Array.from(params.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => key + "=" + value)
+    .join("\n");
+  const secretKey = await hmacSha256(new TextEncoder().encode("WebAppData"), botToken);
+  const calculated = hex(await hmacSha256(secretKey, dataCheckString));
+  if (calculated.length !== suppliedHash.length) return false;
+  let diff = 0;
+  for (let i = 0; i < calculated.length; i++) diff |= calculated.charCodeAt(i) ^ suppliedHash.toLowerCase().charCodeAt(i);
+  return diff === 0;
+}
+
+async function handlePanelApi(request, env, url) {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: panelHeaders() });
+  if (url.pathname === "/internal/paper-ledger" && request.method === "POST") {
+    const expected = String(env.WEBHOOK_SECRET || "");
+    const supplied = request.headers.get("X-Hamir-Internal-Token") || "";
+    if (!expected || supplied !== expected) return panelJson({ ok: false, error: "unauthorized" }, 401);
+    let payload;
+    try {
+      const raw = await request.text();
+      if (raw.length > 2000000) return panelJson({ ok: false, error: "payload_too_large" }, 413);
+      payload = JSON.parse(raw);
+    } catch {
+      return panelJson({ ok: false, error: "invalid_json" }, 400);
+    }
+    const signals = payload && payload.signals;
+    if (!Array.isArray(signals) || signals.length > 10000) return panelJson({ ok: false, error: "invalid_signals" }, 400);
+    let synced = 0;
+    for (const item of signals) {
+      const valid = item && typeof item.signal_id === "string" && item.signal_id.length <= 160
+        && typeof item.symbol === "string" && item.symbol.length <= 32
+        && ["LONG", "SHORT"].includes(item.side)
+        && ["OPEN", "TP", "SL", "TIME"].includes(item.status)
+        && [item.signal_time, item.entry, item.stop, item.tp1, item.tp2, item.tp3].every(Number.isFinite)
+        && (item.exit_time == null || Number.isFinite(item.exit_time))
+        && (item.exit_price == null || Number.isFinite(item.exit_price))
+        && (item.net_return_pct == null || Number.isFinite(item.net_return_pct))
+        && (item.max_favorable_r == null || Number.isFinite(item.max_favorable_r))
+        && (item.max_adverse_r == null || Number.isFinite(item.max_adverse_r))
+        && (item.stop_reason == null || typeof item.stop_reason === "string");
+      if (!valid) return panelJson({ ok: false, error: "invalid_signal_record" }, 400);
+      const sql = "INSERT INTO paper_signals (signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(signal_id) DO UPDATE SET status=excluded.status,exit_time=excluded.exit_time,exit_price=excluded.exit_price,net_return_pct=excluded.net_return_pct,bars_held=excluded.bars_held,stop_gap=excluded.stop_gap,same_bar_collision=excluded.same_bar_collision,max_favorable_r=excluded.max_favorable_r,max_adverse_r=excluded.max_adverse_r,stop_reason=excluded.stop_reason,updated_at=excluded.updated_at";
+      await env.UPDATES.prepare(sql).bind(
+        item.signal_id, item.symbol, item.side, String(item.setup_type || "UNKNOWN"),
+        Math.trunc(item.signal_time), item.entry, item.stop, item.tp1, item.tp2, item.tp3,
+        item.status, item.exit_time ?? null, item.exit_price ?? null, item.net_return_pct ?? null,
+        Math.max(0, Math.trunc(item.bars_held || 0)), item.stop_gap ? 1 : 0,
+        item.same_bar_collision ? 1 : 0, Number(item.max_favorable_r || 0),
+        Number(item.max_adverse_r || 0), item.stop_reason ?? null, Date.now()
+      ).run();
+      synced++;
+    }
+    return panelJson({ ok: true, synced });
+  }
+  if (url.pathname === "/api/admin-user" && request.method === "POST") {
+    const authorization = request.headers.get("Authorization") || "";
+    const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
+    if (!(await verifyTelegramInitData(initData, env.TELEGRAM_BOT_TOKEN))) {
+      return panelJson({ ok: false, error: "telegram_auth_required" }, 401);
+    }
+    const adminUser = telegramUserFromInitData(initData);
+    if (!adminUser || !isAdmin(adminUser.id, env)) return panelJson({ ok: false, error: "admin_required" }, 403);
+    let payload;
+    try { payload = await request.json(); } catch { return panelJson({ ok: false, error: "invalid_json" }, 400); }
+    if (!/^[0-9]{1,24}$/.test(String(payload?.user_id || "")) || typeof payload?.blocked !== "boolean" || isAdmin(payload.user_id, env)) {
+      return panelJson({ ok: false, error: "invalid_user_update" }, 400);
+    }
+    const result = await env.UPDATES.prepare("UPDATE panel_users SET blocked=? WHERE user_id=?")
+      .bind(payload.blocked ? 1 : 0, String(payload.user_id)).run();
+    return panelJson({ ok: true, updated: Number(result.meta?.changes || 0) });
+  }
+
+  if (url.pathname === "/api/admin-data" && request.method === "GET") {
+    const authorization = request.headers.get("Authorization") || "";
+    const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
+    if (!(await verifyTelegramInitData(initData, env.TELEGRAM_BOT_TOKEN))) {
+      return panelJson({ ok: false, error: "telegram_auth_required" }, 401);
+    }
+    const user = telegramUserFromInitData(initData);
+    if (!user || !isAdmin(user.id, env)) return panelJson({ ok: false, error: "admin_required" }, 403);
+    const [users, failures, stops] = await Promise.all([
+      env.UPDATES.prepare("SELECT user_id,chat_id,username,first_name,last_name,language_code,first_seen,last_seen,blocked FROM panel_users ORDER BY last_seen DESC LIMIT 100").all(),
+      env.UPDATES.prepare("SELECT update_id,received_at,completed_at,error FROM telegram_updates WHERE status='failed' ORDER BY received_at DESC LIMIT 30").all(),
+      env.UPDATES.prepare("SELECT symbol,side,signal_time,entry,stop,exit_price,net_return_pct,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason FROM paper_signals WHERE status='SL' ORDER BY exit_time DESC LIMIT 50").all(),
+    ]);
+    return panelJson({
+      ok: true,
+      users: (users.results || []).map(user => ({ ...user, is_admin: isAdmin(user.user_id, env) })),
+      failures: failures.results || [],
+      stops: stops.results || [],
+      admin: { user_id: String(user.id), user_count: (users.results || []).length },
+    });
+  }
+
+  if (url.pathname === "/api/panel-data" && request.method === "GET") {
+    const authorization = request.headers.get("Authorization") || "";
+    const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
+    if (!(await verifyTelegramInitData(initData, env.TELEGRAM_BOT_TOKEN))) {
+      return panelJson({ ok: false, error: "telegram_auth_required" }, 401);
+    }
+    const panelUser = telegramUserFromInitData(initData);
+    if (panelUser?.id != null) {
+      const status = await env.UPDATES.prepare("SELECT blocked FROM panel_users WHERE user_id=?")
+        .bind(String(panelUser.id)).first();
+      if (status?.blocked) return panelJson({ ok: false, error: "user_blocked" }, 403);
+    }
+    const records = await env.UPDATES.prepare("SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason FROM paper_signals ORDER BY signal_time DESC LIMIT 300").all();
+    const aggregate = await env.UPDATES.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open_count,SUM(CASE WHEN status='TP' THEN 1 ELSE 0 END) AS tp_count,SUM(CASE WHEN status='SL' THEN 1 ELSE 0 END) AS sl_count,SUM(CASE WHEN status='TIME' THEN 1 ELSE 0 END) AS time_count,SUM(CASE WHEN status!='OPEN' AND net_return_pct>0 THEN 1 ELSE 0 END) AS profitable,SUM(CASE WHEN status!='OPEN' AND net_return_pct<0 THEN 1 ELSE 0 END) AS losing,AVG(CASE WHEN status!='OPEN' THEN net_return_pct END) AS avg_net_return FROM paper_signals").first();
+    return panelJson({ ok: true, signals: records.results || [], stats: aggregate || {}, updated_at: Date.now() });
+  }
+  return panelJson({ ok: false, error: "not_found" }, 404);
+}
+
+
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/internal/")) {
+      return handlePanelApi(request, env, url);
+    }
     if (request.method === "GET" && url.pathname === "/health") {
       return new Response("Hamir Sniper webhook is ready", { status: 200 });
     }
