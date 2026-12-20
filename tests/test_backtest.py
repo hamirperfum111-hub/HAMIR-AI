@@ -585,3 +585,48 @@ def test_adaptive_time_exit_rejects_missing_post_entry_candles():
         _simulate_adaptive_time_exit(
             [], 0, "LONG", 100, 99, 101, fee_bps=0, slippage_bps=0
         )
+
+
+def test_target_simulation_marks_incomplete_forward_window_as_censored():
+    from hamir_ai.backtest import _simulate_target_details
+    bars = [
+        Candle(timestamp=1000+i*900, open=100, high=100.1, low=99.9, close=100, volume=10)
+        for i in range(3)
+    ]
+    result = _simulate_target_details(
+        bars, 0, "LONG", 100, 98, 102,
+        fee_bps=0, slippage_bps=0, max_hold_bars=4,
+    )
+    assert result["outcome"] == "CENSORED"
+
+
+def test_adaptive_exit_marks_incomplete_forward_window_as_censored():
+    from hamir_ai.backtest import _simulate_adaptive_time_exit
+    bars = [
+        Candle(timestamp=1000+i*900, open=100, high=100.1, low=99.9, close=100, volume=10)
+        for i in range(5)
+    ]
+    result = _simulate_adaptive_time_exit(
+        bars, 0, "LONG", 100, 98, 102,
+        fee_bps=0, slippage_bps=0, checkpoint_bars=8, max_hold_bars=8,
+    )
+    assert result["outcome"] == "CENSORED"
+    assert result["reason"] == "INCOMPLETE_POST_ENTRY_HISTORY"
+
+
+def test_15m_backtest_excludes_tail_entries_without_full_sixteen_bar_horizon(monkeypatch):
+    import hamir_ai.backtest as module
+    from hamir_ai.strategy import SignalCandidate
+    c15 = series(count=216, step=900)
+    c30 = series(count=500, step=1800)
+    c60 = series(count=300, step=3600)
+    calls = []
+    def candidate(*args):
+        calls.append(True)
+        return SignalCandidate(
+            side="LONG", score=90, entry_reference=100, stop=99,
+            targets=(101, 102, 103), setup_type="TEST", reasons=("test",),
+        )
+    monkeypatch.setattr(module, "evaluate_hsltc", candidate)
+    assert simulate_symbol("TEST", c15, c30, c60) == []
+    assert calls == []
