@@ -148,7 +148,8 @@ def _executable_backtest_levels(
         return None
     friction_fraction = 2 * (fee_bps + slippage_bps) / 10000
     net_reward_fraction = reward / entry - friction_fraction
-    if net_reward_fraction / (risk / entry) < 1.2:
+    effective_risk_fraction = risk / entry + friction_fraction
+    if net_reward_fraction / effective_risk_fraction < 1.2:
         return None
     return stop, targets
 
