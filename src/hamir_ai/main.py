@@ -6,7 +6,7 @@ import time
 
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
-from hamir_ai.scanner import ScannerConfig, eligible_contracts
+from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 from hamir_ai.indicators import calculate_indicators
 
 
@@ -44,10 +44,7 @@ async def run() -> None:
         async def enrich_with_book(contract):
             async with semaphore:
                 book = await client.get_orderbook(contract.market_symbol)
-            if not book.bids or not book.asks:
-                return contract
-            best_bid = max(level[0] for level in book.bids)
-            best_ask = min(level[0] for level in book.asks)
+            best_bid, best_ask = best_executable_quotes(book)
             return contract.model_copy(update={"bid": best_bid, "ask": best_ask})
 
         results = await asyncio.gather(
