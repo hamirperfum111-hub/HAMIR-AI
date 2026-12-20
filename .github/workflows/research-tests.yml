@@ -2,7 +2,9 @@ name: HAMIR research and unit tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, research/adaptive-time-exit]
+  push:
+    branches: [research/backtest-censoring-guard]
     paths:
       - "src/**"
       - "tests/**"
