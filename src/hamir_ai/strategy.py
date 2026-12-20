@@ -108,7 +108,7 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
                     continue
                 saw_fvg = True
                 # A complete fill before the final retest invalidates this FVG.
-                if any(c.low < fvg_low for c in candles[third_i + 1:last_index]):
+                if any(c.low <= fvg_low for c in candles[third_i + 1:last_index]):
                     saw_invalidated_fvg = True
                     continue
                 midpoint = (fvg_low + fvg_high) / 2
@@ -124,7 +124,7 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
                 if fvg_high <= fvg_low:
                     continue
                 saw_fvg = True
-                if any(c.high > fvg_high for c in candles[third_i + 1:last_index]):
+                if any(c.high >= fvg_high for c in candles[third_i + 1:last_index]):
                     saw_invalidated_fvg = True
                     continue
                 midpoint = (fvg_low + fvg_high) / 2
