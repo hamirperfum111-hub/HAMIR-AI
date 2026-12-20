@@ -8,10 +8,10 @@ class FakeD1 {
   prepare(sql) {
     const db = this;
     return {
+      async all() { return { results: [] }; },
+      async first() { return {}; },
       bind(...values) {
         return {
-          async all() { return { results: [] }; },
-          async first() { return {}; },
           async run() {
             if (sql.startsWith("INSERT OR IGNORE")) {
               const [id, receivedAt] = values;
@@ -31,7 +31,7 @@ class FakeD1 {
               if (row) Object.assign(row, { status: "failed", completed_at: completedAt, error });
               return { success: true, meta: { changes: row ? 1 : 0 } };
             }
-            return { success: true, meta: { changes: 0 } };
+            return { success: true, meta: { changes: 1 } };
           },
         };
       },
