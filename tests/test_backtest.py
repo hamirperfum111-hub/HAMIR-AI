@@ -571,3 +571,15 @@ def test_backtest_net_rr_includes_costs_in_risk_denominator():
     assert _executable_backtest_levels(
         candidate, 100.05, fee_bps=6, slippage_bps=3
     ) is None
+
+
+def test_closed_asof_precomputed_tail_matches_full_closed_prefix():
+    from hamir_ai.backtest import closed_asof
+    bars = series(count=700, step=1800)
+    asof = bars[-1].timestamp + 1800
+    expected = closed_asof(bars, "30", asof)
+    actual = closed_asof(
+        bars, "30", asof,
+        timestamps=[bar.timestamp for bar in bars], max_bars=500,
+    )
+    assert actual == expected[-500:]
