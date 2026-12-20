@@ -28,9 +28,6 @@ CREATE TABLE IF NOT EXISTS paper_signals (
   bars_held INTEGER NOT NULL DEFAULT 0,
   stop_gap INTEGER NOT NULL DEFAULT 0,
   same_bar_collision INTEGER NOT NULL DEFAULT 0,
-  max_favorable_r REAL NOT NULL DEFAULT 0,
-  max_adverse_r REAL NOT NULL DEFAULT 0,
-  stop_reason TEXT,
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_paper_signals_status_time
