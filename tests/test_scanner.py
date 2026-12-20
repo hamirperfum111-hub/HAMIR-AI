@@ -1,7 +1,7 @@
 import pytest
 
-from hamir_ai.exchange.models import Contract
-from hamir_ai.scanner import ScannerConfig, eligible_contracts, spread_pct
+from hamir_ai.exchange.models import Contract, OrderBook
+from hamir_ai.scanner import ScannerConfig, eligible_contracts, spread_pct, best_executable_quotes
 
 
 def test_spread_percentage():
@@ -38,3 +38,15 @@ def test_contract_requires_market_identifier():
 def test_contract_accepts_numeric_strings():
     c = Contract(ticker_id="BTCUSDT", last_price="100", bid="99", ask="101", target_volume="20")
     assert c.last_price == 100
+
+
+def test_best_executable_quotes_ignores_zero_size_and_rejects_bad_books():
+    book = OrderBook(
+        bids=[[100.0, 0.0], [99.9, 2.0], [99.8, 5.0]],
+        asks=[[99.8, 0.0], [100.1, 3.0], [100.2, 4.0]],
+    )
+    assert best_executable_quotes(book) == (99.9, 100.1)
+    empty = OrderBook(bids=[[100.0, 0.0]], asks=[[101.0, 0.0]])
+    crossed = OrderBook(bids=[[101.0, 2.0]], asks=[[100.0, 2.0]])
+    assert best_executable_quotes(empty) == (None, None)
+    assert best_executable_quotes(crossed) == (None, None)
