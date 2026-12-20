@@ -36,7 +36,7 @@ def test_structure_pullback_research_simulator_uses_next_bar_and_closed_context(
         price = bars[-1].close
         return SignalCandidate(
             side="LONG", score=86, entry_reference=price,
-            stop=price - 1, targets=(price + 1, price + 2, price + 3),
+            stop=price - 0.8, targets=(price + 1.5, price + 2.5, price + 3.5),
             setup_type="STRUCTURE_BREAK_RETEST_RESEARCH",
             reasons=("test",), timeframe=timeframe,
         )
