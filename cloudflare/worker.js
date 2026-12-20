@@ -279,7 +279,7 @@ async function handlePanelApi(request, env, url) {
     if (!adminUser || !isAdmin(adminUser.id, env)) return panelJson({ ok: false, error: "admin_required" }, 403);
     let payload;
     try { payload = await request.json(); } catch { return panelJson({ ok: false, error: "invalid_json" }, 400); }
-    if (!/^[0-9]{1,24}$/.test(String(payload?.user_id || "")) || typeof payload?.blocked !== "boolean") {
+    if (!/^[0-9]{1,24}$/.test(String(payload?.user_id || "")) || typeof payload?.blocked !== "boolean" || isAdmin(payload.user_id, env)) {
       return panelJson({ ok: false, error: "invalid_user_update" }, 400);
     }
     const result = await env.UPDATES.prepare("UPDATE panel_users SET blocked=? WHERE user_id=?")
