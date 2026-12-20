@@ -85,13 +85,36 @@ test("start shows the exact private Live Signal, Verification and Support menu",
     }), env());
     assert.equal(response.status, 200);
     assert.equal(calls.length, 1);
-    const menu = calls[0].body.reply_markup.inline_keyboard;
+    const menu = calls[0].body.reply_markup.keyboard;
     assert.equal(menu[0][0].text, "⚡ Live Signal");
     assert.equal(menu[0][0].web_app.url, "https://example.pages.dev/?startapp=live");
     assert.equal(menu[1][0].text, "🔐 Verification · Coming Soon");
-    assert.equal(menu[1][0].callback_data, "verification_coming_soon");
     assert.equal(menu[2][0].text, "🆘 Support");
-    assert.equal(menu[2][0].url, "https://t.me/Hamir_Ai_signal");
+    assert.equal(calls[0].body.reply_markup.is_persistent, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Verification and Support reply-keyboard buttons have working handlers", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    for (const [update_id, text] of [
+      [101, "🔐 Verification · Coming Soon"],
+      [102, "🆘 Support"],
+    ]) {
+      await worker.fetch(request({
+        update_id,
+        message: { from: { id: 12345 }, chat: { id: 777, type: "private" }, text },
+      }), env());
+    }
+    assert.match(calls[0].body.text, /به‌زودی فعال/);
+    assert.equal(calls[1].body.reply_markup.inline_keyboard[0][0].url, "https://t.me/Hamir_Ai_signal");
   } finally {
     globalThis.fetch = originalFetch;
   }
