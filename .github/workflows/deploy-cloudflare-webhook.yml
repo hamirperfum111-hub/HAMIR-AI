@@ -20,8 +20,8 @@ jobs:
           CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
         run: |
           test -n "$CLOUDFLARE_D1_DATABASE_ID" || { echo "Missing CLOUDFLARE_D1_DATABASE_ID"; exit 1; }
-          if ! [[ "$CLOUDFLARE_D1_DATABASE_ID" =~ ^[a-fA-F0-9]{32}$ ]]; then
-            echo "CLOUDFLARE_D1_DATABASE_ID must be the 32-character D1 database ID."
+          if ! [[ "$CLOUDFLARE_D1_DATABASE_ID" =~ ^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$ ]]; then
+            echo "CLOUDFLARE_D1_DATABASE_ID must be a UUID-formatted D1 database ID."
             exit 1
           fi
           sed -i "s/REPLACE_WITH_UPDATES_D1_DATABASE_ID/$CLOUDFLARE_D1_DATABASE_ID/" wrangler.jsonc
@@ -33,7 +33,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler d1 execute hamir-sniper-updates --remote --file=./schema.sql
+        run: npx wrangler d1 execute hamir-sniper-updates-eu --remote --file=./schema.sql
       - name: Deploy Worker
         working-directory: cloudflare
         env:
