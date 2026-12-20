@@ -14,6 +14,26 @@ Official references:
 - https://developers.cloudflare.com/workers/platform/pricing/
 - https://core.telegram.org/bots/api#setwebhook
 
+## Mobile-friendly deployment through GitHub Actions
+
+If you are using a phone and do not have a terminal, use the repository workflows after merging this feature to `main`:
+
+1. In Cloudflare, create a KV namespace named `UPDATES` and copy its namespace ID.
+2. Create a Cloudflare API token scoped to this account with Workers Scripts **Edit** and Workers KV Storage **Edit**.
+3. In GitHub repository Settings → Secrets and variables → Actions, add:
+   - `CLOUDFLARE_API_TOKEN`
+   - `CLOUDFLARE_ACCOUNT_ID`
+   - `CLOUDFLARE_KV_NAMESPACE_ID`
+   - `GH_DISPATCH_TOKEN` (fine-grained token limited to this repository with Actions: Read and write)
+   - `TELEGRAM_WEBHOOK_SECRET` (random 64-character hex value)
+   Existing `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_IDS` secrets are reused.
+4. Open Actions → **Deploy free Cloudflare Telegram webhook** → Run workflow.
+5. Copy the `workers.dev` URL from the deployment log, append `/webhook`, and save it as GitHub secret `TELEGRAM_WEBHOOK_URL`.
+6. Open Actions → **Set Hamir Sniper Telegram webhook** → Run workflow.
+7. Open the Telegram bot and send `/start`.
+
+The deploy workflow uploads the four Worker secrets from GitHub Actions to Cloudflare in one operation. Secret values are not printed in logs.
+
 ## One-time setup
 
 ### 1. Create a Cloudflare account
