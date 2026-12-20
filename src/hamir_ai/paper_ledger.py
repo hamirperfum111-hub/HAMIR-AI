@@ -209,6 +209,13 @@ class PaperLedger:
                 "SELECT SUM(stop_gap) AS gaps, SUM(same_bar_collision) AS collisions "
                 "FROM paper_trades WHERE status='SL'"
             ).fetchone()
+            stop_groups = db.execute(
+                """SELECT COALESCE(stop_reason, 'UNKNOWN') AS reason, COUNT(*) AS count,
+                   AVG(max_favorable_r) AS avg_mfe_r, AVG(max_adverse_r) AS avg_mae_r,
+                   SUM(stop_gap) AS gaps, SUM(same_bar_collision) AS collisions
+                   FROM paper_trades WHERE status='SL' GROUP BY COALESCE(stop_reason, 'UNKNOWN')
+                   ORDER BY count DESC"""
+            ).fetchall()
             grouped = db.execute(
                 """SELECT symbol,
                    SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open,
@@ -237,5 +244,15 @@ class PaperLedger:
             "mean_net_return_pct": round(sum(returns) / len(returns), 4) if returns else None,
             "stop_gaps": int(stop_meta["gaps"] or 0),
             "same_bar_collisions": int(stop_meta["collisions"] or 0),
+            "stop_diagnostics": {
+                row["reason"]: {
+                    "count": int(row["count"]),
+                    "avg_mfe_r": round(float(row["avg_mfe_r"] or 0), 4),
+                    "avg_mae_r": round(float(row["avg_mae_r"] or 0), 4),
+                    "gaps": int(row["gaps"] or 0),
+                    "collisions": int(row["collisions"] or 0),
+                }
+                for row in stop_groups
+            },
             "by_symbol": by_symbol,
         }
