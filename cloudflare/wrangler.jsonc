@@ -12,7 +12,7 @@
   "d1_databases": [
     {
       "binding": "UPDATES",
-      "database_name": "hamir-sniper-updates",
+      "database_name": "hamir-sniper-updates-eu",
       "database_id": "REPLACE_WITH_UPDATES_D1_DATABASE_ID"
     }
   ]
