@@ -86,3 +86,15 @@ def test_best_orderbook_quotes_fails_closed_for_empty_or_crossed_liquidity():
     crossed = OrderBook(bids=[[101.0, 2.0]], asks=[[100.0, 2.0]])
     assert best_executable_quotes(empty) == (None, None)
     assert best_executable_quotes(crossed) == (None, None)
+
+
+def test_live_entry_rejects_quote_move_that_expands_risk_above_two_percent():
+    from hamir_ai.strategy import SignalCandidate
+    from hamir_ai.telegram_bot import _rebase_candidate_to_orderbook
+
+    candidate = SignalCandidate(
+        "LONG", 90, 100.0, 98.01, (104.0, 105.0, 106.0), "TEST", ()
+    )
+    # The quote moved by less than 0.20R, but the unchanged structural stop
+    # now represents more than 2% of executable entry price.
+    assert _rebase_candidate_to_orderbook(candidate, 100.30, 100.35) is None

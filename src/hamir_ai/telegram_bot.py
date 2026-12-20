@@ -55,7 +55,7 @@ def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | No
         valid = stop > entry > targets[0] > targets[1] > targets[2]
         risk = stop - entry
         rewards = [entry - target for target in targets]
-    if not valid or risk <= 0:
+    if not valid or risk <= 0 or risk >= entry * 0.02:
         return None
     # Conservative estimated round-trip friction: 6 bps fees + 3 bps slippage
     # on each side. Reject if TP1 no longer offers at least 1.2 net R.
