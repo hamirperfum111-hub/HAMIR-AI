@@ -123,29 +123,21 @@ async function handleMessage(env, message) {
   const text = String(message.text || "").trim();
   const command = text.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
   if (command === "/start" || command === "/help") {
-    const panel = env.WEBAPP_URL && message.chat.type === "private"
+    const menu = message.chat.type === "private" && env.WEBAPP_URL
       ? {
-          keyboard: [[{
-            text: "🎯 ورود به پنل Hamir Sniper",
-            web_app: { url: env.WEBAPP_URL },
-          }]],
-          resize_keyboard: true,
-          is_persistent: true,
+          inline_keyboard: [
+            [{ text: "⚡ Live Signal", web_app: { url: env.WEBAPP_URL + "?startapp=live" } }],
+            [{ text: "🔐 Verification · Coming Soon", callback_data: "verification_coming_soon" }],
+            [{ text: "🆘 Support", url: "https://t.me/Hamir_Ai_signal" }],
+          ],
         }
       : undefined;
     await sendText(
       env,
       chatId,
-      "🤖 Hamir Sniper\nربات از طریق Webhook فعال است. موتور تحلیل فقط‌خواندنی و انتشار سیگنال همچنان قفل است.",
-      panel
+      "🤖 Hamir Sniper\nبرای شروع، یکی از گزینه‌های زیر را انتخاب کن.\nتحلیل فقط‌خواندنی است و هیچ سفارش معاملاتی ارسال نمی‌شود.",
+      menu
     );
-    await sendText(env, chatId, "برای استفاده از امکانات مدیریتی:", {
-      inline_keyboard: [
-        [{ text: "🔎 اسکن بازار", callback_data: "scan" }],
-        [{ text: "📊 وضعیت موتور", callback_data: "status" }],
-        [{ text: "📈 گزارش معاملات آزمایشی", callback_data: "report" }],
-      ],
-    });
     return;
   }
   if (command === "/status") {
@@ -161,6 +153,14 @@ async function handleCallback(env, callback) {
   if (!callback?.message?.chat || !callback?.from) return;
   if (callback.id) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+  }
+  if (callback.data === "verification_coming_soon") {
+    await telegram(env, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: "Verification به‌زودی فعال می‌شود.",
+      show_alert: true,
+    });
+    return;
   }
   await handleAction(
     env,
