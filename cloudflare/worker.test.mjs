@@ -510,3 +510,33 @@ test("verification menu callback answers Coming Soon without dispatching admin a
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Cloudflare scheduled trigger dispatches a smart read-only scan without a Telegram reply", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return new Response(null, { status: 204 });
+  };
+  try {
+    await worker.scheduled(
+      { cron: "*/15 * * * *", scheduledTime: Date.now() },
+      env(),
+      {},
+    );
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith("/actions/workflows/hamir-scan.yml/dispatches"));
+    assert.deepEqual(calls[0].body, {
+      ref: "main",
+      inputs: {
+        chat_id: "",
+        command: "scan",
+        selected_symbols: "[]",
+        scan_mode: "smart",
+      },
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
