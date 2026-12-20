@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from hamir_ai.exchange.models import Contract
+from hamir_ai.exchange.models import Contract, OrderBook
 
 
 @dataclass(frozen=True)
@@ -44,3 +44,17 @@ def eligible_contracts(
             continue
         eligible.append(contract)
     return sorted(eligible, key=lambda item: item.target_volume or 0, reverse=True)
+
+
+
+def best_executable_quotes(book: OrderBook) -> tuple[float | None, float | None]:
+    """Return best bid/ask only from positive-size levels; reject locked/crossed books."""
+    bids = [(price, quantity) for price, quantity in book.bids if quantity > 0]
+    asks = [(price, quantity) for price, quantity in book.asks if quantity > 0]
+    if not bids or not asks:
+        return None, None
+    best_bid = max(bids, key=lambda level: level[0])[0]
+    best_ask = min(asks, key=lambda level: level[0])[0]
+    if best_ask <= best_bid:
+        return None, None
+    return best_bid, best_ask

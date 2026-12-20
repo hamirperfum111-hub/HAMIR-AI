@@ -17,7 +17,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
-from hamir_ai.scanner import ScannerConfig, eligible_contracts
+from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 from hamir_ai.strategy import evaluate_hsltc
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
@@ -158,12 +158,8 @@ async def _scan_market() -> tuple[list[str], str]:
     async def enrich(contract):
         async with semaphore:
             book = await client.get_orderbook(contract.market_symbol)
-        if not book.bids or not book.asks:
-            return contract.model_copy(update={"bid": None, "ask": None})
-        return contract.model_copy(update={
-            "bid": max(level[0] for level in book.bids),
-            "ask": min(level[0] for level in book.asks),
-        })
+        bid, ask = best_executable_quotes(book)
+        return contract.model_copy(update={"bid": bid, "ask": ask})
 
     enriched = await asyncio.gather(*(enrich(c) for c in liquid), return_exceptions=True)
     enrichment_errors = sum(isinstance(item, Exception) for item in enriched)
@@ -249,12 +245,11 @@ async def _scan_market() -> tuple[list[str], str]:
         # for universe screening and may be stale by signal-construction time.
         try:
             fresh_book = await client.get_orderbook(contract.market_symbol)
-            fresh_bid = max((level[0] for level in fresh_book.bids), default=None)
-            fresh_ask = min((level[0] for level in fresh_book.asks), default=None)
+            fresh_bid, fresh_ask = best_executable_quotes(fresh_book)
         except Exception:
             rejection_counts["FINAL_ORDERBOOK_REFRESH_FAILED"] = rejection_counts.get("FINAL_ORDERBOOK_REFRESH_FAILED", 0) + 1
             return None
-        if fresh_bid is None or fresh_ask is None or fresh_bid <= 0 or fresh_ask < fresh_bid:
+        if fresh_bid is None or fresh_ask is None or fresh_bid <= 0 or fresh_ask <= fresh_bid:
             rejection_counts["FINAL_ORDERBOOK_INVALID"] = rejection_counts.get("FINAL_ORDERBOOK_INVALID", 0) + 1
             return None
         fresh_mid = (fresh_bid + fresh_ask) / 2
@@ -289,7 +284,7 @@ async def _scan_market() -> tuple[list[str], str]:
             f"Entry (order book): {entry:.8g}\n"
             f"SL: {stop:.8g}\n"
             f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in targets) + "\n"
-            f"Setup: {candidate.setup_type} | TF: {candidate.timeframe} | Score: {candidate.score}/100\n"
+            f"Setup: {candidate.setup_type} | TF: {candidate.timeframe}\n"
             + (f"Gold session (Tehran): {session_context(now)['active_label']}\n" if is_gold else "")
             + (f"Gold macro: {macro.bias} | {macro.status} | {macro.event_name}\n" if macro is not None else "")
             + f"Signal candle: {signal_candle_time}"

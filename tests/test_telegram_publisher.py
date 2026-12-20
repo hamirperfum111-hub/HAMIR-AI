@@ -65,3 +65,24 @@ def test_live_entry_does_not_translate_structural_levels_and_rejects_bad_net_rr(
 
     poor_reward = SignalCandidate("LONG", 90, 100.0, 99.0, (101.0, 102.0, 103.0), "TEST", ())
     assert _rebase_candidate_to_orderbook(poor_reward, 100.05, 100.10) is None
+
+
+def test_best_orderbook_quotes_ignores_zero_quantity_levels():
+    from hamir_ai.exchange.models import OrderBook
+    from hamir_ai.scanner import best_executable_quotes
+
+    book = OrderBook(
+        bids=[[100.0, 0.0], [99.9, 2.0], [99.8, 5.0]],
+        asks=[[99.8, 0.0], [100.1, 3.0], [100.2, 4.0]],
+    )
+    assert best_executable_quotes(book) == (99.9, 100.1)
+
+
+def test_best_orderbook_quotes_fails_closed_for_empty_or_crossed_liquidity():
+    from hamir_ai.exchange.models import OrderBook
+    from hamir_ai.scanner import best_executable_quotes
+
+    empty = OrderBook(bids=[[100.0, 0.0]], asks=[[101.0, 0.0]])
+    crossed = OrderBook(bids=[[101.0, 2.0]], asks=[[100.0, 2.0]])
+    assert best_executable_quotes(empty) == (None, None)
+    assert best_executable_quotes(crossed) == (None, None)
