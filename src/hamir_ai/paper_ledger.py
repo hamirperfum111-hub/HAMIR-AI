@@ -48,6 +48,14 @@ class PaperLedger:
         with self._connect() as db:
             db.executescript(SCHEMA)
             existing = {row["name"] for row in db.execute("PRAGMA table_info(paper_trades)")}
+            for name, declaration in (
+                ("mae_pct", "REAL NOT NULL DEFAULT 0"),
+                ("mfe_pct", "REAL NOT NULL DEFAULT 0"),
+                ("stop_cause", "TEXT"),
+            ):
+                if name not in existing:
+                    db.execute(f"ALTER TABLE paper_trades ADD COLUMN {name} {declaration}")
+            existing = {row["name"] for row in db.execute("PRAGMA table_info(paper_trades)")}
             migrations = {
                 "max_favorable_r": "ALTER TABLE paper_trades ADD COLUMN max_favorable_r REAL NOT NULL DEFAULT 0",
                 "max_adverse_r": "ALTER TABLE paper_trades ADD COLUMN max_adverse_r REAL NOT NULL DEFAULT 0",
