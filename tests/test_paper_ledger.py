@@ -97,3 +97,17 @@ def test_30m_signal_does_not_replay_15m_bar_closed_before_entry(tmp_path):
     assert report["open"] == 0
     assert report["tp"] == 1
     assert report["sl"] == 0
+
+
+def test_export_records_returns_json_safe_open_and_closed_signal_snapshots(tmp_path):
+    db = ledger(tmp_path)
+    db.record_signal(
+        symbol="BTCUSDT", side="LONG", setup_type="SWEEP_FVG",
+        signal_time=900, entry=100, stop=99, targets=(101, 102, 103),
+    )
+    records = db.export_records()
+    assert len(records) == 1
+    assert records[0]["signal_id"] == "BTCUSDT:LONG:900"
+    assert records[0]["status"] == "OPEN"
+    assert records[0]["entry"] == 100.0
+    assert records[0]["exit_time"] is None
