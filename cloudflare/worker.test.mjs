@@ -123,7 +123,7 @@ test("admin scan dispatches the GitHub workflow with the right chat and command"
     const dispatch = calls.find(call => call.url.includes("api.github.com"));
     assert.ok(dispatch);
     assert.deepEqual(JSON.parse(dispatch.options.body), {
-      ref: "main", inputs: { chat_id: "777", command: "scan" },
+      ref: "main", inputs: { chat_id: "777", command: "scan", selected_symbols: "[]", scan_mode: "manual" },
     });
   } finally {
     globalThis.fetch = originalFetch;
@@ -149,7 +149,7 @@ test("admin Mini App report action dispatches a report workflow", async () => {
     assert.equal(response.status, 200);
     const dispatch = calls.find(call => call.url.includes("api.github.com"));
     assert.deepEqual(JSON.parse(dispatch.options.body).inputs, {
-      chat_id: "777", command: "report",
+      chat_id: "777", command: "report", selected_symbols: "[]", scan_mode: "manual",
     });
   } finally {
     globalThis.fetch = originalFetch;
@@ -253,4 +253,32 @@ test("webhook fails closed when D1 storage is unavailable", async () => {
   e.UPDATES = undefined;
   const response = await worker.fetch(request({ update_id: 18 }), e);
   assert.equal(response.status, 503);
+});
+
+
+test("admin Mini App scan forwards selected symbols and smart mode", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), options });
+    if (String(url).includes("api.github.com")) return new Response(null, { status: 204 });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(request({
+      update_id: 19,
+      message: {
+        from: { id: 12345 }, chat: { id: 777, type: "private" },
+        web_app_data: { data: JSON.stringify({ action: "scan", mode: "smart", symbols: ["BTCUSDT", "ETHUSDT"] }) },
+      },
+    }), env());
+    assert.equal(response.status, 200);
+    const dispatch = calls.find(call => call.url.includes("api.github.com"));
+    assert.deepEqual(JSON.parse(dispatch.options.body).inputs, {
+      chat_id: "777", command: "scan",
+      selected_symbols: '["BTCUSDT","ETHUSDT"]', scan_mode: "smart",
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
