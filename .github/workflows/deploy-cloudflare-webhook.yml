@@ -1,6 +1,11 @@
 name: Deploy free Cloudflare Telegram webhook
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "cloudflare/**"
+      - ".github/workflows/deploy-cloudflare-webhook.yml"
   workflow_dispatch:
 
 permissions:
