@@ -110,3 +110,23 @@ def test_live_entry_includes_round_trip_costs_in_reward_and_risk():
         "LONG", 90, 100.0, 99.0, (101.55, 102.5, 103.5), "TEST", ()
     )
     assert _rebase_candidate_to_orderbook(candidate, 100.0, 100.05) is None
+
+
+def test_signal_candle_label_is_defined_and_uses_utc_decision_boundary():
+    from datetime import datetime, timezone
+    from hamir_ai.telegram_bot import _signal_candle_label
+    timestamp = int(datetime(2026, 12, 20, 16, 0, tzinfo=timezone.utc).timestamp())
+    assert _signal_candle_label(timestamp) == "2026-12-20 16:00 UTC"
+
+
+def test_live_rejection_accounting_keeps_15m_and_30m_causes():
+    from hamir_ai.telegram_bot import _record_rejection_counts
+    counts = {}
+    _record_rejection_counts(counts, [
+        "15M_NO_LIQUIDITY_SWEEP_IN_LOOKBACK",
+        "30M_FVG_WITHOUT_CURRENT_MIDPOINT_REJECTION",
+    ])
+    assert counts == {
+        "15M_NO_LIQUIDITY_SWEEP_IN_LOOKBACK": 1,
+        "30M_FVG_WITHOUT_CURRENT_MIDPOINT_REJECTION": 1,
+    }
