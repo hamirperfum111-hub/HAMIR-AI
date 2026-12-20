@@ -457,8 +457,11 @@ def simulate_structure_pullback_research(
             i += 1
             continue
 
+        # The detector only needs recent structure and the last 500 bars;
+        # avoid revalidating an ever-growing history on every decision.
+        c15_window = c15[max(0, i + 1 - 500):i + 1]
         candidate = evaluate_structure_pullback_research(
-            c15[:i + 1], bias, timeframe="15m"
+            c15_window, bias, timeframe="15m"
         )
         if candidate is None:
             i += 1
