@@ -127,6 +127,35 @@ class PaperLedger:
                     break
         return updated
 
+    def export_records(self, *, limit: int = 5000) -> list[dict]:
+        """Return a bounded, JSON-safe snapshot for the authenticated panel sync."""
+        if limit < 1 or limit > 10000:
+            raise ValueError("export limit must be between 1 and 10000")
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT id, symbol, side, setup_type, signal_time, entry, stop,
+                   tp1, tp2, tp3, status, exit_time, exit_price, net_return_pct,
+                   bars_held, stop_gap, same_bar_collision
+                   FROM paper_trades ORDER BY signal_time DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [
+            {
+                "signal_id": f"{row['symbol']}:{row['side']}:{row['signal_time']}",
+                "symbol": row["symbol"], "side": row["side"],
+                "setup_type": row["setup_type"], "signal_time": int(row["signal_time"]),
+                "entry": float(row["entry"]), "stop": float(row["stop"]),
+                "tp1": float(row["tp1"]), "tp2": float(row["tp2"]),
+                "tp3": float(row["tp3"]), "status": row["status"],
+                "exit_time": int(row["exit_time"]) if row["exit_time"] is not None else None,
+                "exit_price": float(row["exit_price"]) if row["exit_price"] is not None else None,
+                "net_return_pct": float(row["net_return_pct"]) if row["net_return_pct"] is not None else None,
+                "bars_held": int(row["bars_held"]), "stop_gap": int(row["stop_gap"]),
+                "same_bar_collision": int(row["same_bar_collision"]),
+            }
+            for row in rows
+        ]
+
     def report(self) -> dict:
         with self._connect() as db:
             rows = db.execute(
