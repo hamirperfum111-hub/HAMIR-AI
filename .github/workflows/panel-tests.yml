@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/panel-webapp-keyboard
+      - feature/full-engine-audit-and-panel-integration
 
 permissions:
   contents: read
@@ -15,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: feature/panel-webapp-keyboard
+          ref: feature/full-engine-audit-and-panel-integration
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
