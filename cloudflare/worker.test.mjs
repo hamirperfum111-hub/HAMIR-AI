@@ -299,3 +299,30 @@ test("panel data API requires a valid Telegram Mini App signature", async () => 
   }), env());
   assert.equal(response.status, 401);
 });
+
+
+test("internal panel ledger sync accepts validated paper records", async () => {
+  const e = env();
+  const response = await worker.fetch(new Request("https://worker.example/internal/paper-ledger", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Hamir-Internal-Token": "test-webhook-secret" },
+    body: JSON.stringify({ signals: [{
+      signal_id: "BTCUSDT:LONG:900", symbol: "BTCUSDT", side: "LONG",
+      setup_type: "SWEEP_FVG", signal_time: 900, entry: 100, stop: 99,
+      tp1: 101, tp2: 102, tp3: 103, status: "OPEN",
+      exit_time: null, exit_price: null, net_return_pct: null,
+      bars_held: 0, stop_gap: 0, same_bar_collision: 0,
+    }] }),
+  }), e);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, synced: 1 });
+});
+
+test("internal panel ledger sync rejects malformed signal records", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/internal/paper-ledger", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Hamir-Internal-Token": "test-webhook-secret" },
+    body: JSON.stringify({ signals: [{ symbol: "BTCUSDT", side: "BUY", status: "OPEN" }] }),
+  }), env());
+  assert.equal(response.status, 400);
+});
