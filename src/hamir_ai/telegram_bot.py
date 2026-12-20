@@ -163,6 +163,12 @@ def _signal_candle_label(timestamp: int) -> str:
     return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(int(timestamp)))
 
 
+def _record_rejection_counts(counts: dict[str, int], diagnostics: list[str]) -> None:
+    """Count every timeframe-specific reason instead of hiding the second one."""
+    for reason in diagnostics or ["UNSPECIFIED_STRATEGY_REJECTION"]:
+        counts[reason] = counts.get(reason, 0) + 1
+
+
 async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool = False) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
@@ -271,9 +277,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
                 return None
         candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
         if candidate is None:
-            reasons = diagnostics or ["UNSPECIFIED_STRATEGY_REJECTION"]
-            for reason in reasons:
-                rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
+            _record_rejection_counts(rejection_counts, diagnostics)
             return None
         if is_gold and macro is not None and macro.status == "NEWS_AND_PRICE_CONFIRMED":
             if candidate.side != macro.bias:
