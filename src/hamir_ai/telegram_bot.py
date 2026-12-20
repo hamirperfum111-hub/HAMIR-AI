@@ -158,6 +158,19 @@ def _paper_entry_boundary(candles_15m) -> int:
     return int(candles_15m[-1].timestamp) + 900
 
 
+MAX_DECISION_CANDLE_AGE_SECONDS = 20 * 60
+
+
+def _decision_candle_is_fresh(candles_15m, now: int,
+                              max_age_seconds: int = MAX_DECISION_CANDLE_AGE_SECONDS) -> bool:
+    """Reject delayed scans whose latest closed 15m decision candle is stale."""
+    if max_age_seconds < 0:
+        raise ValueError("max decision age cannot be negative")
+    boundary = _paper_entry_boundary(candles_15m)
+    age = int(now) - boundary
+    return 0 <= age <= max_age_seconds
+
+
 def _signal_candle_label(timestamp: int) -> str:
     """Format the actual decision/entry boundary consistently for Telegram deduplication."""
     return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(int(timestamp)))
@@ -258,6 +271,11 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         c60 = client.closed_candles(c60_raw, "60", now)
         client.validate_candle_series(c15, "15", minimum=220)
         client.validate_candle_series(c60, "60", minimum=200)
+        if not _decision_candle_is_fresh(c15, now):
+            rejection_counts["STALE_15M_DECISION_CANDLE"] = rejection_counts.get(
+                "STALE_15M_DECISION_CANDLE", 0
+            ) + 1
+            return None
         # 30m is an optional independent setup path. Its failure must not
         # disable a valid 15m strategy evaluation.
         c30 = []
