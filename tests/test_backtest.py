@@ -648,3 +648,33 @@ def test_metrics_disclose_that_drawdown_is_not_a_portfolio_estimate():
     assert "not portfolio drawdown" in report["drawdown_interpretation"]
     assert report["tp1_scenario"]["drawdown_is_sequential_trade_proxy"] is True
     assert report["holding_horizon_research"]["4"]["tp1"]["drawdown_is_sequential_trade_proxy"] is True
+
+
+def test_backtest_preserves_structural_levels_and_rejects_stale_entry():
+    from hamir_ai.backtest import _executable_backtest_levels
+    from hamir_ai.strategy import SignalCandidate
+
+    candidate = SignalCandidate(
+        side="LONG", score=90, entry_reference=100.0, stop=99.0,
+        targets=(102.0, 103.0, 104.0), setup_type="TEST", reasons=(),
+    )
+    levels = _executable_backtest_levels(
+        candidate, 100.1, fee_bps=6, slippage_bps=3
+    )
+    assert levels == (99.0, (102.0, 103.0, 104.0))
+    assert _executable_backtest_levels(
+        candidate, 100.3, fee_bps=6, slippage_bps=3
+    ) is None
+
+
+def test_backtest_rejects_fill_when_net_reward_r_falls_below_minimum():
+    from hamir_ai.backtest import _executable_backtest_levels
+    from hamir_ai.strategy import SignalCandidate
+
+    candidate = SignalCandidate(
+        side="LONG", score=90, entry_reference=100.0, stop=99.0,
+        targets=(101.3, 102.0, 103.0), setup_type="TEST", reasons=(),
+    )
+    assert _executable_backtest_levels(
+        candidate, 100.15, fee_bps=6, slippage_bps=3
+    ) is None
