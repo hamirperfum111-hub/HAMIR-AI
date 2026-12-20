@@ -8,3 +8,29 @@ CREATE TABLE IF NOT EXISTS telegram_updates (
 
 CREATE INDEX IF NOT EXISTS idx_telegram_updates_received_at
   ON telegram_updates(received_at);
+
+
+CREATE TABLE IF NOT EXISTS paper_signals (
+  signal_id TEXT PRIMARY KEY,
+  symbol TEXT NOT NULL,
+  side TEXT NOT NULL CHECK(side IN ('LONG','SHORT')),
+  setup_type TEXT NOT NULL,
+  signal_time INTEGER NOT NULL,
+  entry REAL NOT NULL,
+  stop REAL NOT NULL,
+  tp1 REAL NOT NULL,
+  tp2 REAL NOT NULL,
+  tp3 REAL NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('OPEN','TP','SL','TIME')),
+  exit_time INTEGER,
+  exit_price REAL,
+  net_return_pct REAL,
+  bars_held INTEGER NOT NULL DEFAULT 0,
+  stop_gap INTEGER NOT NULL DEFAULT 0,
+  same_bar_collision INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_paper_signals_status_time
+  ON paper_signals(status, signal_time DESC);
+CREATE INDEX IF NOT EXISTS idx_paper_signals_exit_time
+  ON paper_signals(exit_time DESC);
