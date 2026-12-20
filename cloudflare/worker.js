@@ -52,7 +52,7 @@ async function dispatchWorkflow(env, chatId, command) {
   }
 }
 
-async function handleAction(env, chatId, userId, action) {
+async function handleAction(env, chatId, userId, action, chatType = "private") {
   if (action === "status") {
     await sendText(
       env,
@@ -67,6 +67,10 @@ async function handleAction(env, chatId, userId, action) {
   }
   if (!isAdmin(userId, env)) {
     await sendText(env, chatId, "این بخش فقط برای مدیر ربات فعال است.");
+    return;
+  }
+  if (chatType !== "private") {
+    await sendText(env, chatId, "برای امنیت، اسکن و گزارش فقط در گفت‌وگوی خصوصی با ربات اجرا می‌شود.");
     return;
   }
   await dispatchWorkflow(env, chatId, action);
@@ -91,7 +95,7 @@ async function handleMessage(env, message) {
       await sendText(env, chatId, "درخواست پنل معتبر نیست.");
       return;
     }
-    await handleAction(env, chatId, userId, payload?.action);
+    await handleAction(env, chatId, userId, payload?.action, message.chat.type);
     return;
   }
 
@@ -124,11 +128,11 @@ async function handleMessage(env, message) {
     return;
   }
   if (command === "/status") {
-    await handleAction(env, chatId, userId, "status");
+    await handleAction(env, chatId, userId, "status", message.chat.type);
   } else if (command === "/scan") {
-    await handleAction(env, chatId, userId, "scan");
+    await handleAction(env, chatId, userId, "scan", message.chat.type);
   } else if (command === "/report") {
-    await handleAction(env, chatId, userId, "report");
+    await handleAction(env, chatId, userId, "report", message.chat.type);
   }
 }
 
@@ -141,7 +145,8 @@ async function handleCallback(env, callback) {
     env,
     callback.message.chat.id,
     callback.from.id,
-    String(callback.data || "")
+    String(callback.data || ""),
+    callback.message.chat.type
   );
 }
 
