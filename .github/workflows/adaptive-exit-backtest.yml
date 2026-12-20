@@ -1,0 +1,48 @@
+name: HAMIR adaptive exit research backtest
+
+on:
+  push:
+    branches: [research/adaptive-time-exit]
+    paths:
+      - "src/hamir_ai/backtest.py"
+      - "tests/test_backtest.py"
+      - ".github/workflows/adaptive-exit-backtest.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hamir-adaptive-exit-research
+  cancel-in-progress: true
+
+jobs:
+  research-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run unit tests
+        run: pytest -q
+      - name: Run read-only adaptive exit research
+        env:
+          T3_API_BASE_URL: https://apiv2.thetruetrade.io
+          T3_API_KEY: ${{ secrets.T3_API_KEY }}
+          T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
+        run: |
+          mkdir -p reports
+          python -m hamir_ai.backtest > reports/adaptive-exit-backtest.json
+      - name: Upload adaptive exit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: hamir-adaptive-exit-research
+          path: reports/adaptive-exit-backtest.json
+          retention-days: 30
