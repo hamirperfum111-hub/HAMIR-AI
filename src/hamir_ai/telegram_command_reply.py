@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 
 import httpx
@@ -37,7 +38,14 @@ async def main() -> None:
 
     if command == "scan":
         try:
-            _, message = await _scan_market()
+            raw_symbols = os.environ.get("TELEGRAM_SELECTED_SYMBOLS", "[]")
+            try:
+                selected_symbols = json.loads(raw_symbols)
+            except json.JSONDecodeError as exc:
+                raise ValueError("TELEGRAM_SELECTED_SYMBOLS must be a JSON array") from exc
+            if not isinstance(selected_symbols, list):
+                raise ValueError("TELEGRAM_SELECTED_SYMBOLS must be a JSON array")
+            _, message = await _scan_market(selected_symbols or None)
         except Exception:
             message = "اسکن ناموفق بود؛ اتصال یا داده‌های بازار در این اجرا در دسترس نبود. هیچ سفارشی ارسال نشده است."
     else:
