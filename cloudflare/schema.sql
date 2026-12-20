@@ -54,3 +54,9 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   version INTEGER PRIMARY KEY,
   applied_at INTEGER NOT NULL
 );
+
+
+CREATE TABLE IF NOT EXISTS panel_scan_limits (
+  user_id TEXT PRIMARY KEY,
+  last_scan_at INTEGER NOT NULL
+);
