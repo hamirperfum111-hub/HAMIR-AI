@@ -17,7 +17,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
-from hamir_ai.scanner import ScannerConfig, eligible_contracts
+from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 from hamir_ai.strategy import evaluate_hsltc
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
@@ -28,20 +28,6 @@ MAX_SCAN_SYMBOLS = 60
 PUBLISH_INTERVAL_SECONDS = 300
 _published_signal_keys: set[str] = set()
 _publisher_task: asyncio.Task | None = None
-
-
-def _best_orderbook_quotes(book) -> tuple[float | None, float | None]:
-    """Return best prices only from levels with positive executable quantity."""
-    bids = [(price, quantity) for price, quantity in book.bids if quantity > 0]
-    asks = [(price, quantity) for price, quantity in book.asks if quantity > 0]
-    if not bids or not asks:
-        return None, None
-    best_bid = max(bids, key=lambda level: level[0])[0]
-    best_ask = min(asks, key=lambda level: level[0])[0]
-    # Locked/crossed snapshots are not safe executable quotes.
-    if best_ask <= best_bid:
-        return None, None
-    return best_bid, best_ask
 
 
 def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | None):
@@ -172,7 +158,7 @@ async def _scan_market() -> tuple[list[str], str]:
     async def enrich(contract):
         async with semaphore:
             book = await client.get_orderbook(contract.market_symbol)
-        bid, ask = _best_orderbook_quotes(book)
+        bid, ask = best_executable_quotes(book)
         return contract.model_copy(update={"bid": bid, "ask": ask})
 
     enriched = await asyncio.gather(*(enrich(c) for c in liquid), return_exceptions=True)
@@ -259,7 +245,7 @@ async def _scan_market() -> tuple[list[str], str]:
         # for universe screening and may be stale by signal-construction time.
         try:
             fresh_book = await client.get_orderbook(contract.market_symbol)
-            fresh_bid, fresh_ask = _best_orderbook_quotes(fresh_book)
+            fresh_bid, fresh_ask = best_executable_quotes(fresh_book)
         except Exception:
             rejection_counts["FINAL_ORDERBOOK_REFRESH_FAILED"] = rejection_counts.get("FINAL_ORDERBOOK_REFRESH_FAILED", 0) + 1
             return None
