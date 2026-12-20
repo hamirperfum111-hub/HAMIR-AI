@@ -98,3 +98,15 @@ def test_live_entry_rejects_quote_move_that_expands_risk_above_two_percent():
     # The quote moved by less than 0.20R, but the unchanged structural stop
     # now represents more than 2% of executable entry price.
     assert _rebase_candidate_to_orderbook(candidate, 100.30, 100.35) is None
+
+
+def test_live_entry_includes_round_trip_costs_in_reward_and_risk():
+    from hamir_ai.strategy import SignalCandidate
+    from hamir_ai.telegram_bot import _rebase_candidate_to_orderbook
+
+    # Gross RR is above 1.2, but after fees/slippage on both winning and
+    # stopped outcomes the net RR falls below the required threshold.
+    candidate = SignalCandidate(
+        "LONG", 90, 100.0, 99.0, (101.55, 102.5, 103.5), "TEST", ()
+    )
+    assert _rebase_candidate_to_orderbook(candidate, 100.0, 100.05) is None
