@@ -80,7 +80,7 @@ def test_best_orderbook_quotes_ignores_zero_quantity_levels():
 
 def test_best_orderbook_quotes_fails_closed_for_empty_or_crossed_liquidity():
     from hamir_ai.exchange.models import OrderBook
-    from hamir_ai.telegram_bot import _best_orderbook_quotes
+    from hamir_ai.scanner import best_executable_quotes
 
     empty = OrderBook(bids=[[100.0, 0.0]], asks=[[101.0, 0.0]])
     crossed = OrderBook(bids=[[101.0, 2.0]], asks=[[100.0, 2.0]])
