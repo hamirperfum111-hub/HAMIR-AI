@@ -47,7 +47,16 @@ jobs:
           for name in TELEGRAM_BOT_TOKEN TELEGRAM_ADMIN_IDS GH_DISPATCH_TOKEN TELEGRAM_WEBHOOK_SECRET CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
             if [ -z "${!name}" ]; then echo "Missing required secret: $name"; exit 1; fi
           done
-          printf '%s' "$TELEGRAM_BOT_TOKEN" | npx wrangler secret put TELEGRAM_BOT_TOKEN
-          printf '%s' "$TELEGRAM_ADMIN_IDS" | npx wrangler secret put TELEGRAM_ADMIN_IDS
-          printf '%s' "$GH_DISPATCH_TOKEN" | npx wrangler secret put GITHUB_TOKEN
-          printf '%s' "$TELEGRAM_WEBHOOK_SECRET" | npx wrangler secret put WEBHOOK_SECRET
+          python - <<'PY'
+          import json, os
+          values = {
+              "TELEGRAM_BOT_TOKEN": os.environ["TELEGRAM_BOT_TOKEN"],
+              "TELEGRAM_ADMIN_IDS": os.environ["TELEGRAM_ADMIN_IDS"],
+              "GITHUB_TOKEN": os.environ["GH_DISPATCH_TOKEN"],
+              "WEBHOOK_SECRET": os.environ["TELEGRAM_WEBHOOK_SECRET"],
+          }
+          with open("/tmp/hamir-worker-secrets.json", "w", encoding="utf-8") as file:
+              json.dump(values, file)
+          PY
+          npx wrangler secret bulk /tmp/hamir-worker-secrets.json
+          rm -f /tmp/hamir-worker-secrets.json
