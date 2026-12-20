@@ -4,13 +4,15 @@ import { createHmac } from "node:crypto";
 import worker from "./worker.js";
 
 class FakeD1 {
-  constructor() { this.values = new Map(); }
+  constructor() { this.values = new Map(); this.sql = []; this.bindings = []; }
   prepare(sql) {
     const db = this;
+    db.sql.push(sql);
     return {
       async all() { return { results: [] }; },
       async first() { return {}; },
       bind(...values) {
+        db.bindings.push(values);
         return {
           async first() { return {}; },
           async run() {
@@ -389,4 +391,33 @@ test("signed non-admin cannot change panel user access", async () => {
     body: JSON.stringify({ user_id: "77777", blocked: true }),
   }), env());
   assert.equal(response.status, 403);
+});
+
+
+test("internal paper ledger sync stores stop reason and R excursion metrics", async () => {
+  const e = env();
+  const response = await worker.fetch(new Request("https://worker.example/internal/paper-ledger", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "X-Hamir-Internal-Token": "test-webhook-secret",
+    },
+    body: JSON.stringify({
+      signals: [{
+        signal_id: "BTCUSDT:SHORT:123",
+        symbol: "BTCUSDT", side: "SHORT", setup_type: "SWEEP_FVG",
+        signal_time: 123, entry: 100, stop: 101, tp1: 99, tp2: 98, tp3: 97,
+        status: "SL", exit_time: 456, exit_price: 101, net_return_pct: -1.2,
+        bars_held: 2, stop_gap: 0, same_bar_collision: 0,
+        max_favorable_r: 0.3, max_adverse_r: 1.1,
+        stop_reason: "ORDINARY_STOP_TOUCH",
+      }],
+    }),
+  }), e);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, synced: 1 });
+  assert.match(e.UPDATES.sql[0], /max_favorable_r,max_adverse_r,stop_reason/);
+  assert.equal(e.UPDATES.bindings[0][17], 0.3);
+  assert.equal(e.UPDATES.bindings[0][18], 1.1);
+  assert.equal(e.UPDATES.bindings[0][19], "ORDINARY_STOP_TOUCH");
 });
