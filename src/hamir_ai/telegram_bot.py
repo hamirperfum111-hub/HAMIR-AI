@@ -373,12 +373,18 @@ def _paper_report_text(report: dict) -> str:
                 f"{symbol}: باز {item['open']} | TP {item['tp']} | SL {item['sl']} | TIME {item['time']} | میانگین {avg}"
             )
     gold_section = "\n".join(gold_lines) if gold_lines else "هنوز معامله آزمایشی برای طلا ثبت نشده است."
+    stop_lines = [
+        f"{reason}: {item['count']} | MFE میانگین {item['avg_mfe_r']:.2f}R | MAE میانگین {item['avg_mae_r']:.2f}R"
+        for reason, item in report.get("stop_diagnostics", {}).items()
+    ]
+    stop_section = "\n".join(stop_lines) if stop_lines else "هنوز استاپی برای تحلیل ثبت نشده است."
     return (
         "📊 گزارش معاملات آزمایشی Hamir Sniper\n"
         f"باز: {report['open']} | TP: {report['tp']} | SL: {report['sl']} | TIME: {report['time']}\n"
         f"خروج مثبت: {report['net_positive']} | خروج منفی: {report['net_negative']}\n"
         f"میانگین بازده خالص معاملات بسته‌شده: {mean_text}\n"
         f"گپ استاپ: {report['stop_gaps']} | برخورد هم‌زمان SL/TP: {report['same_bar_collisions']}\n"
+        "علت‌یابی استاپ و MFE/MAE:\n" + stop_section + "\n"
         "🥇 گزارش اختصاصی طلا:\n" + gold_section + "\n"
         "این گزارش paper است؛ سفارش واقعی ارسال نمی‌شود."
     )
