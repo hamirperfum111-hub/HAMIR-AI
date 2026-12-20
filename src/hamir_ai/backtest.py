@@ -445,21 +445,19 @@ def simulate_structure_pullback_research(
             c60, "60", decision_time,
             timestamps=timestamps60, max_bars=500,
         )
+        # Bound all repeated decision inputs to avoid quadratic history validation.
+        c15_window = c15[max(0, i + 1 - 500):i + 1]
         bias = _directional_bias(available60)
         bias_source = "1h"
         if bias == "NEUTRAL" and available30:
             bias = _directional_bias(available30)
             bias_source = "30m"
         if bias == "NEUTRAL":
-            bias = _directional_bias(c15[:i + 1])
+            bias = _directional_bias(c15_window)
             bias_source = "15m"
         if bias == "NEUTRAL":
             i += 1
             continue
-
-        # The detector only needs recent structure and the last 500 bars;
-        # avoid revalidating an ever-growing history on every decision.
-        c15_window = c15[max(0, i + 1 - 500):i + 1]
         candidate = evaluate_structure_pullback_research(
             c15_window, bias, timeframe="15m"
         )
