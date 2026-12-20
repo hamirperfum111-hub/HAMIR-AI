@@ -438,6 +438,7 @@ def _target_metrics(trades: list[Trade], target: int) -> dict:
         "net_expectancy_pct_per_trade": round(sum(returns) / len(returns), 4),
         "profit_factor": round(gross_profit / gross_loss, 3) if gross_loss else None,
         "max_drawdown_pct": round(max_dd, 3),
+        "drawdown_is_sequential_trade_proxy": True,
     }
 
 
@@ -788,6 +789,7 @@ def _horizon_target_metrics(trades: list[Trade], horizon: str, target: int) -> d
         "net_expectancy_pct_per_trade": round(sum(returns) / len(returns), 4),
         "profit_factor": round(sum(winners) / abs(sum(losers)), 3) if losers and sum(losers) else None,
         "max_drawdown_pct": round(max_dd, 3),
+        "drawdown_is_sequential_trade_proxy": True,
     }
 
 
@@ -848,6 +850,11 @@ def metrics(trades: list[Trade]) -> dict:
         in_sample = ordered
     return {
         **_core_metrics(ordered),
+        "drawdown_interpretation": (
+            "max_drawdown_pct is a sequential trade-return proxy, not portfolio drawdown. "
+            "Cross-symbol concurrency, position sizing, margin, and overlapping extended-horizon "
+            "scenarios are not modeled."
+        ),
         "stop_diagnostics": _stop_diagnostics(ordered),
         "timeout_diagnostics": _timeout_diagnostics(ordered),
         "holding_horizon_research": _holding_horizon_research(ordered),
@@ -1003,10 +1010,13 @@ async def run_live_historical_backtest() -> dict:
             "fee_bps_per_side": 6,
             "slippage_bps_per_side": 3,
             "same_bar_stop_target": "stop first",
-            "position_overlap": "disabled",
+            "position_overlap": (
+                "disabled only within each symbol for the baseline holding window; "
+                "cross-symbol concurrency and overlapping extended-horizon scenarios are not modeled"
+            ),
             "universe": "up to 2 major assets, 5 meme coins, and 5 other altcoins, selected after top-60 volume discovery and order-book/spread screening",
             "target_scenarios": "TP1, TP2 and TP3 are independent full-exit scenarios; no partial allocation assumed",
-            "returns": "unleveraged net price-return approximation; funding excluded",
+            "returns": "unleveraged net price-return approximation; funding excluded; drawdown is a sequential trade-return proxy, not a portfolio estimate",
         },
         "metrics": metrics(all_trades),
         "trades": [asdict(t) for t in all_trades],
