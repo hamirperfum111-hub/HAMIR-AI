@@ -114,6 +114,8 @@ def _simulate_adaptive_time_exit(
     """Research-only adaptive exit; never changes production/live exit rules."""
     if checkpoint_bars < 1 or max_hold_bars < checkpoint_bars or entry <= 0:
         raise ValueError("invalid adaptive exit parameters")
+    if start_index < 0 or start_index >= len(bars):
+        raise ValueError("adaptive exit requires at least one post-entry candle")
     risk = abs(entry - stop)
     if risk <= 0:
         raise ValueError("adaptive exit requires positive initial risk")
