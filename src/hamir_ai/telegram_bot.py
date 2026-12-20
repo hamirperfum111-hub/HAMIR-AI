@@ -158,6 +158,11 @@ def _paper_entry_boundary(candles_15m) -> int:
     return int(candles_15m[-1].timestamp) + 900
 
 
+def _signal_candle_label(timestamp: int) -> str:
+    """Format the actual decision/entry boundary consistently for Telegram deduplication."""
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(int(timestamp)))
+
+
 async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool = False) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
@@ -266,8 +271,9 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
                 return None
         candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
         if candidate is None:
-            reason = diagnostics[0] if diagnostics else "UNSPECIFIED_STRATEGY_REJECTION"
-            rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
+            reasons = diagnostics or ["UNSPECIFIED_STRATEGY_REJECTION"]
+            for reason in reasons:
+                rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
             return None
         if is_gold and macro is not None and macro.status == "NEWS_AND_PRICE_CONFIRMED":
             if candidate.side != macro.bias:
@@ -297,6 +303,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         # Anchor paper evaluation after the latest closed 15m candle used by
         # the live decision, even when the underlying setup is 30m.
         paper_entry_time = _paper_entry_boundary(c15)
+        signal_candle_time = _signal_candle_label(paper_entry_time)
         ledger.record_signal(
             symbol=contract.market_symbol,
             side=candidate.side,
