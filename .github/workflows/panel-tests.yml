@@ -27,3 +27,13 @@ jobs:
           pip install -e ".[dev]"
       - name: Run full test suite
         run: pytest -q
+
+      - name: Validate Mini App JavaScript syntax
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          html = Path("webapp/index.html").read_text(encoding="utf-8")
+          script = html.rsplit("<script>", 1)[1].split("</script>", 1)[0]
+          Path("/tmp/hamir-miniapp.js").write_text(script, encoding="utf-8")
+          PY
+          node --check /tmp/hamir-miniapp.js
