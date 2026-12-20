@@ -367,7 +367,7 @@ def test_production_stop_trade_retains_candle_level_context(monkeypatch):
         price = b15[-1].close
         return SignalCandidate(
             side="SHORT", score=90, entry_reference=price,
-            stop=price + 0.10,
+            stop=price + 0.20,
             targets=(price - 1.0, price - 2.0, price - 3.0),
             setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
             reasons=("test",), timeframe="15m",
