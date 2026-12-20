@@ -121,7 +121,7 @@ jobs:
             hamir-sniper-published-signals-
 
       - name: Publish official gold news independently
-        if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.command != 'report'))
+        if: always() && github.event_name == 'schedule'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
@@ -135,7 +135,7 @@ jobs:
           fi
 
       - name: Publish approved signals to Telegram channel
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.command != 'report')
+        if: github.event_name == 'schedule'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
