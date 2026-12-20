@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS paper_trades (
     last_processed_time INTEGER NOT NULL DEFAULT 0,
     stop_gap INTEGER NOT NULL DEFAULT 0,
     same_bar_collision INTEGER NOT NULL DEFAULT 0,
+    max_favorable_r REAL NOT NULL DEFAULT 0,
+    max_adverse_r REAL NOT NULL DEFAULT 0,
+    stop_reason TEXT,
     UNIQUE(symbol, side, signal_time)
 );
 CREATE INDEX IF NOT EXISTS idx_paper_status_symbol
@@ -44,6 +47,15 @@ class PaperLedger:
             Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
             db.executescript(SCHEMA)
+            existing = {row["name"] for row in db.execute("PRAGMA table_info(paper_trades)")}
+            migrations = {
+                "max_favorable_r": "ALTER TABLE paper_trades ADD COLUMN max_favorable_r REAL NOT NULL DEFAULT 0",
+                "max_adverse_r": "ALTER TABLE paper_trades ADD COLUMN max_adverse_r REAL NOT NULL DEFAULT 0",
+                "stop_reason": "ALTER TABLE paper_trades ADD COLUMN stop_reason TEXT",
+            }
+            for column, statement in migrations.items():
+                if column not in existing:
+                    db.execute(statement)
 
     def _connect(self):
         db = sqlite3.connect(self.db_path, timeout=15)
@@ -87,6 +99,17 @@ class PaperLedger:
                     if ts <= trade["last_processed_time"]:
                         continue
                     side = trade["side"]
+                    risk = abs(float(trade["entry"]) - float(trade["stop"]))
+                    if risk <= 0:
+                        continue
+                    if side == "LONG":
+                        favorable_r = (float(bar.high) - float(trade["entry"])) / risk
+                        adverse_r = (float(trade["entry"]) - float(bar.low)) / risk
+                    else:
+                        favorable_r = (float(trade["entry"]) - float(bar.low)) / risk
+                        adverse_r = (float(bar.high) - float(trade["entry"])) / risk
+                    max_favorable_r = max(float(trade["max_favorable_r"]), favorable_r, 0.0)
+                    max_adverse_r = max(float(trade["max_adverse_r"]), adverse_r, 0.0)
                     stop_hit = bar.low <= trade["stop"] if side == "LONG" else bar.high >= trade["stop"]
                     target_hit = bar.high >= trade["tp1"] if side == "LONG" else bar.low <= trade["tp1"]
                     status = None
@@ -104,24 +127,33 @@ class PaperLedger:
                         exit_price, status = bar.close, "TIME"
                     if status is None:
                         db.execute(
-                            "UPDATE paper_trades SET bars_held=?,last_processed_time=? WHERE id=?",
-                            (bars_held, ts, trade["id"]),
+                            """UPDATE paper_trades SET bars_held=?,last_processed_time=?,
+                            max_favorable_r=?,max_adverse_r=? WHERE id=?""",
+                            (bars_held, ts, max_favorable_r, max_adverse_r, trade["id"]),
                         )
                         trade = dict(trade)
                         trade["bars_held"] = bars_held
                         trade["last_processed_time"] = ts
+                        trade["max_favorable_r"] = max_favorable_r
+                        trade["max_adverse_r"] = max_adverse_r
                         continue
                     direction = 1 if side == "LONG" else -1
                     fill = exit_price * (1 - slippage_bps_per_side / 10000 if side == "LONG"
                                          else 1 + slippage_bps_per_side / 10000)
                     net = direction * (fill - trade["entry"]) / trade["entry"] * 100
                     net -= 2 * fee_bps_per_side / 100
+                    stop_reason = (
+                        "GAP_THROUGH" if gap else
+                        "SAME_BAR_SL_TP_COLLISION" if collision else
+                        "ORDINARY_STOP_TOUCH" if status == "SL" else None
+                    )
                     db.execute(
                         """UPDATE paper_trades SET status=?,exit_time=?,exit_price=?,
                         net_return_pct=?,bars_held=?,last_processed_time=?,stop_gap=?,
-                        same_bar_collision=? WHERE id=?""",
+                        same_bar_collision=?,max_favorable_r=?,max_adverse_r=?,stop_reason=?
+                        WHERE id=?""",
                         (status, ts, exit_price, net, bars_held, ts, int(gap),
-                         int(collision), trade["id"]),
+                         int(collision), max_favorable_r, max_adverse_r, stop_reason, trade["id"]),
                     )
                     updated += 1
                     break
@@ -135,7 +167,8 @@ class PaperLedger:
             rows = db.execute(
                 """SELECT id, symbol, side, setup_type, signal_time, entry, stop,
                    tp1, tp2, tp3, status, exit_time, exit_price, net_return_pct,
-                   bars_held, stop_gap, same_bar_collision
+                   bars_held, stop_gap, same_bar_collision, max_favorable_r,
+                   max_adverse_r, stop_reason
                    FROM paper_trades ORDER BY signal_time DESC LIMIT ?""",
                 (limit,),
             ).fetchall()
@@ -152,6 +185,9 @@ class PaperLedger:
                 "net_return_pct": float(row["net_return_pct"]) if row["net_return_pct"] is not None else None,
                 "bars_held": int(row["bars_held"]), "stop_gap": int(row["stop_gap"]),
                 "same_bar_collision": int(row["same_bar_collision"]),
+                "max_favorable_r": float(row["max_favorable_r"]),
+                "max_adverse_r": float(row["max_adverse_r"]),
+                "stop_reason": row["stop_reason"],
             }
             for row in rows
         ]
