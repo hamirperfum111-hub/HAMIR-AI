@@ -69,6 +69,9 @@ jobs:
       - name: Run unit tests
         run: pytest -q
 
+      - name: Check for undefined Python names
+        run: ruff check --select F821 src/hamir_ai tests
+
       - name: Run read-only exchange data smoke test
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id != '')
         env:
