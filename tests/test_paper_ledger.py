@@ -32,6 +32,10 @@ def test_stop_first_on_same_bar_and_gap_is_recorded(tmp_path):
     assert report["sl"] == 1
     assert report["stop_gaps"] == 1
     assert report["same_bar_collisions"] == 1
+    stop = db.export_records()[0]
+    assert stop["stop_reason"] == "GAP_THROUGH"
+    assert stop["max_favorable_r"] == pytest.approx(1.2)
+    assert stop["max_adverse_r"] == pytest.approx(1.5)
 
 
 def test_tp_and_time_are_separate_and_time_can_be_profitable(tmp_path):
@@ -111,3 +115,50 @@ def test_export_records_returns_json_safe_open_and_closed_signal_snapshots(tmp_p
     assert records[0]["status"] == "OPEN"
     assert records[0]["entry"] == 100.0
     assert records[0]["exit_time"] is None
+
+
+def test_ordinary_stop_touch_has_distinct_reason_and_excursion_metrics(tmp_path):
+    db = ledger(tmp_path)
+    db.record_signal(
+        symbol="ETHUSDT", side="LONG", setup_type="SWEEP_FVG",
+        signal_time=900, entry=100, stop=99, targets=(102, 103, 104),
+    )
+    db.process_candles("ETHUSDT", [candle(1800, 100, 100.4, 98.9, 99.2)])
+    record = db.export_records()[0]
+    assert record["status"] == "SL"
+    assert record["stop_reason"] == "ORDINARY_STOP_TOUCH"
+    assert record["stop_gap"] == 0
+    assert record["same_bar_collision"] == 0
+    assert record["max_favorable_r"] == pytest.approx(0.4)
+    assert record["max_adverse_r"] == pytest.approx(1.1)
+
+
+def test_legacy_paper_database_is_migrated_without_losing_rows(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "legacy.sqlite3"
+    db = sqlite3.connect(path)
+    db.executescript("""
+        CREATE TABLE paper_trades (
+            id INTEGER PRIMARY KEY, symbol TEXT NOT NULL, side TEXT NOT NULL,
+            setup_type TEXT NOT NULL, signal_time INTEGER NOT NULL, entry REAL NOT NULL,
+            stop REAL NOT NULL, tp1 REAL NOT NULL, tp2 REAL NOT NULL, tp3 REAL NOT NULL,
+            status TEXT NOT NULL DEFAULT 'OPEN', exit_time INTEGER, exit_price REAL,
+            net_return_pct REAL, bars_held INTEGER NOT NULL DEFAULT 0,
+            last_processed_time INTEGER NOT NULL DEFAULT 0,
+            stop_gap INTEGER NOT NULL DEFAULT 0, same_bar_collision INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(symbol, side, signal_time)
+        );
+        INSERT INTO paper_trades
+        (symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3)
+        VALUES ('BTCUSDT','LONG','OLD',900,100,99,101,102,103);
+    """)
+    db.commit()
+    db.close()
+
+    migrated = PaperLedger(path)
+    record = migrated.export_records()[0]
+    assert record["symbol"] == "BTCUSDT"
+    assert record["max_favorable_r"] == 0
+    assert record["max_adverse_r"] == 0
+    assert record["stop_reason"] is None
