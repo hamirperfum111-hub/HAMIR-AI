@@ -90,7 +90,7 @@ jobs:
         run: python -m hamir_ai.xrp_live_probe
 
       - name: Run forward paper monitor (no publishing)
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'schedule'
         env:
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
           T3_API_KEY: ${{ secrets.T3_API_KEY }}
