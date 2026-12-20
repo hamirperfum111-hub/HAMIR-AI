@@ -379,17 +379,19 @@ def evaluate_hsltc(
     setup_candidates: list[tuple[_Setup, list[Candle], float, str]] = []
     atr_15m = atr(candles_15m[-100:], 14)
     setup_diag_15m: list[str] = []
-    setup_15m = _find_liquidity_setup(
-        candles_15m, atr_15m, diagnostics=setup_diag_15m if diagnostics is not None else None
-    )
+    if diagnostics is not None:
+        setup_15m = _find_liquidity_setup(candles_15m, atr_15m, diagnostics=setup_diag_15m)
+    else:
+        setup_15m = _find_liquidity_setup(candles_15m, atr_15m)
     if setup_15m is not None:
         setup_candidates.append((setup_15m, candles_15m, atr_15m, "15m"))
+    setup_diag_30m: list[str] = []
     if candles_30m:
         atr_30m = atr(candles_30m[-100:], 14)
-        setup_diag_30m: list[str] = []
-        setup_30m = _find_liquidity_setup(
-            candles_30m, atr_30m, diagnostics=setup_diag_30m if diagnostics is not None else None
-        )
+        if diagnostics is not None:
+            setup_30m = _find_liquidity_setup(candles_30m, atr_30m, diagnostics=setup_diag_30m)
+        else:
+            setup_30m = _find_liquidity_setup(candles_30m, atr_30m)
         if setup_30m is not None:
             setup_candidates.append((setup_30m, candles_30m, atr_30m, "30m"))
 
