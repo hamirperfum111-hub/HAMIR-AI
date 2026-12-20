@@ -71,7 +71,7 @@ test("webhook rejects requests without Telegram secret", async () => {
   assert.equal(response.status, 401);
 });
 
-test("start sends panel web-app and admin action keyboards", async () => {
+test("start shows the exact private Live Signal, Verification and Support menu", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url, options) => {
@@ -84,9 +84,14 @@ test("start sends panel web-app and admin action keyboards", async () => {
       message: { from: { id: 12345 }, chat: { id: 777, type: "private" }, text: "/start" },
     }), env());
     assert.equal(response.status, 200);
-    assert.equal(calls.length, 2);
-    assert.equal(calls[0].body.reply_markup.keyboard[0][0].web_app.url, "https://example.pages.dev/");
-    assert.equal(calls[1].body.reply_markup.inline_keyboard[0][0].callback_data, "scan");
+    assert.equal(calls.length, 1);
+    const menu = calls[0].body.reply_markup.inline_keyboard;
+    assert.equal(menu[0][0].text, "⚡ Live Signal");
+    assert.equal(menu[0][0].web_app.url, "https://example.pages.dev/?startapp=live");
+    assert.equal(menu[1][0].text, "🔐 Verification · Coming Soon");
+    assert.equal(menu[1][0].callback_data, "verification_coming_soon");
+    assert.equal(menu[2][0].text, "🆘 Support");
+    assert.equal(menu[2][0].url, "https://t.me/Hamir_Ai_signal");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -200,7 +205,7 @@ test("group /start does not send a private-only Web App keyboard", async () => {
       message: { from: { id: 12345 }, chat: { id: -100777, type: "group" }, text: "/start" },
     }), env());
     assert.equal(response.status, 200);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 1);
     assert.equal(calls[0].body.reply_markup, undefined);
   } finally {
     globalThis.fetch = originalFetch;
@@ -420,4 +425,32 @@ test("internal paper ledger sync stores stop reason and R excursion metrics", as
   assert.equal(e.UPDATES.bindings[0][17], 0.3);
   assert.equal(e.UPDATES.bindings[0][18], 1.1);
   assert.equal(e.UPDATES.bindings[0][19], "ORDINARY_STOP_TOUCH");
+});
+
+
+test("verification menu callback answers Coming Soon without dispatching admin actions", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(request({
+      update_id: 20,
+      callback_query: {
+        id: "callback-20",
+        from: { id: 12345 },
+        data: "verification_coming_soon",
+        message: { chat: { id: 777, type: "private" } },
+      },
+    }), env());
+    assert.equal(response.status, 200);
+    const answer = calls.find(call => call.url.includes("answerCallbackQuery"));
+    assert.equal(answer.body.text, "Verification به‌زودی فعال می‌شود.");
+    assert.equal(answer.body.show_alert, true);
+    assert.equal(calls.length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
