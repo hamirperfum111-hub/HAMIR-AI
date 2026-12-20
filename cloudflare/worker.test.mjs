@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import worker from "./worker.js";
 
 class FakeD1 {
@@ -9,6 +10,8 @@ class FakeD1 {
     return {
       bind(...values) {
         return {
+          async all() { return { results: [] }; },
+          async first() { return {}; },
           async run() {
             if (sql.startsWith("INSERT OR IGNORE")) {
               const [id, receivedAt] = values;
@@ -325,4 +328,38 @@ test("internal panel ledger sync rejects malformed signal records", async () => 
     body: JSON.stringify({ signals: [{ symbol: "BTCUSDT", side: "BUY", status: "OPEN" }] }),
   }), env());
   assert.equal(response.status, 400);
+});
+
+
+function signedInitData(userId) {
+  const authDate = Math.floor(Date.now() / 1000);
+  const params = new URLSearchParams({
+    auth_date: String(authDate),
+    user: JSON.stringify({ id: userId, first_name: "Test" }),
+  });
+  const dataCheckString = Array.from(params.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => key + "=" + value)
+    .join("\n");
+  const secret = createHmac("sha256", "WebAppData").update("test-token").digest();
+  const hash = createHmac("sha256", secret).update(dataCheckString).digest("hex");
+  params.set("hash", hash);
+  return params.toString();
+}
+
+test("admin data API accepts signed admin Mini App data", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/admin-data", {
+    headers: { Authorization: "tma " + signedInitData(12345) },
+  }), env());
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.ok, true);
+  assert.equal(result.admin.user_id, "12345");
+});
+
+test("admin data API denies a signed non-admin user", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/admin-data", {
+    headers: { Authorization: "tma " + signedInitData(99999) },
+  }), env());
+  assert.equal(response.status, 403);
 });
