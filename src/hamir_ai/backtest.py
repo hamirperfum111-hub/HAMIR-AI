@@ -370,15 +370,16 @@ def simulate_5m_research(
         entry_bar = c5[i + 1]
         slip = slippage_bps / 10000
         entry = entry_bar.open * (1 + slip if candidate.side == "LONG" else 1 - slip)
-        shift = entry - candidate.entry_reference
-        stop = candidate.stop + shift
-        targets = tuple(value + shift for value in candidate.targets)
-        if candidate.side == "LONG" and (stop >= entry or targets[0] <= entry):
+        # Apply the same executable-entry rules as the production 15m/30m
+        # backtest: preserve the structural stop/targets, reject stale next-bar
+        # gaps, and include round-trip friction in the minimum net-R check.
+        levels = _executable_backtest_levels(
+            candidate, entry, fee_bps=fee_bps, slippage_bps=slippage_bps
+        )
+        if levels is None:
             i += 1
             continue
-        if candidate.side == "SHORT" and (stop <= entry or targets[0] >= entry):
-            i += 1
-            continue
+        stop, targets = levels
 
         details = _simulate_target_details(
             c5, i + 1, candidate.side, entry, stop, targets[0],
