@@ -179,7 +179,7 @@ def test_neutral_1h_falls_back_to_directional_30m_regime(monkeypatch):
     bars1h = make_candles(rows, step=3600)
     monkeypatch.setattr(
         strategy, "_directional_bias",
-        lambda bars: "NEUTRAL" if bars is bars1h else ("LONG" if bars is bars30 else "NEUTRAL"),
+        lambda bars, **kwargs: "NEUTRAL" if bars is bars1h else ("LONG" if bars is bars30 else "NEUTRAL"),
     )
     setup = _Setup("LONG", 220, 221, 104.0, 104.2, bars15[-1].close - 0.3)
     monkeypatch.setattr(
@@ -202,7 +202,7 @@ def test_neutral_all_timeframes_is_still_rejected(monkeypatch):
     bars15 = make_candles(rows)
     bars30 = make_candles(rows, step=1800)
     bars1h = make_candles(rows, step=3600)
-    monkeypatch.setattr(strategy, "_directional_bias", lambda _bars: "NEUTRAL")
+    monkeypatch.setattr(strategy, "_directional_bias", lambda _bars, **kwargs: "NEUTRAL")
     diagnostics = []
     assert strategy.evaluate_hsltc(bars15, bars30, bars1h, diagnostics=diagnostics) is None
     assert diagnostics == ["NEUTRAL_ALL_AVAILABLE_TIMEFRAME_REGIMES"]

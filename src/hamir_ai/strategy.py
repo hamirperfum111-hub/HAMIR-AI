@@ -274,9 +274,9 @@ def _has_15m_execution_structure_break(
     return last.close < min(c.low for c in prior)
 
 
-def _directional_bias(candles: list[Candle]) -> str:
+def _directional_bias(candles: list[Candle], *, prevalidated: bool = False) -> str:
     """Directional regime from a fully closed timeframe; no indicator voting."""
-    if len(candles) < 200 or not _valid_series(candles):
+    if len(candles) < 200 or (not prevalidated and not _valid_series(candles)):
         return "NEUTRAL"
     closes = [c.close for c in candles[-500:]]
     fast, slow = ema(closes, 50), ema(closes, 200)
@@ -300,6 +300,7 @@ def evaluate_hsltc(
     atr_stop_multiple: float = 1.2,
     min_adx: float = 18.0,
     diagnostics: list[str] | None = None,
+    _prevalidated: bool = False,
 ) -> SignalCandidate | None:
     """Evaluate closed candles; profit targets adapt to structure and trade risk.
 
@@ -322,27 +323,30 @@ def evaluate_hsltc(
             0 < tp1_pct < tp2_pct <= tp3_pct < 0.1
         ):
             raise ValueError("invalid legacy target ordering")
-    if not _valid_series(candles_15m) or not _valid_series(candles_1h):
+    if not _prevalidated and (not _valid_series(candles_15m) or not _valid_series(candles_1h)):
         reject("INVALID_CANDLE_SERIES")
         return None
     if len(candles_15m) < 220 or len(candles_1h) < 200:
         reject(f"INSUFFICIENT_HISTORY:15m={len(candles_15m)},1h={len(candles_1h)}")
         return None
-    if candles_30m and (not _valid_series(candles_30m) or len(candles_30m) < 220):
+    if candles_30m and len(candles_30m) < 220:
+        reject(f"INVALID_OR_INSUFFICIENT_30M_HISTORY:{len(candles_30m)}")
+        return None
+    if candles_30m and not _prevalidated and not _valid_series(candles_30m):
         reject(f"INVALID_OR_INSUFFICIENT_30M_HISTORY:{len(candles_30m)}")
         return None
 
     # Adaptive regime hierarchy: 1h first, then 30m, then 15m.
     # A neutral higher timeframe is not an automatic veto; a lower timeframe
     # may provide a valid local regime, but the setup must still align with it.
-    bias = _directional_bias(candles_1h)
+    bias = _directional_bias(candles_1h, prevalidated=_prevalidated)
     bias_timeframe = "1h"
     if bias == "NEUTRAL" and candles_30m:
-        bias = _directional_bias(candles_30m)
+        bias = _directional_bias(candles_30m, prevalidated=_prevalidated)
         if bias != "NEUTRAL":
             bias_timeframe = "30m"
     if bias == "NEUTRAL":
-        bias = _directional_bias(candles_15m)
+        bias = _directional_bias(candles_15m, prevalidated=_prevalidated)
         if bias != "NEUTRAL":
             bias_timeframe = "15m"
 

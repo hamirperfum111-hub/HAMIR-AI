@@ -141,7 +141,7 @@ def test_backtest_collects_strategy_rejection_reasons(monkeypatch):
     c15 = series(count=1000, step=900)
     c60 = series(count=300, step=3600)
 
-    def rejected(b15, b30, b60, diagnostics=None):
+    def rejected(b15, b30, b60, diagnostics=None, **kwargs):
         assert diagnostics is not None
         diagnostics.append("NO_VALID_LIQUIDITY_SWEEP_FVG_RETEST")
         return None
@@ -161,7 +161,7 @@ def test_backtest_does_not_require_unused_30m_history(monkeypatch):
     c15 = series(count=1000, step=900)
     c60 = series(count=300, step=3600)
     calls = []
-    def no_signal(b15, b30, b60, diagnostics=None):
+    def no_signal(b15, b30, b60, diagnostics=None, **kwargs):
         calls.append((len(b15), len(b30), len(b60)))
         assert b30 == []
         return None
@@ -360,7 +360,7 @@ def test_backtest_passes_only_closed_30m_context_to_adaptive_strategy(monkeypatc
     c60 = series(count=300, step=3600)
     observed = []
 
-    def no_signal(b15, b30, b60, diagnostics=None):
+    def no_signal(b15, b30, b60, diagnostics=None, **kwargs):
         observed.append((b15[-1].timestamp + 900, [bar.timestamp for bar in b30], [bar.timestamp for bar in b60]))
         assert all(ts + 1800 <= observed[-1][0] for ts in observed[-1][1])
         assert all(ts + 3600 <= observed[-1][0] for ts in observed[-1][2])
@@ -381,7 +381,7 @@ def test_production_stop_trade_retains_candle_level_context(monkeypatch):
     c60 = series(count=300, step=3600)
     calls = {"count": 0}
 
-    def one_short_setup(b15, b30, b60, diagnostics=None):
+    def one_short_setup(b15, b30, b60, diagnostics=None, **kwargs):
         calls["count"] += 1
         if calls["count"] > 1:
             return None
@@ -444,7 +444,7 @@ def test_horizon_research_can_distinguish_four_bar_timeout_from_eight_bar_target
     c60 = series(count=300, step=3600)
     calls = {"count": 0}
 
-    def one_long_setup(b15, b30, b60, diagnostics=None):
+    def one_long_setup(b15, b30, b60, diagnostics=None, **kwargs):
         calls["count"] += 1
         if calls["count"] > 1:
             return None
@@ -571,3 +571,15 @@ def test_backtest_net_rr_includes_costs_in_risk_denominator():
     assert _executable_backtest_levels(
         candidate, 100.05, fee_bps=6, slippage_bps=3
     ) is None
+
+
+def test_closed_asof_precomputed_tail_matches_full_closed_prefix():
+    from hamir_ai.backtest import closed_asof
+    bars = series(count=700, step=1800)
+    asof = bars[-1].timestamp + 1800
+    expected = closed_asof(bars, "30", asof)
+    actual = closed_asof(
+        bars, "30", asof,
+        timestamps=[bar.timestamp for bar in bars], max_bars=500,
+    )
+    assert actual == expected[-500:]
