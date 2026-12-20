@@ -56,7 +56,8 @@ def _valid_series(candles: list[Candle]) -> bool:
 
 
 def _find_liquidity_setup(candles: list[Candle], atr_value: float,
-                          sweep_lookback: int = 20, max_age: int = 10) -> _Setup | None:
+                          sweep_lookback: int = 20, max_age: int = 10,
+                          diagnostics: list[str] | None = None) -> _Setup | None:
     """Find the newest valid sweep -> displacement-middle -> 3-candle FVG -> retest.
 
     FVG is defined canonically: candle i-1 is displacement, and the gap is
@@ -67,6 +68,10 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
         return None
 
     last_index = len(candles) - 1
+    saw_sweep = False
+    saw_displacement = False
+    saw_fvg = False
+    saw_invalidated_fvg = False
     # Prefer the freshest sweep, then the freshest qualifying displacement.
     for sweep_i in range(last_index - 4, max(sweep_lookback, last_index - max_age - 4) - 1, -1):
         sweep = candles[sweep_i]
@@ -82,6 +87,7 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
             side = "SHORT"
         else:
             continue
+        saw_sweep = True
 
         # middle_i is the displacement candle; third_i completes the FVG.
         for middle_i in range(sweep_i + 1, min(last_index - 2, sweep_i + 5) + 1):
@@ -96,11 +102,14 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
             if side == "LONG":
                 if middle.close <= middle.open:
                     continue
+                saw_displacement = True
                 fvg_low, fvg_high = candles[middle_i - 1].high, candles[third_i].low
                 if fvg_high <= fvg_low:
                     continue
+                saw_fvg = True
                 # A complete fill before the final retest invalidates this FVG.
                 if any(c.low < fvg_low for c in candles[third_i + 1:last_index]):
+                    saw_invalidated_fvg = True
                     continue
                 midpoint = (fvg_low + fvg_high) / 2
                 last = candles[last_index]
@@ -110,16 +119,30 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
             else:
                 if middle.close >= middle.open:
                     continue
+                saw_displacement = True
                 fvg_low, fvg_high = candles[third_i].high, candles[middle_i - 1].low
                 if fvg_high <= fvg_low:
                     continue
+                saw_fvg = True
                 if any(c.high > fvg_high for c in candles[third_i + 1:last_index]):
+                    saw_invalidated_fvg = True
                     continue
                 midpoint = (fvg_low + fvg_high) / 2
                 last = candles[last_index]
                 if (midpoint <= last.high <= fvg_high
                         and last.close < midpoint and last.close < last.open):
                     return _Setup(side, sweep_i, middle_i, fvg_low, fvg_high, sweep.high)
+    if diagnostics is not None:
+        if not saw_sweep:
+            diagnostics.append("NO_LIQUIDITY_SWEEP_IN_LOOKBACK")
+        elif not saw_displacement:
+            diagnostics.append("SWEEP_WITHOUT_QUALIFYING_DISPLACEMENT")
+        elif not saw_fvg:
+            diagnostics.append("DISPLACEMENT_WITHOUT_VALID_FVG")
+        elif saw_invalidated_fvg:
+            diagnostics.append("FVG_FILLED_BEFORE_VALID_RETEST")
+        else:
+            diagnostics.append("FVG_WITHOUT_CURRENT_MIDPOINT_REJECTION")
     return None
 
 def _structure_targets(
@@ -355,12 +378,18 @@ def evaluate_hsltc(
     # when both paths independently pass direction and BOS confirmation.
     setup_candidates: list[tuple[_Setup, list[Candle], float, str]] = []
     atr_15m = atr(candles_15m[-100:], 14)
-    setup_15m = _find_liquidity_setup(candles_15m, atr_15m)
+    setup_diag_15m: list[str] = []
+    setup_15m = _find_liquidity_setup(
+        candles_15m, atr_15m, diagnostics=setup_diag_15m if diagnostics is not None else None
+    )
     if setup_15m is not None:
         setup_candidates.append((setup_15m, candles_15m, atr_15m, "15m"))
     if candles_30m:
         atr_30m = atr(candles_30m[-100:], 14)
-        setup_30m = _find_liquidity_setup(candles_30m, atr_30m)
+        setup_diag_30m: list[str] = []
+        setup_30m = _find_liquidity_setup(
+            candles_30m, atr_30m, diagnostics=setup_diag_30m if diagnostics is not None else None
+        )
         if setup_30m is not None:
             setup_candidates.append((setup_30m, candles_30m, atr_30m, "30m"))
 
@@ -372,7 +401,16 @@ def evaluate_hsltc(
         reject("NEUTRAL_ALL_AVAILABLE_TIMEFRAME_REGIMES")
         return None
     if not setup_candidates:
-        reject("NO_VALID_LIQUIDITY_SWEEP_FVG_RETEST")
+        # Keep the no-signal cause observable at each execution timeframe.
+        # These are diagnostic categories only; they do not relax entry rules.
+        if diagnostics is not None:
+            diagnostics.extend(f"15M_{reason}" for reason in setup_diag_15m)
+            if candles_30m:
+                diagnostics.extend(f"30M_{reason}" for reason in setup_diag_30m)
+            if not setup_diag_15m and (not candles_30m or not setup_diag_30m):
+                reject("NO_VALID_LIQUIDITY_SWEEP_FVG_RETEST")
+        else:
+            reject("NO_VALID_LIQUIDITY_SWEEP_FVG_RETEST")
         return None
     aligned_candidates = [item for item in setup_candidates if item[0].side == bias]
     if not aligned_candidates:
