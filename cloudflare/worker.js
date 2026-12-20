@@ -1,3 +1,4 @@
+// Hamir Sniper production webhook worker; deploy marker 2026-12-20.
 const TELEGRAM_API = "https://api.telegram.org";
 const GITHUB_API = "https://api.github.com";
 
