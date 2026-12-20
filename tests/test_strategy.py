@@ -226,3 +226,39 @@ def test_neutral_all_timeframes_is_still_rejected(monkeypatch):
     diagnostics = []
     assert strategy.evaluate_hsltc(bars15, bars30, bars1h, diagnostics=diagnostics) is None
     assert diagnostics == ["NEUTRAL_ALL_AVAILABLE_TIMEFRAME_REGIMES"]
+
+
+def test_long_fvg_exact_lower_boundary_touch_invalidates_before_retest():
+    rows = [(100, 100.3, 99.7, 100.05) for _ in range(30)]
+    rows += [
+        (99.9, 100.0, 99.2, 99.85),
+        (99.9, 100.1, 99.8, 100.0),
+        (100.9, 102.2, 100.8, 102.1),
+        (101.0, 101.5, 100.95, 101.3),
+        (100.5, 100.7, 100.1, 100.4),  # exact FVG lower boundary fill
+        (100.65, 100.90, 100.30, 100.80),
+    ]
+    diagnostics = []
+    assert _find_liquidity_setup(
+        make_candles(rows), 0.5, sweep_lookback=20, max_age=10,
+        diagnostics=diagnostics,
+    ) is None
+    assert diagnostics == ["FVG_FILLED_BEFORE_VALID_RETEST"]
+
+
+def test_short_fvg_exact_upper_boundary_touch_invalidates_before_retest():
+    rows = [(100, 100.3, 99.7, 100.05) for _ in range(30)]
+    rows += [
+        (100.1, 100.8, 100.0, 100.2),
+        (100.2, 100.4, 99.9, 100.0),
+        (99.1, 99.2, 97.8, 97.9),
+        (98.0, 98.3, 97.7, 97.85),
+        (99.5, 99.9, 99.2, 99.7),  # exact FVG upper boundary fill
+        (99.7, 99.8, 98.9, 99.0),
+    ]
+    diagnostics = []
+    assert _find_liquidity_setup(
+        make_candles(rows), 0.5, sweep_lookback=20, max_age=10,
+        diagnostics=diagnostics,
+    ) is None
+    assert diagnostics == ["FVG_FILLED_BEFORE_VALID_RETEST"]
