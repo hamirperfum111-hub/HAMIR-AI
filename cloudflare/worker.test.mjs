@@ -4,7 +4,7 @@ import { createHmac } from "node:crypto";
 import worker from "./worker.js";
 
 class FakeD1 {
-  constructor() { this.values = new Map(); this.sql = []; this.bindings = []; }
+  constructor() { this.values = new Map(); this.sql = []; this.bindings = []; this.scanLimits = new Map(); }
   prepare(sql) {
     const db = this;
     db.sql.push(sql);
@@ -14,8 +14,16 @@ class FakeD1 {
       bind(...values) {
         db.bindings.push(values);
         return {
-          async first() { return {}; },
+          async first() {
+            if (sql.includes("panel_scan_limits")) return db.scanLimits.get(values[0]) || {};
+            return {};
+          },
           async run() {
+            if (sql.startsWith("INSERT INTO panel_scan_limits")) {
+              const [userId, lastScanAt] = values;
+              db.scanLimits.set(userId, { last_scan_at: lastScanAt });
+              return { success: true, meta: { changes: 1 } };
+            }
             if (sql.startsWith("INSERT OR IGNORE")) {
               const [id, receivedAt] = values;
               if (db.values.has(id)) return { success: true, meta: { changes: 0 } };
@@ -120,21 +128,46 @@ test("Verification and Support reply-keyboard buttons have working handlers", as
   }
 });
 
-test("non-admin cannot dispatch a scan", async () => {
+test("private non-admin can request a Live Signal scan", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url, options) => {
     calls.push(String(url));
+    if (String(url).includes("api.github.com")) return new Response(null, { status: 204 });
     return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
   };
   try {
     const response = await worker.fetch(request({
       update_id: 11,
-      message: { from: { id: 99999 }, chat: { id: 777 }, text: "/scan" },
+      message: { from: { id: 99999 }, chat: { id: 777, type: "private" }, text: "/scan" },
     }), env());
     assert.equal(response.status, 200);
-    assert.equal(calls.length, 1);
-    assert.match(calls[0], /api\.telegram\.org/);
+    assert.ok(calls.some(url => url.includes("api.github.com")));
+    assert.ok(calls.some(url => url.includes("api.telegram.org")));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("non-admin Live Signal requests are rate-limited per user", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push(String(url));
+    if (String(url).includes("api.github.com")) return new Response(null, { status: 204 });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const e = env();
+    for (const update_id of [111, 112]) {
+      const response = await worker.fetch(request({
+        update_id,
+        message: { from: { id: 88888 }, chat: { id: 777, type: "private" }, text: "/scan" },
+      }), e);
+      assert.equal(response.status, 200);
+    }
+    assert.equal(calls.filter(url => url.includes("api.github.com")).length, 1);
+    assert.equal(e.UPDATES.scanLimits.get("88888").last_scan_at > 0, true);
   } finally {
     globalThis.fetch = originalFetch;
   }
