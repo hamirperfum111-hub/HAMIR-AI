@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup, Update, WebAppInfo
@@ -135,7 +136,19 @@ async def _status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text(await _status_text())
 
 
-async def _scan_market() -> tuple[list[str], str]:
+def normalize_requested_symbols(symbols: list[str] | None) -> set[str] | None:
+    """Validate an optional user-selected USDT universe; None means top-volume scan."""
+    if symbols is None or symbols == []:
+        return None
+    if not isinstance(symbols, list) or len(symbols) > MAX_SCAN_SYMBOLS:
+        raise ValueError("at most 60 selected symbols are allowed")
+    normalized = {str(item).strip().upper() for item in symbols}
+    if any(not re.fullmatch(r"[A-Z0-9]{2,16}USDT", item) for item in normalized):
+        raise ValueError("selected symbols must be valid USDT perpetual symbols")
+    return normalized
+
+
+async def _scan_market(selected_symbols: list[str] | None = None) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
         api_key=settings.t3_api_key,
@@ -143,6 +156,11 @@ async def _scan_market() -> tuple[list[str], str]:
     )
     now = int(time.time())
     contracts = await client.get_contracts()
+    requested = normalize_requested_symbols(selected_symbols)
+    if requested is not None:
+        contracts = [c for c in contracts if c.market_symbol.upper() in requested]
+        if not contracts:
+            return [], "هیچ‌یک از نمادهای انتخاب‌شده در بازار فیوچرز قابل‌دسترسی نیستند."
     ranked = sorted(
         (c for c in contracts if c.target_volume and c.target_volume > 0),
         key=lambda c: c.target_volume or 0,
@@ -151,8 +169,10 @@ async def _scan_market() -> tuple[list[str], str]:
     # Gold-linked instruments are a dedicated universe and must not disappear
     # merely because their reported volume ranks below crypto contracts.
     gold_contracts = [c for c in contracts if c.market_symbol in {"XAUUSDT", "PAXGUSDT"}]
-    liquid_by_symbol = {c.market_symbol: c for c in [*ranked[:MAX_SCAN_SYMBOLS], *gold_contracts]}
+    liquid_by_symbol = {c.market_symbol: c for c in ([*ranked, *gold_contracts] if requested is not None else [*ranked[:MAX_SCAN_SYMBOLS], *gold_contracts])}
     liquid = list(liquid_by_symbol.values())
+    if requested is not None:
+        liquid = [c for c in liquid if c.market_symbol.upper() in requested]
     semaphore = asyncio.Semaphore(2)
 
     async def enrich(contract):
