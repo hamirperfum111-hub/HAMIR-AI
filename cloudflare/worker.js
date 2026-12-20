@@ -102,6 +102,12 @@ async function handleMessage(env, message) {
   const chatId = message.chat.id;
   const userId = message.from.id;
   await recordPanelUser(env, message);
+  const userStatus = await env.UPDATES.prepare("SELECT blocked FROM panel_users WHERE user_id=?")
+    .bind(String(userId)).first();
+  if (userStatus?.blocked) {
+    await sendText(env, chatId, "دسترسی این حساب به پنل توسط مدیر غیرفعال شده است.");
+    return;
+  }
   if (message.web_app_data?.data) {
     let payload;
     try {
@@ -263,6 +269,24 @@ async function handlePanelApi(request, env, url) {
     }
     return panelJson({ ok: true, synced });
   }
+  if (url.pathname === "/api/admin-user" && request.method === "POST") {
+    const authorization = request.headers.get("Authorization") || "";
+    const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
+    if (!(await verifyTelegramInitData(initData, env.TELEGRAM_BOT_TOKEN))) {
+      return panelJson({ ok: false, error: "telegram_auth_required" }, 401);
+    }
+    const adminUser = telegramUserFromInitData(initData);
+    if (!adminUser || !isAdmin(adminUser.id, env)) return panelJson({ ok: false, error: "admin_required" }, 403);
+    let payload;
+    try { payload = await request.json(); } catch { return panelJson({ ok: false, error: "invalid_json" }, 400); }
+    if (!/^[0-9]{1,24}$/.test(String(payload?.user_id || "")) || typeof payload?.blocked !== "boolean") {
+      return panelJson({ ok: false, error: "invalid_user_update" }, 400);
+    }
+    const result = await env.UPDATES.prepare("UPDATE panel_users SET blocked=? WHERE user_id=?")
+      .bind(payload.blocked ? 1 : 0, String(payload.user_id)).run();
+    return panelJson({ ok: true, updated: Number(result.meta?.changes || 0) });
+  }
+
   if (url.pathname === "/api/admin-data" && request.method === "GET") {
     const authorization = request.headers.get("Authorization") || "";
     const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
@@ -290,6 +314,12 @@ async function handlePanelApi(request, env, url) {
     const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
     if (!(await verifyTelegramInitData(initData, env.TELEGRAM_BOT_TOKEN))) {
       return panelJson({ ok: false, error: "telegram_auth_required" }, 401);
+    }
+    const panelUser = telegramUserFromInitData(initData);
+    if (panelUser?.id != null) {
+      const status = await env.UPDATES.prepare("SELECT blocked FROM panel_users WHERE user_id=?")
+        .bind(String(panelUser.id)).first();
+      if (status?.blocked) return panelJson({ ok: false, error: "user_blocked" }, 403);
     }
     const records = await env.UPDATES.prepare("SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,stop_gap,same_bar_collision FROM paper_signals ORDER BY signal_time DESC LIMIT 300").all();
     const aggregate = await env.UPDATES.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open_count,SUM(CASE WHEN status='TP' THEN 1 ELSE 0 END) AS tp_count,SUM(CASE WHEN status='SL' THEN 1 ELSE 0 END) AS sl_count,SUM(CASE WHEN status='TIME' THEN 1 ELSE 0 END) AS time_count,SUM(CASE WHEN status!='OPEN' AND net_return_pct>0 THEN 1 ELSE 0 END) AS profitable,SUM(CASE WHEN status!='OPEN' AND net_return_pct<0 THEN 1 ELSE 0 END) AS losing,AVG(CASE WHEN status!='OPEN' THEN net_return_pct END) AS avg_net_return FROM paper_signals").first();
