@@ -151,16 +151,18 @@ async function handleMessage(env, message) {
 
 async function handleCallback(env, callback) {
   if (!callback?.message?.chat || !callback?.from) return;
+  if (callback.data === "verification_coming_soon") {
+    if (callback.id) {
+      await telegram(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "Verification به‌زودی فعال می‌شود.",
+        show_alert: true,
+      });
+    }
+    return;
+  }
   if (callback.id) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
-  }
-  if (callback.data === "verification_coming_soon") {
-    await telegram(env, "answerCallbackQuery", {
-      callback_query_id: callback.id,
-      text: "Verification به‌زودی فعال می‌شود.",
-      show_alert: true,
-    });
-    return;
   }
   await handleAction(
     env,
