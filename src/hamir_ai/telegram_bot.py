@@ -63,7 +63,10 @@ def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | No
     friction_pct = 2 * (6.0 + 3.0) / 10000
     risk_pct = risk / entry
     net_reward_pct = rewards[0] / entry - friction_pct
-    if risk_pct <= 0 or net_reward_pct / risk_pct < 1.2:
+    # Round-trip fees and slippage apply to both profitable exits and stop-outs.
+    # Include friction in the denominator as well as subtracting it from reward.
+    effective_risk_pct = risk_pct + friction_pct
+    if risk_pct <= 0 or net_reward_pct / effective_risk_pct < 1.2:
         return None
     return entry, stop, targets
 
@@ -291,10 +294,8 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
             rejection_counts["STALE_OR_INVALID_EXECUTABLE_ENTRY"] = rejection_counts.get("STALE_OR_INVALID_EXECUTABLE_ENTRY", 0) + 1
             return None
         entry, stop, targets = rebased
-        # Every live evaluation is made only after the latest 15m candle
-        # has closed, including a slower 30m setup. Use that actual decision
-        # boundary so a 15m candle that closed after the 30m setup candle but
-        # before this scan is never replayed as post-entry paper price action.
+        # Anchor paper evaluation after the latest closed 15m candle used by
+        # the live decision, even when the underlying setup is 30m.
         paper_entry_time = _paper_entry_boundary(c15)
         ledger.record_signal(
             symbol=contract.market_symbol,
