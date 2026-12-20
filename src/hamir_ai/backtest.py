@@ -175,6 +175,44 @@ def _simulate_target(
     return details["outcome"], details["net_return_pct"]
 
 
+def _executable_backtest_levels(
+    candidate, entry: float, *, fee_bps: float, slippage_bps: float,
+    max_entry_move_r: float = 0.20,
+) -> tuple[float, tuple[float, float, float]] | None:
+    """Match live quote validation: preserve structural levels and reject stale entries."""
+    if candidate.side not in {"LONG", "SHORT"} or entry <= 0:
+        return None
+    if len(candidate.targets) != 3 or max_entry_move_r <= 0:
+        return None
+    reference_risk = (
+        candidate.entry_reference - candidate.stop
+        if candidate.side == "LONG"
+        else candidate.stop - candidate.entry_reference
+    )
+    if reference_risk <= 0:
+        return None
+    if abs(entry - candidate.entry_reference) > max_entry_move_r * reference_risk:
+        return None
+    # Structural invalidation and liquidity targets are not translated with a
+    # later fill. A moved price must still fit the original setup.
+    stop, targets = candidate.stop, tuple(candidate.targets)
+    if candidate.side == "LONG":
+        valid_order = stop < entry < targets[0] < targets[1] < targets[2]
+        risk = entry - stop
+        reward = targets[0] - entry
+    else:
+        valid_order = stop > entry > targets[0] > targets[1] > targets[2]
+        risk = stop - entry
+        reward = entry - targets[0]
+    if not valid_order or risk <= 0 or risk >= entry * 0.02:
+        return None
+    friction_fraction = 2 * (fee_bps + slippage_bps) / 10000
+    net_reward_fraction = reward / entry - friction_fraction
+    if net_reward_fraction / (risk / entry) < 1.2:
+        return None
+    return stop, targets
+
+
 def _excursions(bars: list[Candle], side: str, entry: float) -> tuple[float, float]:
     """Return maximum adverse and favorable excursion in percent of entry."""
     if not bars or entry <= 0:
@@ -217,15 +255,13 @@ def simulate_symbol(
         entry_bar = c15[i + 1]
         slip = slippage_bps / 10000
         entry = entry_bar.open * (1 + slip if candidate.side == "LONG" else 1 - slip)
-        shift = entry - candidate.entry_reference
-        stop = candidate.stop + shift
-        targets = tuple(value + shift for value in candidate.targets)
-        if candidate.side == "LONG" and (stop >= entry or targets[0] <= entry):
+        levels = _executable_backtest_levels(
+            candidate, entry, fee_bps=fee_bps, slippage_bps=slippage_bps
+        )
+        if levels is None:
             i += 1
             continue
-        if candidate.side == "SHORT" and (stop <= entry or targets[0] >= entry):
-            i += 1
-            continue
+        stop, targets = levels
         tp1_details = _simulate_target_details(
             c15, i + 1, candidate.side, entry, stop, targets[0],
             fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
@@ -360,15 +396,13 @@ def simulate_5m_research(
         entry_bar = c5[i + 1]
         slip = slippage_bps / 10000
         entry = entry_bar.open * (1 + slip if candidate.side == "LONG" else 1 - slip)
-        shift = entry - candidate.entry_reference
-        stop = candidate.stop + shift
-        targets = tuple(value + shift for value in candidate.targets)
-        if candidate.side == "LONG" and (stop >= entry or targets[0] <= entry):
+        levels = _executable_backtest_levels(
+            candidate, entry, fee_bps=fee_bps, slippage_bps=slippage_bps
+        )
+        if levels is None:
             i += 1
             continue
-        if candidate.side == "SHORT" and (stop <= entry or targets[0] >= entry):
-            i += 1
-            continue
+        stop, targets = levels
 
         details = _simulate_target_details(
             c5, i + 1, candidate.side, entry, stop, targets[0],
