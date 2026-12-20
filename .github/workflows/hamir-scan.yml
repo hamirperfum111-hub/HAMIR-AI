@@ -4,6 +4,19 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      chat_id:
+        description: "Private Telegram chat ID for the command reply"
+        required: false
+        type: string
+      command:
+        description: "Admin command to run"
+        required: false
+        default: "scan"
+        type: choice
+        options:
+          - scan
+          - report
   schedule:
     - cron: "*/15 * * * *"
 
@@ -75,6 +88,21 @@ jobs:
           TRADING_ECONOMICS_API_KEY: ${{ secrets.TRADING_ECONOMICS_API_KEY }}
         run: python -m hamir_ai.paper_monitor
 
+      - name: Reply to Telegram admin command
+        if: github.event_name == 'workflow_dispatch' && inputs.chat_id != ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ inputs.chat_id }}
+          TELEGRAM_COMMAND: ${{ inputs.command }}
+          T3_API_BASE_URL: https://apiv2.thetruetrade.io
+          T3_API_KEY: ${{ secrets.T3_API_KEY }}
+          T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
+          SCANNER_MAX_SPREAD_PCT: "0.15"
+          SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
+          HAMIR_PAPER_DB_PATH: data/hamir_paper.sqlite3
+          TRADING_ECONOMICS_API_KEY: ${{ secrets.TRADING_ECONOMICS_API_KEY }}
+        run: python -m hamir_ai.telegram_command_reply
+
       - name: Initialize signal state file
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
@@ -93,7 +121,7 @@ jobs:
             hamir-sniper-published-signals-
 
       - name: Publish official gold news independently
-        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.command != 'report'))
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
@@ -107,7 +135,7 @@ jobs:
           fi
 
       - name: Publish approved signals to Telegram channel
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.command != 'report')
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
