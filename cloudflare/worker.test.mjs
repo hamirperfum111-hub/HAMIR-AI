@@ -282,3 +282,20 @@ test("admin Mini App scan forwards selected symbols and smart mode", async () =>
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("panel ledger sync rejects an incorrect internal token", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/internal/paper-ledger", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Hamir-Internal-Token": "wrong" },
+    body: JSON.stringify({ signals: [] }),
+  }), env());
+  assert.equal(response.status, 401);
+});
+
+test("panel data API requires a valid Telegram Mini App signature", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/panel-data", {
+    method: "GET",
+  }), env());
+  assert.equal(response.status, 401);
+});
