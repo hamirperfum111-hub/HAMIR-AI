@@ -45,7 +45,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if ! npx wrangler d1 execute hamir-sniper-updates-eu --remote --command "SELECT version FROM schema_migrations WHERE version=2" | grep -q '"version": 2'; then
+          npx wrangler d1 execute hamir-sniper-updates-eu --remote --json --command "SELECT version FROM schema_migrations WHERE version=2" > /tmp/hamir-schema-migration.json
+          if ! grep -Eq '"version"[[:space:]]*:[[:space:]]*2' /tmp/hamir-schema-migration.json; then
             npx wrangler d1 execute hamir-sniper-updates-eu --remote --file=./migrations/0002_stop_diagnostics.sql
           else
             echo "Stop-diagnostics migration already applied."
