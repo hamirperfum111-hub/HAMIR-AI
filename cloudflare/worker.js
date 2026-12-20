@@ -162,7 +162,7 @@ export default {
     if (!env.WEBHOOK_SECRET || request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) {
       return new Response("Unauthorized", { status: 401 });
     }
-    if (!env.UPDATES) return new Response("UPDATES KV binding is required", { status: 503 });
+    if (!env.UPDATES) return new Response("UPDATES D1 binding is required", { status: 503 });
 
     let update;
     try {
@@ -173,18 +173,48 @@ export default {
     if (!Number.isInteger(update?.update_id)) {
       return new Response("Invalid Telegram update", { status: 400 });
     }
-    const key = `telegram-update:${update.update_id}`;
     try {
-      if (await env.UPDATES.get(key)) return new Response("OK", { status: 200 });
-      await env.UPDATES.put(key, "processing", { expirationTtl: 300 });
-      if (update.message) await handleMessage(env, update.message);
-      else if (update.callback_query) await handleCallback(env, update.callback_query);
-      await env.UPDATES.put(key, "done", { expirationTtl: 86400 });
-      return new Response("OK", { status: 200 });
+      const insert = await env.UPDATES.prepare(
+        "INSERT OR IGNORE INTO telegram_updates (update_id, status, received_at) VALUES (?, 'processing', ?)"
+      ).bind(update.update_id, Date.now()).run();
+      if (!insert.success) throw new Error("D1 update claim failed");
+      if (typeof insert.meta?.changes !== "number") {
+        throw new Error("D1 did not return an affected-row count");
+      }
+      if (insert.meta.changes === 0) return new Response("OK", { status: 200 });
+
+      try {
+        if (update.message) await handleMessage(env, update.message);
+        else if (update.callback_query) await handleCallback(env, update.callback_query);
+        await env.UPDATES.prepare(
+          "UPDATE telegram_updates SET status = 'done', completed_at = ? WHERE update_id = ?"
+        ).bind(Date.now(), update.update_id).run();
+        if (update.update_id % 500 === 0) {
+          await env.UPDATES.prepare(
+            "DELETE FROM telegram_updates WHERE received_at < ?"
+          ).bind(Date.now() - 14 * 24 * 60 * 60 * 1000).run();
+        }
+        return new Response("OK", { status: 200 });
+      } catch (error) {
+        const message = String(error?.message || error).slice(0, 300);
+        await env.UPDATES.prepare(
+          "UPDATE telegram_updates SET status = 'failed', completed_at = ?, error = ? WHERE update_id = ?"
+        ).bind(Date.now(), message, update.update_id).run();
+        console.error("Hamir webhook update failed", message);
+        // Keep the unique update_id claim. Telegram retries must not dispatch the
+        // same admin action twice; the user can explicitly send the command again.
+        try {
+          if (update.message?.chat?.id) {
+            await sendText(env, update.message.chat.id, "عملیات کامل نشد. برای جلوگیری از اجرای تکراری، این درخواست دوباره اجرا نمی‌شود؛ لطفاً فرمان را مجدداً ارسال کنید.");
+          }
+        } catch (notifyError) {
+          console.error("Could not send webhook failure notice", notifyError?.message || notifyError);
+        }
+        return new Response("OK", { status: 200 });
+      }
     } catch (error) {
-      await env.UPDATES.delete(key);
-      console.error("Hamir webhook update failed", error?.message || error);
-      return new Response("Webhook processing failed", { status: 500 });
+      console.error("Hamir webhook D1 claim failed", error?.message || error);
+      return new Response("Webhook storage unavailable", { status: 503 });
     }
   },
 };
