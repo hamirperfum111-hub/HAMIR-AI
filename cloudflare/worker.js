@@ -65,13 +65,30 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
     await sendText(env, chatId, "این عملیات در نسخه فعلی پشتیبانی نمی‌شود.");
     return;
   }
-  if (!isAdmin(userId, env)) {
-    await sendText(env, chatId, "این بخش فقط برای مدیر ربات فعال است.");
+  if (chatType !== "private") {
+    await sendText(env, chatId, "برای امنیت، Live Signal و گزارش فقط در گفت‌وگوی خصوصی با ربات اجرا می‌شوند.");
     return;
   }
-  if (chatType !== "private") {
-    await sendText(env, chatId, "برای امنیت، اسکن و گزارش فقط در گفت‌وگوی خصوصی با ربات اجرا می‌شود.");
+  const admin = isAdmin(userId, env);
+  if (action === "report" && !admin) {
+    await sendText(env, chatId, "گزارش مدیریتی فقط برای مدیر ربات فعال است.");
     return;
+  }
+  if (action === "scan" && !admin) {
+    const now = Date.now();
+    const previous = await env.UPDATES.prepare(
+      "SELECT last_scan_at FROM panel_scan_limits WHERE user_id=?"
+    ).bind(String(userId)).first();
+    const lastScanAt = Number(previous?.last_scan_at || 0);
+    const cooldownMs = 5 * 60 * 1000;
+    if (lastScanAt && now - lastScanAt < cooldownMs) {
+      const remaining = Math.ceil((cooldownMs - (now - lastScanAt)) / 60000);
+      await sendText(env, chatId, `درخواست بعدی Live Signal حدود ${remaining} دقیقه دیگر امکان‌پذیر است.`);
+      return;
+    }
+    await env.UPDATES.prepare(
+      "INSERT INTO panel_scan_limits (user_id,last_scan_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET last_scan_at=excluded.last_scan_at"
+    ).bind(String(userId), now).run();
   }
   const symbols = Array.isArray(details.symbols) ? details.symbols : [];
   const mode = details.mode === "smart" ? "smart" : "manual";
