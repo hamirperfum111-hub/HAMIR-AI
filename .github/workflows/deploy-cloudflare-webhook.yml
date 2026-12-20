@@ -17,14 +17,14 @@ jobs:
       - name: Validate deployment secrets and bind D1 database
         working-directory: cloudflare
         env:
-          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_KV_NAMESPACE_ID }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
         run: |
-          test -n "$CLOUDFLARE_KV_NAMESPACE_ID" || { echo "Missing CLOUDFLARE_KV_NAMESPACE_ID"; exit 1; }
-          if ! [[ "$CLOUDFLARE_KV_NAMESPACE_ID" =~ ^[a-fA-F0-9]{32}$ ]]; then
-            echo "CLOUDFLARE_KV_NAMESPACE_ID must be the 32-character D1 database ID."
+          test -n "$CLOUDFLARE_D1_DATABASE_ID" || { echo "Missing CLOUDFLARE_D1_DATABASE_ID"; exit 1; }
+          if ! [[ "$CLOUDFLARE_D1_DATABASE_ID" =~ ^[a-fA-F0-9]{32}$ ]]; then
+            echo "CLOUDFLARE_D1_DATABASE_ID must be the 32-character D1 database ID."
             exit 1
           fi
-          sed -i "s/REPLACE_WITH_UPDATES_KV_NAMESPACE_ID/$CLOUDFLARE_KV_NAMESPACE_ID/" wrangler.jsonc
+          sed -i "s/REPLACE_WITH_UPDATES_D1_DATABASE_ID/$CLOUDFLARE_D1_DATABASE_ID/" wrangler.jsonc
       - name: Install Wrangler
         working-directory: cloudflare
         run: npm install
