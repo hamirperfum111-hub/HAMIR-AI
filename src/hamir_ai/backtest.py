@@ -817,6 +817,13 @@ def _holding_horizon_research(trades: list[Trade]) -> dict:
     }
 
 
+def _group_trades(trades: list[Trade], field_name: str) -> dict[str, list[Trade]]:
+    groups: dict[str, list[Trade]] = {}
+    for trade in trades:
+        groups.setdefault(str(getattr(trade, field_name)), []).append(trade)
+    return groups
+
+
 def metrics(trades: list[Trade]) -> dict:
     ordered = sorted(trades, key=lambda trade: trade.signal_time)
     # Keep every symbol's signals from the same timestamp on the same side
@@ -834,6 +841,9 @@ def metrics(trades: list[Trade]) -> dict:
         "timeout_diagnostics": _timeout_diagnostics(ordered),
         "holding_horizon_research": _holding_horizon_research(ordered),
         "adaptive_exit_research": _adaptive_exit_research(ordered),
+        "adaptive_exit_by_symbol": {key: _adaptive_exit_research(group) for key, group in _group_trades(ordered, "symbol").items()},
+        "adaptive_exit_by_direction": {key: _adaptive_exit_research(group) for key, group in _group_trades(ordered, "side").items()},
+        "adaptive_exit_by_timeframe": {key: _adaptive_exit_research(group) for key, group in _group_trades(ordered, "timeframe").items()},
         "chronological_validation": {
             "split": "first 70% of unique signal timestamps in-sample; latest 30% out-of-sample; simultaneous timestamps stay together",
             "cutoff_timestamp": cutoff,
@@ -846,6 +856,11 @@ def metrics(trades: list[Trade]) -> dict:
             "in_sample_by_timeframe": _group_metrics(in_sample, "timeframe"),
             "in_sample_holding_horizon_research": _holding_horizon_research(in_sample),
             "out_of_sample_holding_horizon_research": _holding_horizon_research(out_of_sample),
+            "in_sample_adaptive_exit_research": _adaptive_exit_research(in_sample),
+            "out_of_sample_adaptive_exit_research": _adaptive_exit_research(out_of_sample),
+            "out_of_sample_adaptive_exit_by_symbol": {key: _adaptive_exit_research(group) for key, group in _group_trades(out_of_sample, "symbol").items()},
+            "out_of_sample_adaptive_exit_by_direction": {key: _adaptive_exit_research(group) for key, group in _group_trades(out_of_sample, "side").items()},
+            "out_of_sample_adaptive_exit_by_timeframe": {key: _adaptive_exit_research(group) for key, group in _group_trades(out_of_sample, "timeframe").items()},
             "out_of_sample_stop_diagnostics": _stop_diagnostics(out_of_sample),
         },
         "by_symbol": _group_metrics(trades, "symbol"),
