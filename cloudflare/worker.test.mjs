@@ -12,6 +12,7 @@ class FakeD1 {
       async first() { return {}; },
       bind(...values) {
         return {
+          async first() { return {}; },
           async run() {
             if (sql.startsWith("INSERT OR IGNORE")) {
               const [id, receivedAt] = values;
