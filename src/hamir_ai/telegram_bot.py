@@ -298,7 +298,7 @@ async def _scan_market() -> tuple[list[str], str]:
             f"Entry (order book): {entry:.8g}\n"
             f"SL: {stop:.8g}\n"
             f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in targets) + "\n"
-            f"Setup: {candidate.setup_type} | TF: {candidate.timeframe} | Score: {candidate.score}/100\n"
+            f"Setup: {candidate.setup_type} | TF: {candidate.timeframe}\n"
             + (f"Gold session (Tehran): {session_context(now)['active_label']}\n" if is_gold else "")
             + (f"Gold macro: {macro.bias} | {macro.status} | {macro.event_name}\n" if macro is not None else "")
             + f"Signal candle: {signal_candle_time}"
