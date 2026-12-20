@@ -173,7 +173,8 @@ def simulate_symbol(
         raise ValueError("invalid backtest cost or holding parameters")
     trades: list[Trade] = []
     i = 200
-    # Full 16-bar forward window is required for every horizon comparison.\n    while i + 1 + max(16, max_hold_bars) <= len(c15):
+    # Full 16-bar forward window is required for every horizon comparison.
+    while i + 1 + max(16, max_hold_bars) <= len(c15):
         signal_bar = c15[i]
         decision_time = signal_bar.timestamp + 900
         # Match the live adaptive hierarchy: only fully closed 30m and 1h
@@ -299,7 +300,8 @@ def simulate_5m_research(
     t60 = [bar.timestamp for bar in c60]
     trades: list[Trade] = []
     i = 220
-    # Only include entries with a complete forward holding window.\n    while i + 1 + max_hold_bars <= len(c5):
+    # Only include entries with a complete forward holding window.
+    while i + 1 + max_hold_bars <= len(c5):
         decision_time = c5[i].timestamp + 300
 
         def closed_tail(bars: list[Candle], timestamps: list[int], interval: int) -> list[Candle]:
