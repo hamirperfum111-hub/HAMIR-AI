@@ -157,8 +157,10 @@ async def _scan_market(selected_symbols: list[str] | None = None) -> tuple[list[
     now = int(time.time())
     contracts = await client.get_contracts()
     requested = normalize_requested_symbols(selected_symbols)
+    missing_symbols: set[str] = set()
     if requested is not None:
         contracts = [c for c in contracts if c.market_symbol.upper() in requested]
+        missing_symbols = requested - {c.market_symbol.upper() for c in contracts}
         if not contracts:
             return [], "هیچ‌یک از نمادهای انتخاب‌شده در بازار فیوچرز قابل‌دسترسی نیستند."
     ranked = sorted(
@@ -320,6 +322,8 @@ async def _scan_market(selected_symbols: list[str] | None = None) -> tuple[list[
         )
     else:
         summary = "نتیجه اسکن آزمایشی (بدون انتشار):\n\n" + "\n\n".join(signals)
+    if missing_symbols:
+        summary += "\\nنمادهای در دسترس نبودند: " + ", ".join(sorted(missing_symbols))
     if rejection_counts:
         top_reasons = sorted(rejection_counts.items(), key=lambda item: (-item[1], item[0]))[:5]
         summary += "\nدلایل اصلی رد سیگنال: " + " | ".join(
