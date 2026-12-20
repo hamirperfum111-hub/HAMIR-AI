@@ -46,11 +46,12 @@ async def run() -> None:
             client.validate_candle_series(closed, resolution, minimum=200)
             return closed
 
-        c15, c60, c240 = await asyncio.gather(
-            candles("15", 260), candles("60", 260), candles("240", 220)
+        c15, c30, c60, c240 = await asyncio.gather(
+            candles("15", 260), candles("30", 260),
+            candles("60", 260), candles("240", 220)
         )
         diagnostics: list[str] = []
-        candidate = evaluate_hsltc(c15, [], c60, diagnostics=diagnostics)
+        candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
         e50_4h = ema([c.close for c in c240], 50)
         e200_4h = ema([c.close for c in c240], 200)
         last4h = c240[-1].close
@@ -64,6 +65,7 @@ async def run() -> None:
         )
         print(
             f"CLOSED CANDLES | 15m={len(c15)} latest={c15[-1].timestamp} "
+            f"| 30m={len(c30)} latest={c30[-1].timestamp} "
             f"| 1h={len(c60)} latest={c60[-1].timestamp} "
             f"| 4h={len(c240)} latest={c240[-1].timestamp}"
         )
