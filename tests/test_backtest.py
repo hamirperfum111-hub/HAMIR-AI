@@ -48,6 +48,10 @@ def test_5m_research_simulator_uses_next_bar_and_keeps_context_causal(monkeypatc
     assert trades
     assert all(t.setup_type == "M5_IMPULSE_BREAKOUT_RESEARCH" for t in trades)
     assert all(t.entry_time == t.signal_time + 300 for t in trades)
+    # Structural levels must not be translated to disguise a next-bar price gap.
+    first_reference = c5[220].close
+    assert trades[0].stop == pytest.approx(first_reference - 0.8)
+    assert trades[0].tp1 == pytest.approx(first_reference + 1.5)
     assert bias_calls
     first_decision = c5[220].timestamp + 300
     expected_last_closed_1h = max(
@@ -583,3 +587,31 @@ def test_closed_asof_precomputed_tail_matches_full_closed_prefix():
         timestamps=[bar.timestamp for bar in bars], max_bars=500,
     )
     assert actual == expected[-500:]
+
+
+def test_5m_research_rejects_stale_next_bar_gap_instead_of_shifting_levels(monkeypatch):
+    import hamir_ai.backtest as module
+    from hamir_ai.strategy import SignalCandidate
+
+    c5 = series(count=300, step=300)
+    c15 = series(count=260, step=900)
+    c30 = series(count=260, step=1800)
+    c60 = series(count=260, step=3600)
+
+    monkeypatch.setattr(module, "_directional_bias", lambda bars: "LONG")
+
+    def candidate(bars, bias):
+        price = bars[-1].close
+        return SignalCandidate(
+            side="LONG", score=88, entry_reference=price,
+            stop=price - 0.2, targets=(price + 0.5, price + 0.8, price + 1.1),
+            setup_type="M5_IMPULSE_BREAKOUT_RESEARCH",
+            reasons=("test",), timeframe="5m",
+        )
+
+    monkeypatch.setattr(module, "evaluate_5m_impulse_research", candidate)
+    trades = module.simulate_5m_research(
+        "TEST", c5, c15, c30, c60, fee_bps=0, slippage_bps=0,
+        max_hold_bars=12,
+    )
+    assert trades == []
