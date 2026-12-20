@@ -63,7 +63,10 @@ def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | No
     friction_pct = 2 * (6.0 + 3.0) / 10000
     risk_pct = risk / entry
     net_reward_pct = rewards[0] / entry - friction_pct
-    if risk_pct <= 0 or net_reward_pct / risk_pct < 1.2:
+    # Round-trip fees and slippage apply to both profitable exits and stop-outs.
+    # Include friction in the denominator as well as subtracting it from reward.
+    effective_risk_pct = risk_pct + friction_pct
+    if risk_pct <= 0 or net_reward_pct / effective_risk_pct < 1.2:
         return None
     return entry, stop, targets
 
