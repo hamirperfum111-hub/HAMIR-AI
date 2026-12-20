@@ -169,6 +169,7 @@ def _excursions(bars: list[Candle], side: str, entry: float) -> tuple[float, flo
 def simulate_symbol(
     symbol: str, c15: list[Candle], c30: list[Candle], c60: list[Candle],
     *, fee_bps: float = 6.0, slippage_bps: float = 3.0, max_hold_bars: int = 4,
+    rejection_counts: dict[str, int] | None = None,
 ) -> list[Trade]:
     if fee_bps < 0 or slippage_bps < 0 or max_hold_bars < 1:
         raise ValueError("invalid backtest cost or holding parameters")
@@ -187,8 +188,17 @@ def simulate_symbol(
             continue
         if available30 and len(available30) < 220:
             available30 = []
-        candidate = evaluate_hsltc(c15[: i + 1], available30, available60)
+        strategy_reasons: list[str] = []
+        if rejection_counts is not None:
+            rejection_counts["EVALUATIONS"] = rejection_counts.get("EVALUATIONS", 0) + 1
+        candidate = evaluate_hsltc(
+            c15[: i + 1], available30, available60, diagnostics=strategy_reasons
+        )
         if candidate is None:
+            if rejection_counts is not None:
+                reasons = strategy_reasons or ["NO_DIAGNOSTIC_REASON"]
+                for reason in reasons:
+                    rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
             i += 1
             continue
         entry_bar = c15[i + 1]
@@ -198,6 +208,9 @@ def simulate_symbol(
             candidate, entry, fee_bps=fee_bps, slippage_bps=slippage_bps
         )
         if levels is None:
+            if rejection_counts is not None:
+                reason = "BACKTEST_ENTRY_OR_RR_VALIDATION_REJECTED"
+                rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
             i += 1
             continue
         stop, targets = levels
@@ -875,6 +888,7 @@ async def run_live_historical_backtest() -> dict:
     research_5m_enabled = os.getenv("HAMIR_BACKTEST_5M_RESEARCH", "").strip().lower() in {"1", "true", "yes", "on"}
     all_trades: list[Trade] = []
     research_5m_trades: list[Trade] = []
+    rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     errors = []
     histories_loaded = {}
     trend_histories: dict[str, list[Candle]] = {}
@@ -914,13 +928,23 @@ async def run_live_historical_backtest() -> dict:
             }
             for key, value in histories.items()
         }
+        symbol_rejections: dict[str, int] = {}
         all_trades.extend(simulate_symbol(
-            symbol, histories["15"], histories["30"], histories["60"]
+            symbol, histories["15"], histories["30"], histories["60"],
+            rejection_counts=symbol_rejections,
         ))
+        rejection_diagnostics_by_symbol[symbol] = symbol_rejections
         if research_5m_enabled:
             research_5m_trades.extend(simulate_5m_research(
                 symbol, histories["5"], histories["15"], histories["30"], histories["60"]
             ))
+    rejection_totals: dict[str, int] = {}
+    for symbol_counts in rejection_diagnostics_by_symbol.values():
+        for reason, count in symbol_counts.items():
+            if reason == "EVALUATIONS":
+                continue
+            rejection_totals[reason] = rejection_totals.get(reason, 0) + count
+
     return {
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
         "mode": "historical_read_only_paper_backtest",
@@ -929,6 +953,21 @@ async def run_live_historical_backtest() -> dict:
         "trend_detection_test": _trend_report_by_group(trend_histories),
         "history_bars_loaded": histories_loaded,
         "errors": errors,
+        "strategy_rejection_diagnostics": {
+            "evaluations": sum(
+                counts.get("EVALUATIONS", 0)
+                for counts in rejection_diagnostics_by_symbol.values()
+            ),
+            "rejection_totals": dict(sorted(rejection_totals.items())),
+            "by_symbol": {
+                symbol: dict(sorted(counts.items()))
+                for symbol, counts in sorted(rejection_diagnostics_by_symbol.items())
+            },
+            "note": (
+                "Counts are historical closed-candle evaluation outcomes, not live scan totals. "
+                "A single evaluation records the first applicable strategy rejection reason."
+            ),
+        },
         "assumptions": {
             "decision": "15m candle close; only already-closed 30m and 1h candles are visible",
             "entry": "next 15m candle open with adverse entry slippage",
