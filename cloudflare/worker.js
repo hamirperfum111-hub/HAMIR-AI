@@ -122,14 +122,26 @@ async function handleMessage(env, message) {
 
   const text = String(message.text || "").trim();
   const command = text.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
+  if (text === "🔐 Verification · Coming Soon") {
+    await sendText(env, chatId, "🔐 بخش احراز هویت به‌زودی فعال می‌شود.");
+    return;
+  }
+  if (text === "🆘 Support") {
+    await sendText(env, chatId, "برای دریافت پشتیبانی از طریق کانال رسمی اقدام کن:", {
+      inline_keyboard: [[{ text: "🆘 Hamir Sniper Support", url: "https://t.me/Hamir_Ai_signal" }]],
+    });
+    return;
+  }
   if (command === "/start" || command === "/help") {
     const menu = message.chat.type === "private" && env.WEBAPP_URL
       ? {
-          inline_keyboard: [
+          keyboard: [
             [{ text: "⚡ Live Signal", web_app: { url: env.WEBAPP_URL + "?startapp=live" } }],
-            [{ text: "🔐 Verification · Coming Soon", callback_data: "verification_coming_soon" }],
-            [{ text: "🆘 Support", url: "https://t.me/Hamir_Ai_signal" }],
+            [{ text: "🔐 Verification · Coming Soon" }],
+            [{ text: "🆘 Support" }],
           ],
+          resize_keyboard: true,
+          is_persistent: true,
         }
       : undefined;
     await sendText(
