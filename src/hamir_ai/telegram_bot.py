@@ -288,7 +288,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         # has closed, including a slower 30m setup. Use that actual decision
         # boundary so a 15m candle that closed after the 30m setup candle but
         # before this scan is never replayed as post-entry paper price action.
-        paper_entry_time = c15[-1].timestamp + 900
+        paper_entry_time = _paper_entry_boundary(c15)
         ledger.record_signal(
             symbol=contract.market_symbol,
             side=candidate.side,
