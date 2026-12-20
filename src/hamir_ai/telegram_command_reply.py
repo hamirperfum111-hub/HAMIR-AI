@@ -36,10 +36,16 @@ async def main() -> None:
         raise ValueError("TELEGRAM_CHAT_ID and a supported TELEGRAM_COMMAND are required")
 
     if command == "scan":
-        _, message = await _scan_market()
+        try:
+            _, message = await _scan_market()
+        except Exception:
+            message = "اسکن ناموفق بود؛ اتصال یا داده‌های بازار در این اجرا در دسترس نبود. هیچ سفارشی ارسال نشده است."
     else:
         db_path = os.environ.get("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3")
-        message = _paper_report_text(PaperLedger(db_path).report())
+        try:
+            message = _paper_report_text(PaperLedger(db_path).report())
+        except Exception:
+            message = "تهیه گزارش معاملات آزمایشی در این اجرا ناموفق بود. هیچ سفارشی ارسال نشده است."
 
     await _send(chat_id, message)
 
