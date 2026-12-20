@@ -920,33 +920,45 @@ async def run_live_historical_backtest() -> dict:
     errors = []
     histories_loaded = {}
     trend_histories: dict[str, list[Candle]] = {}
+    research_5m_errors: list[dict[str, str]] = []
     history_semaphore = asyncio.Semaphore(5)
 
     async def load_symbol_history(contract):
         symbol = contract.market_symbol
         target_history = {"15": 5760, "30": 2880, "60": 1440}
-        if research_5m_enabled:
-            target_history["5"] = 17280
         try:
             async with history_semaphore:
-                # The expensive 60-day 5m branch is opt-in and remains research-only.
-                resolutions = ("5", "15", "30", "60") if research_5m_enabled else ("15", "30", "60")
+                resolutions = ("15", "30", "60")
                 values = await asyncio.gather(*(
                     fetch_history(client, symbol, resolution, target_history[resolution], now)
                     for resolution in resolutions
                 ))
             histories = dict(zip(resolutions, values))
-            return symbol, histories, None
         except Exception as exc:
-            return symbol, None, exc
+            return symbol, None, exc, None
+
+        # The optional 5m research fetch must never remove an otherwise valid
+        # symbol from the production-path 15m/30m/1h backtest.
+        research_5m_error = None
+        if research_5m_enabled:
+            try:
+                async with history_semaphore:
+                    histories["5"] = await fetch_history(
+                        client, symbol, "5", 17280, now
+                    )
+            except Exception as exc:
+                research_5m_error = str(exc)[:300]
+        return symbol, histories, None, research_5m_error
 
     loaded_results = await asyncio.gather(
         *(load_symbol_history(contract) for contract in candidates)
     )
-    for symbol, histories, error in loaded_results:
+    for symbol, histories, error, research_5m_error in loaded_results:
         if error is not None:
             errors.append({"symbol": symbol, "error": str(error)[:300]})
             continue
+        if research_5m_error is not None:
+            research_5m_errors.append({"symbol": symbol, "error": research_5m_error})
         trend_histories[symbol] = histories["60"]
         histories_loaded[symbol] = {
             key: {
@@ -962,7 +974,7 @@ async def run_live_historical_backtest() -> dict:
             rejection_counts=symbol_rejections,
         ))
         rejection_diagnostics_by_symbol[symbol] = symbol_rejections
-        if research_5m_enabled:
+        if research_5m_enabled and "5" in histories:
             research_5m_trades.extend(simulate_5m_research(
                 symbol, histories["5"], histories["15"], histories["30"], histories["60"]
             ))
@@ -1017,6 +1029,7 @@ async def run_live_historical_backtest() -> dict:
         "research_5m": {
             "status": "research_only_not_used_for_live_signals" if research_5m_enabled else "disabled_by_default_enable_with_HAMIR_BACKTEST_5M_RESEARCH=true",
             "enabled": research_5m_enabled,
+            "history_errors": research_5m_errors,
             "history_bars_per_symbol": 17280 if research_5m_enabled else 0,
             "approximate_history_days": 60,
             "entry": "next 5m candle open with adverse slippage",
