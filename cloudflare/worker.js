@@ -302,7 +302,7 @@ async function handlePanelApi(request, env, url) {
     ]);
     return panelJson({
       ok: true,
-      users: users.results || [],
+      users: (users.results || []).map(user => ({ ...user, is_admin: isAdmin(user.user_id, env) })),
       failures: failures.results || [],
       stops: stops.results || [],
       admin: { user_id: String(user.id), user_count: (users.results || []).length },
