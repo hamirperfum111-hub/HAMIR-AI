@@ -41,3 +41,28 @@ def test_start_without_mini_app_url_keeps_inline_actions(monkeypatch):
 
     assert len(message.calls) == 1
     assert message.calls[0]["reply_markup"] is not None
+
+
+def test_selected_symbols_are_normalized_and_deduplicated():
+    from hamir_ai.telegram_bot import normalize_requested_symbols
+
+    assert normalize_requested_symbols(["btcusdt", "ETHUSDT", "BTCUSDT"]) == {
+        "BTCUSDT", "ETHUSDT"
+    }
+
+
+def test_empty_selection_means_smart_market_universe():
+    from hamir_ai.telegram_bot import normalize_requested_symbols
+
+    assert normalize_requested_symbols([]) is None
+    assert normalize_requested_symbols(None) is None
+
+
+def test_selected_symbols_reject_invalid_contract_names():
+    import pytest
+    from hamir_ai.telegram_bot import normalize_requested_symbols
+
+    with pytest.raises(ValueError):
+        normalize_requested_symbols(["BTCUSDT", "../../secret"])
+    with pytest.raises(ValueError):
+        normalize_requested_symbols(["BTCUSDT"] * 61)
