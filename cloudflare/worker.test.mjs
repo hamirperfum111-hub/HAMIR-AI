@@ -152,3 +152,24 @@ test("duplicate Telegram update is handled only once", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("group /start does not send a private-only Web App keyboard", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(request({
+      update_id: 15,
+      message: { from: { id: 12345 }, chat: { id: -100777, type: "group" }, text: "/start" },
+    }), env());
+    assert.equal(response.status, 200);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].body.reply_markup, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
