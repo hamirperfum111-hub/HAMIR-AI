@@ -85,10 +85,23 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
   );
 }
 
+async function recordPanelUser(env, message) {
+  if (!env.UPDATES || message.chat?.type !== "private" || !message.from || message.from.is_bot) return;
+  const now = Date.now();
+  await env.UPDATES.prepare(
+    "INSERT INTO panel_users (user_id,chat_id,username,first_name,last_name,language_code,first_seen,last_seen) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET chat_id=excluded.chat_id,username=excluded.username,first_name=excluded.first_name,last_name=excluded.last_name,language_code=excluded.language_code,last_seen=excluded.last_seen"
+  ).bind(
+    String(message.from.id), String(message.chat.id), message.from.username || null,
+    message.from.first_name || null, message.from.last_name || null,
+    message.from.language_code || null, now, now
+  ).run();
+}
+
 async function handleMessage(env, message) {
   if (!message?.chat || !message?.from) return;
   const chatId = message.chat.id;
   const userId = message.from.id;
+  await recordPanelUser(env, message);
   if (message.web_app_data?.data) {
     let payload;
     try {
@@ -181,6 +194,15 @@ function hex(bytes) {
   return Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
 }
 
+function telegramUserFromInitData(initData) {
+  try {
+    const raw = new URLSearchParams(initData).get("user");
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function verifyTelegramInitData(initData, botToken) {
   if (!initData || !botToken || initData.length > 8192) return false;
   const params = new URLSearchParams(initData);
@@ -241,6 +263,28 @@ async function handlePanelApi(request, env, url) {
     }
     return panelJson({ ok: true, synced });
   }
+  if (url.pathname === "/api/admin-data" && request.method === "GET") {
+    const authorization = request.headers.get("Authorization") || "";
+    const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
+    if (!(await verifyTelegramInitData(initData, env.TELEGRAM_BOT_TOKEN))) {
+      return panelJson({ ok: false, error: "telegram_auth_required" }, 401);
+    }
+    const user = telegramUserFromInitData(initData);
+    if (!user || !isAdmin(user.id, env)) return panelJson({ ok: false, error: "admin_required" }, 403);
+    const [users, failures, stops] = await Promise.all([
+      env.UPDATES.prepare("SELECT user_id,chat_id,username,first_name,last_name,language_code,first_seen,last_seen,blocked FROM panel_users ORDER BY last_seen DESC LIMIT 100").all(),
+      env.UPDATES.prepare("SELECT update_id,received_at,completed_at,error FROM telegram_updates WHERE status='failed' ORDER BY received_at DESC LIMIT 30").all(),
+      env.UPDATES.prepare("SELECT symbol,side,signal_time,entry,stop,exit_price,net_return_pct,stop_gap,same_bar_collision FROM paper_signals WHERE status='SL' ORDER BY exit_time DESC LIMIT 50").all(),
+    ]);
+    return panelJson({
+      ok: true,
+      users: users.results || [],
+      failures: failures.results || [],
+      stops: stops.results || [],
+      admin: { user_id: String(user.id), user_count: (users.results || []).length },
+    });
+  }
+
   if (url.pathname === "/api/panel-data" && request.method === "GET") {
     const authorization = request.headers.get("Authorization") || "";
     const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
