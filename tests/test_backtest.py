@@ -34,7 +34,7 @@ def test_5m_research_simulator_uses_next_bar_and_keeps_context_causal(monkeypatc
         price = bars[-1].close
         return SignalCandidate(
             side="LONG", score=88, entry_reference=price,
-            stop=price - 1, targets=(price + 1, price + 2, price + 3),
+            stop=price - 0.8, targets=(price + 1.5, price + 2.5, price + 3.5),
             setup_type="M5_IMPULSE_BREAKOUT_RESEARCH",
             reasons=("test",), timeframe="5m",
         )
@@ -355,7 +355,7 @@ def test_production_stop_trade_retains_candle_level_context(monkeypatch):
     import hamir_ai.backtest as module
     from hamir_ai.strategy import SignalCandidate
 
-    c15 = series(count=1000, step=900)
+    c15 = series(count=1000, step=900, drift=0.05)
     c30 = series(count=500, step=1800)
     c60 = series(count=300, step=3600)
     calls = {"count": 0}
@@ -430,8 +430,8 @@ def test_horizon_research_can_distinguish_four_bar_timeout_from_eight_bar_target
         price = b15[-1].close
         return SignalCandidate(
             side="LONG", score=90, entry_reference=price,
-            stop=price - 2.0,
-            targets=(price + 0.9, price + 2.0, price + 3.0),
+            stop=price - 0.8,
+            targets=(price + 1.35, price + 2.0, price + 3.0),
             setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
             reasons=("test",), timeframe="15m",
         )
@@ -493,3 +493,47 @@ def test_timeout_diagnostics_keeps_tp_and_sl_out_of_timeout_groups():
         tp3_outcome="TP", tp3_net_return_pct=0.8,
     )
     assert _timeout_diagnostics([sample])["timeouts"] == 0
+
+
+def test_target_simulation_marks_incomplete_forward_window_as_censored():
+    from hamir_ai.backtest import _simulate_target_details
+    bars = [
+        Candle(timestamp=1000+i*900, open=100, high=100.1, low=99.9, close=100, volume=10)
+        for i in range(3)
+    ]
+    result = _simulate_target_details(
+        bars, 0, "LONG", 100, 98, 102,
+        fee_bps=0, slippage_bps=0, max_hold_bars=4,
+    )
+    assert result["outcome"] == "CENSORED"
+
+
+def test_backtest_preserves_structural_levels_and_rejects_stale_entry():
+    from hamir_ai.backtest import _executable_backtest_levels
+    from hamir_ai.strategy import SignalCandidate
+    candidate = SignalCandidate(
+        side="LONG", score=90, entry_reference=100.0, stop=99.0,
+        targets=(102.0, 103.0, 104.0), setup_type="TEST", reasons=(),
+    )
+    assert _executable_backtest_levels(
+        candidate, 100.1, fee_bps=6, slippage_bps=3
+    ) == (99.0, (102.0, 103.0, 104.0))
+    assert _executable_backtest_levels(
+        candidate, 100.3, fee_bps=6, slippage_bps=3
+    ) is None
+
+
+def test_metrics_disclose_that_drawdown_is_not_a_portfolio_estimate():
+    sample = Trade(
+        symbol="TEST", side="LONG", score=80, setup_type="TEST", reasons=(),
+        signal_time=100, entry_time=200, entry=100, stop=99,
+        tp1=101, tp2=102, tp3=103,
+        tp1_outcome="TIME", tp1_net_return_pct=-0.1,
+        tp2_outcome="TIME", tp2_net_return_pct=-0.1,
+        tp3_outcome="TIME", tp3_net_return_pct=-0.1,
+        horizon_scenarios={"4": {"tp1": {"outcome": "TIME", "net_return_pct": -0.1}}},
+    )
+    report = metrics([sample])
+    assert "not portfolio drawdown" in report["drawdown_interpretation"]
+    assert report["tp1_scenario"]["drawdown_is_sequential_trade_proxy"] is True
+    assert report["holding_horizon_research"]["4"]["tp1"]["drawdown_is_sequential_trade_proxy"] is True
