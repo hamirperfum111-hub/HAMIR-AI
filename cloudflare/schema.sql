@@ -48,3 +48,9 @@ CREATE TABLE IF NOT EXISTS panel_users (
   blocked INTEGER NOT NULL DEFAULT 0 CHECK(blocked IN (0,1))
 );
 CREATE INDEX IF NOT EXISTS idx_panel_users_last_seen ON panel_users(last_seen DESC);
+
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version INTEGER PRIMARY KEY,
+  applied_at INTEGER NOT NULL
+);
