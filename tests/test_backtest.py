@@ -34,7 +34,7 @@ def test_5m_research_simulator_uses_next_bar_and_keeps_context_causal(monkeypatc
         price = bars[-1].close
         return SignalCandidate(
             side="LONG", score=88, entry_reference=price,
-            stop=price - 1, targets=(price + 1, price + 2, price + 3),
+            stop=price - 0.8, targets=(price + 1.5, price + 2.5, price + 3.5),
             setup_type="M5_IMPULSE_BREAKOUT_RESEARCH",
             reasons=("test",), timeframe="5m",
         )
@@ -367,7 +367,7 @@ def test_production_stop_trade_retains_candle_level_context(monkeypatch):
         price = b15[-1].close
         return SignalCandidate(
             side="SHORT", score=90, entry_reference=price,
-            stop=price + 0.10,
+            stop=price + 0.40,
             targets=(price - 1.0, price - 2.0, price - 3.0),
             setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
             reasons=("test",), timeframe="15m",
@@ -430,7 +430,7 @@ def test_horizon_research_can_distinguish_four_bar_timeout_from_eight_bar_target
         price = b15[-1].close
         return SignalCandidate(
             side="LONG", score=90, entry_reference=price,
-            stop=price - 2.0,
+            stop=price - 0.5,
             targets=(price + 0.9, price + 2.0, price + 3.0),
             setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
             reasons=("test",), timeframe="15m",
