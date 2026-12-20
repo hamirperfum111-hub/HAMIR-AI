@@ -119,8 +119,8 @@ function renderCoins(){const q=(document.getElementById('coinSearch')?.value||''
 function clearCoins(){selected.clear();renderCoins()}
 function selectAllVisible(){document.querySelectorAll('.coin').forEach(b=>selected.add(b.dataset.symbol));renderCoins()}
 function sendAction(action,extra={}){if(tg?.sendData){tg.sendData(JSON.stringify({action,...extra}));}else{toast('برای اجرای این عملیات، پنل را از داخل ربات تلگرام باز کن.');}}
-function requestScan(){const symbols=[...selected];if(symbols.length===0){toast('ابتدا حداقل یک نماد را انتخاب کن.');return}sendAction('scan',{symbols});}
-function requestSmartScan(){sendAction('scan',{mode:'smart',symbols:[...selected]});toast('درخواست اسکن هوشمند ارسال می‌شود؛ انتخاب نهایی فقط بر اساس داده زنده موتور انجام می‌شود.')}
+function requestScan(){const symbols=[...selected];if(symbols.length===0){toast('ابتدا حداقل یک نماد را انتخاب کن.');return}sendAction('scan',{symbols:symbols.map(s=>s+'USDT')});}
+function requestSmartScan(){sendAction('scan',{mode:'smart',symbols:[...selected].map(s=>s+'USDT')});toast('درخواست اسکن هوشمند ارسال می‌شود؛ انتخاب نهایی فقط بر اساس داده زنده موتور انجام می‌شود.')}
 function openSupport(){if(tg?.openTelegramLink)tg.openTelegramLink('https://t.me/Hamir_Ai_signal');else toast('پشتیبانی: @Hamir_Ai_signal')}
 document.getElementById('coinSearch').addEventListener('input',renderCoins);
 document.querySelectorAll('#filters .chip').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('#filters .chip').forEach(x=>x.classList.remove('active'));b.classList.add('active');filter=b.dataset.filter;renderCoins()}));
