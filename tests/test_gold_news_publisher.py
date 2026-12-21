@@ -73,3 +73,17 @@ def test_calendar_us_datetime_string_parses_as_utc():
     from hamir_ai.gold_news_publisher import _parse_utc
 
     assert _parse_utc("12/19/2026 1:30:00 PM") == datetime(2026, 12, 19, 13, 30, tzinfo=timezone.utc)
+
+
+def test_first_enablement_limits_rss_burst_to_newest_four_items():
+    from datetime import timedelta
+    from hamir_ai.gold_news_publisher import _limit_rss_notifications
+
+    now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+    items = [
+        {"id": str(i), "published": now - timedelta(minutes=i)}
+        for i in range(10)
+    ]
+    selected = _limit_rss_notifications(items)
+    assert len(selected) == 4
+    assert {item["id"] for item in selected} == {"0", "1", "2", "3"}
