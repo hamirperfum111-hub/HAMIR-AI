@@ -146,7 +146,7 @@ def test_parse_fomc_meeting_statement_at_second_day_2pm_eastern():
     events = _parse_fomc_calendar(payload, {2026})
     assert len(events) == 2
     assert events[0]["Category"] == "Federal Funds Rate"
-    assert events[0]["Date"].startswith("2026-01-29T19:00:00+00:00")
+    assert events[0]["Date"].startswith("2026-01-28T19:00:00+00:00")
 
 
 def test_official_calendar_fallback_used_without_trading_economics_key(monkeypatch):
