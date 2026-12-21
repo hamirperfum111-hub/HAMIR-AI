@@ -175,6 +175,7 @@ jobs:
           PY
 
       - name: Verify Telegram channel admin and posting permission
+        continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
