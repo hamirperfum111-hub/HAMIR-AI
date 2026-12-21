@@ -22,9 +22,33 @@ button,input{font:inherit}.wrap{max-width:780px;margin:auto;padding:16px 15px 11
 .footer{text-align:center;color:#6e8098;font-size:9px;margin:22px 0 0}
 @media(min-width:600px){.coin-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.stats{grid-template-columns:repeat(4,minmax(0,1fr))}.module-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:390px){.wrap{padding:13px 11px 108px}.hero h2{font-size:19px}.module{padding:13px 11px;min-height:125px}.coin-grid{gap:6px}.coin{padding:10px 3px}.coin b{font-size:9px}}
+
+/* Named visual themes: Snowa preserves the existing gold glass UI; Aurora is the default teal/blue glass UI. */
+.top-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.theme-switch{font-size:10px;padding:8px 10px;border-radius:12px;white-space:nowrap;border:1px solid rgba(126,211,224,.35);background:rgba(18,48,64,.55);color:#a6f1e8}
+body[data-theme="aurora"]{--bg:#061722;--surface:rgba(13,36,52,.68);--surface2:rgba(15,43,59,.72);--line:rgba(126,211,224,.22);--line2:rgba(126,211,224,.18);--muted:#a4bfce;--text:#effaff;--gold:#e8c982;--green:#57e0b2;--red:#ff8294;background:radial-gradient(ellipse at 12% 0%,rgba(18,112,139,.38),transparent 38%),radial-gradient(ellipse at 92% 18%,rgba(74,76,151,.32),transparent 34%),radial-gradient(ellipse at 55% 100%,rgba(17,91,92,.24),transparent 42%),var(--bg)}
+body[data-theme="aurora"] .glass{background:linear-gradient(145deg,rgba(26,67,86,.66),rgba(8,25,40,.72) 58%,rgba(22,51,70,.52));border-color:rgba(135,220,231,.25);box-shadow:0 18px 48px rgba(0,8,18,.48),inset 0 1px 0 rgba(220,250,255,.16),0 0 24px rgba(46,174,190,.07)}
+body[data-theme="aurora"] .module,body[data-theme="aurora"] .stat,body[data-theme="aurora"] .panel,body[data-theme="aurora"] .coin{background:linear-gradient(145deg,rgba(34,77,96,.52),rgba(10,31,47,.72));border-color:rgba(133,211,225,.2);box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 9px 24px rgba(0,8,18,.18)}
+body[data-theme="aurora"] .hero{background:linear-gradient(125deg,rgba(19,91,111,.42),rgba(24,49,83,.68) 54%,rgba(19,89,87,.42));border-color:rgba(135,220,231,.3)}
+body[data-theme="aurora"] .module .ico,body[data-theme="aurora"] .eyebrow,body[data-theme="aurora"] .empty .emptyico{color:#8cebdd}
+body[data-theme="aurora"] .coin.selected{background:linear-gradient(145deg,rgba(42,143,156,.42),rgba(31,71,91,.62));border-color:rgba(128,240,223,.78);box-shadow:0 0 0 1px rgba(98,229,209,.25),0 0 24px rgba(69,211,204,.18)}
+body[data-theme="aurora"] .btn{background:linear-gradient(112deg,#167b91,#315a9a 55%,#287d82);border-color:rgba(147,231,236,.56);color:#f2ffff;box-shadow:0 10px 30px rgba(20,139,157,.25),inset 0 1px 0 rgba(255,255,255,.22)}
+body[data-theme="aurora"] .btn.secondary,body[data-theme="aurora"] .chip{background:rgba(18,48,64,.55);border-color:rgba(126,211,224,.23);color:#c9f1ef;box-shadow:none}
+body[data-theme="aurora"] .chip.active{color:#a6f1e8;border-color:rgba(126,211,224,.5);background:linear-gradient(120deg,rgba(40,143,156,.22),rgba(64,101,160,.2))}
+body[data-theme="aurora"] .search{background:rgba(4,23,36,.58);border-color:rgba(126,211,224,.23)}
+body[data-theme="aurora"] .notice{color:#d5e9ef;background:linear-gradient(120deg,rgba(115,86,38,.22),rgba(31,60,71,.34));border-color:rgba(232,201,130,.42)}
+body[data-theme="aurora"] .bottom{background:rgba(5,19,31,.88);border-top-color:rgba(126,211,224,.22);box-shadow:0 -12px 35px rgba(0,8,18,.25)}
+body[data-theme="aurora"] .nav button.active{color:#80f0df;border-color:rgba(126,211,224,.28);background:linear-gradient(120deg,rgba(40,143,156,.22),rgba(64,101,160,.2))}
+body[data-theme="aurora"] .pill,body[data-theme="aurora"] .side-tag{background:rgba(23,62,79,.46);border-color:rgba(126,211,224,.22);color:#bceee9}
+body[data-theme="aurora"] .logo{background:linear-gradient(145deg,#c8fff3,#69cfc8 48%,#367d92);color:#08202a;box-shadow:0 7px 25px rgba(53,194,190,.25),inset 0 1px 2px #fff9}
+body[data-theme="aurora"] .level,body[data-theme="aurora"] .level-chart,body[data-theme="aurora"] .signal-chart{background:rgba(12,39,55,.62);border-color:rgba(126,211,224,.2)}
+body[data-theme="aurora"] .day{background:rgba(12,39,55,.58);border-color:rgba(126,211,224,.14);color:#c0dbe4}
+body[data-theme="aurora"] .day.head{color:#8cebdd;background:rgba(31,111,125,.22)}
+body[data-theme="aurora"] .theme-switch{color:#a6f1e8;border-color:rgba(126,211,224,.35)}
+@media(max-width:390px){.top-actions{gap:5px}.theme-switch{font-size:9px;padding:7px 8px}.pill{font-size:9px;padding:7px 8px}}
 </style></head>
-<body><main class="wrap">
-<header class="top"><div class="brand"><div class="logo">H</div><div><h1>Hamir Sniper</h1><div class="sub">SMART FUTURES ANALYSIS</div></div></div><div class="pill">پنل اختصاصی</div></header>
+<body data-theme="aurora"><main class="wrap">
+<header class="top"><div class="brand"><div class="logo">H</div><div><h1>Hamir Sniper</h1><div class="sub">SMART FUTURES ANALYSIS</div></div></div><div class="top-actions"><button class="theme-switch" id="themeSwitch" type="button" onclick="toggleTheme()">تم: آرورا · تغییر</button><div class="pill">پنل اختصاصی</div></div></header>
 
 <section class="page active" id="home">
 <div class="hero glass"><div class="eyebrow">مرکز فرماندهی هَمیر</div><h2>به Hamir Sniper خوش آمدی</h2><p>تحلیل بازار، انتخاب نماد، بررسی سیگنال‌ها و گزارش عملکرد در یک پنل یکپارچه با طراحی شیشه‌ای.</p><div class="statusline"><i class="dot"></i> اتصال فقط‌خواندنی · بدون ارسال سفارش معاملاتی</div></div>
@@ -113,7 +137,19 @@ button,input{font:inherit}.wrap{max-width:780px;margin:auto;padding:16px 15px 11
 <nav class="bottom"><div class="nav"><button class="active" data-nav="home" onclick="openPage('home')"><span>⌂</span>خانه</button><button data-nav="reports" onclick="openPage('reports')"><span>▤</span>گزارشات</button><button id="managementNav" data-nav="management" style="display:none" onclick="openPage('management')"><span>⚙</span>مدیریت</button></div></nav><div class="toast" id="toast"></div>
 <script>
 const tg=window.Telegram?.WebApp;
-if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#08111f');tg.setBackgroundColor('#08111f')}catch(e){}}
+if(tg){tg.ready();tg.expand()}
+const THEME_NAMES={snowa:'اسنوا',aurora:'آرورا'};
+function applyTheme(name){
+ const theme=THEME_NAMES[name]?name:'aurora';
+ document.body.dataset.theme=theme;
+ const color=theme==='aurora'?'#061722':'#08111f';
+ const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=color;
+ const control=document.getElementById('themeSwitch');if(control)control.textContent='تم: '+THEME_NAMES[theme]+' · تغییر';
+ try{localStorage.setItem('hamir-sniper-theme',theme)}catch(e){}
+ try{if(tg){tg.setHeaderColor(color);tg.setBackgroundColor(color)}}catch(e){}
+}
+function toggleTheme(){applyTheme(document.body.dataset.theme==='snowa'?'aurora':'snowa')}
+try{applyTheme(localStorage.getItem('hamir-sniper-theme')||'aurora')}catch(e){applyTheme('aurora')}
 const assets=[
 ['BTC','major'],['ETH','major'],['BNB','major'],['SOL','major'],['XRP','major'],['ADA','major'],['DOGE','meme'],['TRX','major'],['TON','major'],['AVAX','alt'],
 ['LINK','alt'],['DOT','alt'],['LTC','major'],['BCH','major'],['ETC','alt'],['NEAR','alt'],['APT','alt'],['SUI','alt'],['SEI','alt'],['ATOM','alt'],
