@@ -570,10 +570,14 @@ test("candles API returns normalized fully closed UDF candles only", async () =>
   const originalFetch = globalThis.fetch;
   let upstreamUrl = "";
   let upstreamOptions = null;
+  let expectedLiveTime = null;
   globalThis.fetch = async (url, options) => {
     upstreamUrl = String(url);
     upstreamOptions = options;
-    const alignedNow = Math.floor(Date.now() / 1000 / 900) * 900;
+    const requestUrl = new URL(String(url));
+    const requestTime = Number(requestUrl.searchParams.get("to"));
+    const alignedNow = Math.floor(requestTime / 900) * 900;
+    expectedLiveTime = alignedNow;
     const times = [alignedNow - 2700, alignedNow - 1800, alignedNow - 900, alignedNow];
     return new Response(JSON.stringify({
       s: "ok", t: times, o: [100, 101, 102, 103],
@@ -590,8 +594,8 @@ test("candles API returns normalized fully closed UDF candles only", async () =>
     assert.equal(result.ok, true);
     assert.equal(result.candles.length, 3);
     assert.equal(result.candles.at(-1).close, 103);
-    assert.equal(result.candles.at(-1).time < Math.floor(Date.now() / 1000 / 900) * 900, true);
-    assert.equal(result.live_candle.time, Math.floor(Date.now() / 1000 / 900) * 900);
+    assert.equal(result.candles.at(-1).time, expectedLiveTime - 900);
+    assert.equal(result.live_candle.time, expectedLiveTime);
     assert.match(upstreamUrl, /futures\/udf\/history\?/);
     assert.match(upstreamUrl, /symbol=BTCUSDT/);
     const uri = new URL(upstreamUrl).pathname + new URL(upstreamUrl).search;
