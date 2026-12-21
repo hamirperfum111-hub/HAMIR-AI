@@ -779,3 +779,28 @@ def test_adaptive_exit_marks_incomplete_forward_window_as_censored():
     )
     assert result["outcome"] == "CENSORED"
     assert result["reason"] == "INCOMPLETE_POST_ENTRY_HISTORY"
+
+
+def test_asset_group_separates_gold_and_silver_from_crypto_altcoins():
+    from hamir_ai.backtest import _asset_group
+    assert _asset_group("XAUUSDT") == "GOLD"
+    assert _asset_group("PAXGUSDT") == "GOLD"
+    assert _asset_group("XAGUSDT") == "SILVER"
+    assert _asset_group("BTCUSDT") == "MAJOR"
+
+
+def test_metrics_reports_precious_metals_separately():
+    from hamir_ai.backtest import metrics
+    sample = []
+    for index, symbol in enumerate(("XAUUSDT", "PAXGUSDT", "XAGUSDT", "BTCUSDT")):
+        sample.append(Trade(
+            symbol=symbol, side="LONG", score=80, setup_type="TEST", reasons=(),
+            signal_time=100 + index * 100, entry_time=200 + index * 100,
+            entry=100, stop=99, tp1=101, tp2=102, tp3=103,
+            tp1_outcome="TIME", tp1_net_return_pct=-0.1,
+            tp2_outcome="TIME", tp2_net_return_pct=-0.1,
+            tp3_outcome="TIME", tp3_net_return_pct=-0.1,
+        ))
+    report = metrics(sample)
+    assert set(report["by_asset_group"]) == {"GOLD", "SILVER", "MAJOR"}
+    assert set(report["chronological_validation"]["out_of_sample_by_asset_group"]) <= {"GOLD", "SILVER", "MAJOR"}
