@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from bisect import bisect_right
+from collections.abc import Callable
 import json
 import logging
 import os
@@ -16,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, _directional_bias, _valid_series
+from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, _directional_bias, _valid_series
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 
@@ -179,6 +180,7 @@ def simulate_symbol(
     symbol: str, c15: list[Candle], c30: list[Candle], c60: list[Candle],
     *, fee_bps: float = 6.0, slippage_bps: float = 3.0, max_hold_bars: int = 4,
     rejection_counts: dict[str, int] | None = None,
+    strategy_evaluator: Callable = evaluate_hsltc,
 ) -> list[Trade]:
     if fee_bps < 0 or slippage_bps < 0 or max_hold_bars < 1:
         raise ValueError("invalid backtest cost or holding parameters")
@@ -218,7 +220,7 @@ def simulate_symbol(
         if rejection_counts is not None:
             rejection_counts["EVALUATIONS"] = rejection_counts.get("EVALUATIONS", 0) + 1
         c15_window = c15[max(0, i + 1 - 500):i + 1]
-        candidate = evaluate_hsltc(
+        candidate = strategy_evaluator(
             c15_window, available30, available60,
             diagnostics=strategy_reasons, _prevalidated=True,
         )
@@ -1130,6 +1132,8 @@ async def run_live_historical_backtest() -> dict:
     research_5m_trades: list[Trade] = []
     research_structure_trades: list[Trade] = []
     research_range_rejection_trades: list[Trade] = []
+    research_hsltc_relaxed_trades: list[Trade] = []
+    relaxed_hsltc_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     range_rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     errors = []
@@ -1188,6 +1192,13 @@ async def run_live_historical_backtest() -> dict:
             symbol, histories["15"], histories["30"], histories["60"],
             rejection_counts=symbol_rejections,
         ))
+        relaxed_rejections: dict[str, int] = {}
+        research_hsltc_relaxed_trades.extend(simulate_symbol(
+            symbol, histories["15"], histories["30"], histories["60"],
+            rejection_counts=relaxed_rejections,
+            strategy_evaluator=evaluate_hsltc_relaxed_research,
+        ))
+        relaxed_hsltc_diagnostics_by_symbol[symbol] = relaxed_rejections
         research_structure_trades.extend(simulate_structure_pullback_research(
             symbol, histories["15"], histories["30"], histories["60"]
         ))
@@ -1256,6 +1267,26 @@ async def run_live_historical_backtest() -> dict:
         },
         "metrics": metrics(all_trades),
         "trades": [asdict(t) for t in all_trades],
+        "research_hsltc_relaxed": {
+            "enabled": True,
+            "status": "research_only_not_used_for_live_signals",
+            "parameters": {
+                "min_displacement_atr": 0.65,
+                "fvg_reclaim_fraction": 0.40,
+                "production_baseline_displacement_atr": 0.80,
+                "production_baseline_fvg_reclaim_fraction": 0.50,
+            },
+            "entry": "next 15m candle open with the same adverse slippage and executable-level validation as production",
+            "max_holding_bars": 4,
+            "fee_bps_per_side": 6,
+            "slippage_bps_per_side": 3,
+            "diagnostics": {
+                "evaluations": sum(v.get("EVALUATIONS", 0) for v in relaxed_hsltc_diagnostics_by_symbol.values()),
+                "by_symbol": {k: dict(sorted(v.items())) for k, v in sorted(relaxed_hsltc_diagnostics_by_symbol.items())},
+            },
+            "metrics": metrics(research_hsltc_relaxed_trades),
+            "trades": [asdict(t) for t in research_hsltc_relaxed_trades],
+        },
         "research_structure_pullback": {
             "enabled": True,
             "status": "research_only_not_used_for_live_signals",
