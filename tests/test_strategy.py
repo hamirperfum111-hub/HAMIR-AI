@@ -262,3 +262,29 @@ def test_short_fvg_exact_upper_boundary_touch_invalidates_before_retest():
         diagnostics=diagnostics,
     ) is None
     assert diagnostics == ["FVG_FILLED_BEFORE_VALID_RETEST"]
+
+def test_directional_bias_uses_structure_when_ema_is_neutral(monkeypatch):
+    import hamir_ai.strategy as strategy
+
+    rows = []
+    for _ in range(20):
+        rows.append((100.0, 100.5, 99.5, 100.1))
+    for _ in range(20):
+        rows.append((102.0, 102.5, 101.5, 102.2))
+    bars = make_candles(rows, step=3600)
+    # Force the primary EMA classifier to report a neutral/equal state.
+    monkeypatch.setattr(strategy, "ema", lambda _values, _period: 101.0)
+    assert strategy._directional_bias(bars) == "LONG"
+
+
+def test_structure_fallback_does_not_infer_trend_from_one_extreme():
+    from hamir_ai.strategy import _structure_directional_bias
+
+    rows = []
+    for _ in range(20):
+        rows.append((100.0, 100.5, 99.5, 100.1))
+    # Higher highs but lower lows are expansion/volatility, not a clean trend.
+    for _ in range(20):
+        rows.append((100.0, 101.5, 98.5, 100.2))
+    assert _structure_directional_bias(make_candles(rows, step=3600)) == "NEUTRAL"
+
