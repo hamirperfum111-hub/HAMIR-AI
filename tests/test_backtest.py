@@ -1,5 +1,5 @@
 import pytest
-from hamir_ai.backtest import Trade, closed_asof, metrics, simulate_symbol, _simulate_target, _excursions
+from hamir_ai.backtest import Trade, closed_asof, metrics, simulate_symbol, _simulate_target, _excursions, _trend_detection_metrics
 from hamir_ai.exchange.models import Candle
 
 
@@ -615,3 +615,9 @@ def test_5m_research_rejects_stale_next_bar_gap_instead_of_shifting_levels(monke
         max_hold_bars=12,
     )
     assert trades == []
+
+def test_trend_report_includes_ema_then_structure_fallback_classifier():
+    result = _trend_detection_metrics(series(count=280, step=3600))
+    assert "EMA_STRUCTURE_FALLBACK" in result["classifiers"]
+    assert "out_of_sample" in result["classifiers"]["EMA_STRUCTURE_FALLBACK"]
+
