@@ -1,6 +1,12 @@
 name: Hamir Sniper strategy backtest
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/hamir_ai/backtest.py'
+      - 'tests/test_backtest.py'
+      - '.github/workflows/strategy-backtest.yml'
   workflow_dispatch:
     inputs:
       universe:
