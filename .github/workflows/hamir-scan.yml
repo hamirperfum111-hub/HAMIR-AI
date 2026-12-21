@@ -124,13 +124,13 @@ jobs:
         run: python -m hamir_ai.telegram_command_reply
 
       - name: Initialize signal state file
-        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
         run: |
           test -f published_signals.json || echo '[]' > published_signals.json
           test -f published_gold_news.json || echo '[]' > published_gold_news.json
 
       - name: Restore signal deduplication state
-        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -206,7 +206,7 @@ jobs:
           retention-days: 30
 
       - name: Save signal deduplication state
-        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
         uses: actions/cache/save@v4
         with:
           path: |
