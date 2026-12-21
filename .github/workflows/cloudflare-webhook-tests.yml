@@ -7,6 +7,7 @@ on:
       - "cloudflare/**"
       - ".github/workflows/cloudflare-webhook-tests.yml"
       - ".github/workflows/deploy-cloudflare-webhook.yml"
+      - ".github/workflows/hamir-scan.yml"
   pull_request:
     branches: [main]
     paths:
@@ -27,5 +28,7 @@ jobs:
           node-version: "22"
       - name: Validate Worker deployment workflow YAML
         run: ruby -e 'require "yaml"; YAML.load_file(".github/workflows/deploy-cloudflare-webhook.yml")'
+      - name: Validate market scan workflow YAML
+        run: ruby -e 'require "yaml"; YAML.load_file(".github/workflows/hamir-scan.yml")'
       - name: Run webhook unit tests
         run: node --test cloudflare/worker.test.mjs
