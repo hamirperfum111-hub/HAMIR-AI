@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from bisect import bisect_right
+from collections.abc import Callable
 import json
 import logging
 import os
@@ -16,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, _directional_bias, _valid_series
+from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, _directional_bias, _valid_series
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 
@@ -55,6 +56,7 @@ class Trade:
     candle_context: list[dict] = field(default_factory=list)
     timeframe: str = "15m"
     horizon_scenarios: dict = field(default_factory=dict)
+    adaptive_exit_scenario: dict = field(default_factory=dict)
 
 
 def closed_asof(
@@ -113,6 +115,66 @@ def _simulate_target_details(
         "same_bar_stop_target_collision": same_bar_collision,
         "stop_gap": stop_gap,
         "stop_gap_excess_pct": stop_gap_excess_pct,
+    }
+
+
+def _simulate_adaptive_time_exit(
+    bars: list[Candle], start_index: int, side: str, entry: float, stop: float, target: float,
+    *, fee_bps: float, slippage_bps: float, checkpoint_bars: int = 4,
+    max_hold_bars: int = 16, no_progress_r: float = 0.25,
+    adverse_close_r: float = 0.25, required_mfe_r: float = 0.5,
+) -> dict:
+    """Research-only adaptive exit; never changes production/live exit rules."""
+    if side not in {"LONG", "SHORT"}:
+        raise ValueError("invalid adaptive exit side")
+    if checkpoint_bars < 1 or max_hold_bars < checkpoint_bars or entry <= 0:
+        raise ValueError("invalid adaptive exit parameters")
+    if start_index < 0 or start_index >= len(bars):
+        raise ValueError("adaptive exit requires at least one post-entry candle")
+    if min(no_progress_r, adverse_close_r, required_mfe_r) <= 0:
+        raise ValueError("adaptive exit R thresholds must be positive")
+    risk = abs(entry - stop)
+    if risk <= 0:
+        raise ValueError("adaptive exit requires positive initial risk")
+    direction = 1 if side == "LONG" else -1
+    end = min(len(bars), start_index + max_hold_bars)
+    complete_horizon = start_index + max_hold_bars <= len(bars)
+    outcome, reason = "TIME", "MAX_HOLD_REACHED"
+    exit_price = bars[end - 1].close
+    bars_to_exit = end - start_index
+    favorable = 0.0
+    for offset, bar in enumerate(bars[start_index:end], start=1):
+        stop_hit = bar.low <= stop if side == "LONG" else bar.high >= stop
+        target_hit = bar.high >= target if side == "LONG" else bar.low <= target
+        if stop_hit:
+            exit_price = min(stop, bar.open) if side == "LONG" else max(stop, bar.open)
+            outcome, reason, bars_to_exit = "SL", "INITIAL_STOP", offset
+            break
+        if target_hit:
+            exit_price, outcome, reason, bars_to_exit = target, "TP", "TP1_HIT", offset
+            break
+        favorable = max(favorable, (
+            (bar.high - entry) / risk if side == "LONG" else (entry - bar.low) / risk
+        ))
+        if offset % checkpoint_bars == 0:
+            adverse_close = direction * (bar.close - entry) / risk <= -adverse_close_r
+            if favorable < no_progress_r:
+                exit_price, outcome, reason, bars_to_exit = bar.close, "EXIT", "NO_FAVORABLE_PROGRESS", offset
+                break
+            if adverse_close and favorable < required_mfe_r:
+                exit_price, outcome, reason, bars_to_exit = bar.close, "EXIT", "ADVERSE_CLOSE_WITHOUT_PROGRESS", offset
+                break
+    if outcome == "TIME" and not complete_horizon:
+        outcome, reason = "CENSORED", "INCOMPLETE_POST_ENTRY_HISTORY"
+    fill = exit_price * (1 - slippage_bps / 10000 if side == "LONG" else 1 + slippage_bps / 10000)
+    gross = direction * (fill - entry) / entry * 100
+    net = gross - (2 * fee_bps) / 100
+    return {
+        "outcome": outcome, "reason": reason, "net_return_pct": net,
+        "exit_price": exit_price, "bars_to_exit": bars_to_exit,
+        "favorable_excursion_r": round(favorable, 4),
+        "checkpoint_bars": checkpoint_bars, "max_hold_bars": max_hold_bars,
+        "initial_risk_pct": round(risk / entry * 100, 5),
     }
 
 
@@ -179,6 +241,7 @@ def simulate_symbol(
     symbol: str, c15: list[Candle], c30: list[Candle], c60: list[Candle],
     *, fee_bps: float = 6.0, slippage_bps: float = 3.0, max_hold_bars: int = 4,
     rejection_counts: dict[str, int] | None = None,
+    strategy_evaluator: Callable | None = None,
 ) -> list[Trade]:
     if fee_bps < 0 or slippage_bps < 0 or max_hold_bars < 1:
         raise ValueError("invalid backtest cost or holding parameters")
@@ -194,6 +257,7 @@ def simulate_symbol(
     timestamps30 = [bar.timestamp for bar in c30]
     timestamps60 = [bar.timestamp for bar in c60]
     trades: list[Trade] = []
+    evaluator = strategy_evaluator or evaluate_hsltc
     i = 200
     # Full 16-bar forward window is required for every horizon comparison.
     while i + 1 + max(16, max_hold_bars) <= len(c15):
@@ -218,7 +282,7 @@ def simulate_symbol(
         if rejection_counts is not None:
             rejection_counts["EVALUATIONS"] = rejection_counts.get("EVALUATIONS", 0) + 1
         c15_window = c15[max(0, i + 1 - 500):i + 1]
-        candidate = evaluate_hsltc(
+        candidate = evaluator(
             c15_window, available30, available60,
             diagnostics=strategy_reasons, _prevalidated=True,
         )
@@ -279,6 +343,11 @@ def simulate_symbol(
                 )
                 for target_index in (1, 2, 3)
             }
+        adaptive_exit = _simulate_adaptive_time_exit(
+            c15, i + 1, candidate.side, entry, stop, targets[0],
+            fee_bps=fee_bps, slippage_bps=slippage_bps,
+            checkpoint_bars=4, max_hold_bars=16,
+        )
         candle_context: list[dict] = []
         context_start = max(0, i - 8)
         context_end = min(len(c15), i + 1 + max(horizons))
@@ -322,6 +391,7 @@ def simulate_symbol(
             candle_context=candle_context,
             timeframe=candidate.timeframe,
             horizon_scenarios=horizon_scenarios,
+            adaptive_exit_scenario=adaptive_exit,
         ))
         i += max_hold_bars + 1
     return trades
@@ -692,6 +762,8 @@ def _core_metrics(trades: list[Trade]) -> dict:
 def _asset_group(symbol: str) -> str:
     base = symbol.upper().replace('USDT', '').replace('USD', '')
     memes = {'PEPE','1000PEPE','DOGE','SHIB','BONK','WIF','FLOKI','NOT','BOME','MEME','BRETT','POPCAT','NEIRO','TURBO','1000SATS','1000BONK','1000FLOKI','1000SHIB'}
+    if base in {'XAU', 'PAXG'}: return 'GOLD'
+    if base == 'XAG': return 'SILVER'
     if base in {'BTC','ETH'}: return 'MAJOR'
     if base in memes: return 'MEMECOIN'
     return 'ALTCOIN'
@@ -1015,6 +1087,48 @@ def _holding_horizon_research(trades: list[Trade]) -> dict:
     }
 
 
+def _adaptive_exit_research(trades: list[Trade]) -> dict:
+    all_scenarios = [t.adaptive_exit_scenario for t in trades if t.adaptive_exit_scenario]
+    censored = [item for item in all_scenarios if item.get("outcome") == "CENSORED"]
+    scenarios = [item for item in all_scenarios if item.get("outcome") != "CENSORED"]
+    if not scenarios:
+        return {"trades": 0, "censored_count": len(censored), "message": "No complete adaptive-exit observations."}
+    returns = [float(item["net_return_pct"]) for item in scenarios]
+    outcomes = [item["outcome"] for item in scenarios]
+    winners = sum(value > 0 for value in returns)
+    gross_profit = sum(value for value in returns if value > 0)
+    gross_loss = abs(sum(value for value in returns if value < 0))
+    reasons: dict[str, int] = {}
+    for item in scenarios:
+        reasons[item["reason"]] = reasons.get(item["reason"], 0) + 1
+    return {
+        "status": "RESEARCH_ONLY_NOT_LIVE",
+        "rule": "At 4-bar checkpoints, exit if MFE<0.25R, or close is <=-0.25R with MFE<0.5R; otherwise continue up to 16 bars. Stop/TP take priority.",
+        "trades": len(scenarios), "tp_count": outcomes.count("TP"),
+        "sl_count": outcomes.count("SL"), "early_exit_count": outcomes.count("EXIT"),
+        "max_hold_time_count": outcomes.count("TIME"), "censored_count": len(censored),
+        "profitable_count": winners, "loss_count": sum(value < 0 for value in returns),
+        "net_expectancy_pct_per_trade": round(sum(returns) / len(returns), 4),
+        "profit_factor": round(gross_profit / gross_loss, 3) if gross_loss else None,
+        "reason_counts": reasons,
+        "mean_bars_held": round(sum(item["bars_to_exit"] for item in scenarios) / len(scenarios), 2),
+    }
+
+
+def _group_trades(trades: list[Trade], field_name: str) -> dict[str, list[Trade]]:
+    groups: dict[str, list[Trade]] = {}
+    for trade in trades:
+        groups.setdefault(str(getattr(trade, field_name)), []).append(trade)
+    return groups
+
+
+def _group_trades_by_asset_group(trades: list[Trade]) -> dict[str, list[Trade]]:
+    groups: dict[str, list[Trade]] = {}
+    for trade in trades:
+        groups.setdefault(_asset_group(trade.symbol), []).append(trade)
+    return groups
+
+
 def metrics(trades: list[Trade]) -> dict:
     ordered = sorted(trades, key=lambda trade: trade.signal_time)
     # Keep every symbol's signals from the same timestamp on the same side
@@ -1036,6 +1150,10 @@ def metrics(trades: list[Trade]) -> dict:
         "stop_diagnostics": _stop_diagnostics(ordered),
         "timeout_diagnostics": _timeout_diagnostics(ordered),
         "holding_horizon_research": _holding_horizon_research(ordered),
+        "adaptive_exit_research": _adaptive_exit_research(ordered),
+        "adaptive_exit_by_symbol": {key: _adaptive_exit_research(group) for key, group in _group_trades(ordered, "symbol").items()},
+        "adaptive_exit_by_direction": {key: _adaptive_exit_research(group) for key, group in _group_trades(ordered, "side").items()},
+        "adaptive_exit_by_timeframe": {key: _adaptive_exit_research(group) for key, group in _group_trades(ordered, "timeframe").items()},
         "chronological_validation": {
             "split": "first 70% of unique signal timestamps in-sample; latest 30% out-of-sample; simultaneous timestamps stay together",
             "cutoff_timestamp": cutoff,
@@ -1045,15 +1163,22 @@ def metrics(trades: list[Trade]) -> dict:
             "out_of_sample_by_setup_type": _group_metrics(out_of_sample, "setup_type"),
             "out_of_sample_by_symbol": _group_metrics(out_of_sample, "symbol"),
             "out_of_sample_by_timeframe": _group_metrics(out_of_sample, "timeframe"),
+            "out_of_sample_by_asset_group": {key: _core_metrics(group) for key, group in _group_trades_by_asset_group(out_of_sample).items()},
             "in_sample_by_timeframe": _group_metrics(in_sample, "timeframe"),
             "in_sample_holding_horizon_research": _holding_horizon_research(in_sample),
             "out_of_sample_holding_horizon_research": _holding_horizon_research(out_of_sample),
+            "in_sample_adaptive_exit_research": _adaptive_exit_research(in_sample),
+            "out_of_sample_adaptive_exit_research": _adaptive_exit_research(out_of_sample),
+            "out_of_sample_adaptive_exit_by_symbol": {key: _adaptive_exit_research(group) for key, group in _group_trades(out_of_sample, "symbol").items()},
+            "out_of_sample_adaptive_exit_by_direction": {key: _adaptive_exit_research(group) for key, group in _group_trades(out_of_sample, "side").items()},
+            "out_of_sample_adaptive_exit_by_timeframe": {key: _adaptive_exit_research(group) for key, group in _group_trades(out_of_sample, "timeframe").items()},
             "out_of_sample_stop_diagnostics": _stop_diagnostics(out_of_sample),
         },
         "by_symbol": _group_metrics(trades, "symbol"),
         "by_direction": _group_metrics(trades, "side"),
         "by_setup_type": _group_metrics(trades, "setup_type"),
         "by_timeframe": _group_metrics(trades, "timeframe"),
+        "by_asset_group": {key: _core_metrics(group) for key, group in _group_trades_by_asset_group(ordered).items()},
         "by_score": {
             "75-84": _group_metrics([t for t in trades if 75 <= t.score <= 84], "symbol"),
             "85-100": _group_metrics([t for t in trades if 85 <= t.score <= 100], "symbol"),
@@ -1130,6 +1255,8 @@ async def run_live_historical_backtest() -> dict:
     research_5m_trades: list[Trade] = []
     research_structure_trades: list[Trade] = []
     research_range_rejection_trades: list[Trade] = []
+    research_hsltc_relaxed_trades: list[Trade] = []
+    relaxed_hsltc_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     range_rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     errors = []
@@ -1188,6 +1315,13 @@ async def run_live_historical_backtest() -> dict:
             symbol, histories["15"], histories["30"], histories["60"],
             rejection_counts=symbol_rejections,
         ))
+        relaxed_rejections: dict[str, int] = {}
+        research_hsltc_relaxed_trades.extend(simulate_symbol(
+            symbol, histories["15"], histories["30"], histories["60"],
+            rejection_counts=relaxed_rejections,
+            strategy_evaluator=evaluate_hsltc_relaxed_research,
+        ))
+        relaxed_hsltc_diagnostics_by_symbol[symbol] = relaxed_rejections
         research_structure_trades.extend(simulate_structure_pullback_research(
             symbol, histories["15"], histories["30"], histories["60"]
         ))
@@ -1256,6 +1390,26 @@ async def run_live_historical_backtest() -> dict:
         },
         "metrics": metrics(all_trades),
         "trades": [asdict(t) for t in all_trades],
+        "research_hsltc_relaxed": {
+            "enabled": True,
+            "status": "research_only_not_used_for_live_signals",
+            "parameters": {
+                "min_displacement_atr": 0.65,
+                "fvg_reclaim_fraction": 0.40,
+                "production_baseline_displacement_atr": 0.80,
+                "production_baseline_fvg_reclaim_fraction": 0.50,
+            },
+            "entry": "next 15m candle open with the same adverse slippage and executable-level validation as production",
+            "max_holding_bars": 4,
+            "fee_bps_per_side": 6,
+            "slippage_bps_per_side": 3,
+            "diagnostics": {
+                "evaluations": sum(v.get("EVALUATIONS", 0) for v in relaxed_hsltc_diagnostics_by_symbol.values()),
+                "by_symbol": {k: dict(sorted(v.items())) for k, v in sorted(relaxed_hsltc_diagnostics_by_symbol.items())},
+            },
+            "metrics": metrics(research_hsltc_relaxed_trades),
+            "trades": [asdict(t) for t in research_hsltc_relaxed_trades],
+        },
         "research_structure_pullback": {
             "enabled": True,
             "status": "research_only_not_used_for_live_signals",

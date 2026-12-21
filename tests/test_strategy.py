@@ -325,3 +325,60 @@ def test_range_edge_rejection_research_rejects_directional_market_and_bad_timefr
     assert evaluate_range_edge_rejection_research(trending, diagnostics=diagnostics) is None
     assert "RANGE_REJECTION_DIRECTIONAL_EFFICIENCY_TOO_HIGH" in diagnostics
     assert evaluate_range_edge_rejection_research(_range_series(), timeframe="5m") is None
+
+
+def test_relaxed_hsltc_profile_is_separate_and_uses_only_declared_threshold_changes(monkeypatch):
+    import hamir_ai.strategy as strategy_module
+
+    captured = {}
+
+    def fake_evaluate(*args, **kwargs):
+        captured.update(kwargs)
+        return None
+
+    monkeypatch.setattr(strategy_module, "evaluate_hsltc", fake_evaluate)
+    assert strategy_module.evaluate_hsltc_relaxed_research([], [], []) is None
+    assert captured["min_displacement_atr"] == 0.65
+    assert captured["fvg_reclaim_fraction"] == 0.40
+    assert captured["setup_type"] == "HSLTC_RELAXED_RESEARCH"
+    assert strategy_module.evaluate_hsltc.__defaults__ is None
+
+
+def test_relaxed_hsltc_profile_accepts_40_percent_fvg_reclaim_without_changing_strict_default():
+    rows = [(100, 100.3, 99.7, 100.05) for _ in range(30)]
+    rows += [
+        (99.9, 100.0, 99.2, 99.85),
+        (99.9, 100.1, 99.8, 100.0),
+        (100.9, 102.2, 100.8, 102.1),
+        (101.0, 101.5, 100.95, 101.3),
+        (100.40, 100.55, 100.30, 100.45),
+    ]
+    bars = make_candles(rows)
+    assert _find_liquidity_setup(bars, 0.5) is None
+    relaxed = _find_liquidity_setup(
+        bars, 0.5, min_displacement_atr=0.65, reclaim_fraction=0.40
+    )
+    assert relaxed is not None
+    assert relaxed.side == "LONG"
+
+
+def test_relaxed_hsltc_profile_uses_research_only_thresholds(monkeypatch):
+    import inspect
+    import hamir_ai.strategy as strategy_module
+
+    production = strategy_module.evaluate_hsltc
+    defaults = inspect.signature(production).parameters
+    assert defaults["min_displacement_atr"].default == 0.8
+    assert defaults["fvg_reclaim_fraction"].default == 0.5
+
+    captured = {}
+
+    def fake_evaluate(*args, **kwargs):
+        captured.update(kwargs)
+        return None
+
+    monkeypatch.setattr(strategy_module, "evaluate_hsltc", fake_evaluate)
+    assert strategy_module.evaluate_hsltc_relaxed_research([], [], []) is None
+    assert captured["min_displacement_atr"] == 0.65
+    assert captured["fvg_reclaim_fraction"] == 0.40
+    assert captured["setup_type"] == "HSLTC_RELAXED_RESEARCH"
