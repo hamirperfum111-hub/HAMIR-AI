@@ -569,7 +569,7 @@ test("candles API returns normalized fully closed UDF candles only", async () =>
   let upstreamUrl = "";
   globalThis.fetch = async (url) => {
     upstreamUrl = String(url);
-    const alignedNow = Math.floor(Date.now() / 900) * 900;
+    const alignedNow = Math.floor(Date.now() / 1000 / 900) * 900;
     const times = [alignedNow - 2700, alignedNow - 1800, alignedNow - 900, alignedNow];
     return new Response(JSON.stringify({
       s: "ok", t: times, o: [100, 101, 102, 103],
