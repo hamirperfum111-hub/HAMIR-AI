@@ -1091,8 +1091,12 @@ def _select_backtest_universe(liquid_contracts, limit: int = 60):
 
 
 async def run_live_historical_backtest() -> dict:
+    # Historical top-60 runs make many read-only requests. Use a bounded
+    # retry budget here so one slow market endpoint cannot consume the entire
+    # GitHub Actions timeout; live scanner clients keep the safer default.
     client = TheTrueTradeClient(
-        base_url=settings.t3_api_base_url, api_key=settings.t3_api_key, api_secret=settings.t3_api_secret,
+        base_url=settings.t3_api_base_url, timeout=8.0, max_retries=2,
+        api_key=settings.t3_api_key, api_secret=settings.t3_api_secret,
     )
     contracts = await client.get_contracts()
     top_volume = sorted(
