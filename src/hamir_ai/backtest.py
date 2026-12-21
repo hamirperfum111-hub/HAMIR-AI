@@ -1220,7 +1220,7 @@ async def run_live_historical_backtest() -> dict:
     # retry budget here so one slow market endpoint cannot consume the entire
     # GitHub Actions timeout; live scanner clients keep the safer default.
     client = TheTrueTradeClient(
-        base_url=settings.t3_api_base_url, timeout=8.0, max_retries=2,
+        base_url=settings.t3_api_base_url, timeout=8.0, max_retries=2, request_interval=0.5,
         api_key=settings.t3_api_key, api_secret=settings.t3_api_secret,
     )
     contracts = await client.get_contracts()
@@ -1228,7 +1228,7 @@ async def run_live_historical_backtest() -> dict:
         (c for c in contracts if c.target_volume and c.target_volume > 0),
         key=lambda c: c.target_volume or 0, reverse=True
     )[:60]
-    semaphore = asyncio.Semaphore(5)
+    semaphore = asyncio.Semaphore(3)
 
     async def enrich(contract):
         async with semaphore:
@@ -1263,18 +1263,21 @@ async def run_live_historical_backtest() -> dict:
     histories_loaded = {}
     trend_histories: dict[str, list[Candle]] = {}
     research_5m_errors: list[dict[str, str]] = []
-    history_semaphore = asyncio.Semaphore(5)
+    history_semaphore = asyncio.Semaphore(3)
+
+    async def fetch_limited_history(symbol: str, resolution: str, countback: int):
+        async with history_semaphore:
+            return await fetch_history(client, symbol, resolution, countback, now)
 
     async def load_symbol_history(contract):
         symbol = contract.market_symbol
         target_history = {"15": 8640, "30": 4320, "60": 2160}
         try:
-            async with history_semaphore:
-                resolutions = ("15", "30", "60")
-                values = await asyncio.gather(*(
-                    fetch_history(client, symbol, resolution, target_history[resolution], now)
-                    for resolution in resolutions
-                ))
+            resolutions = ("15", "30", "60")
+            values = await asyncio.gather(*(
+                fetch_limited_history(symbol, resolution, target_history[resolution])
+                for resolution in resolutions
+            ))
             histories = dict(zip(resolutions, values))
         except Exception as exc:
             return symbol, None, exc, None
@@ -1284,10 +1287,7 @@ async def run_live_historical_backtest() -> dict:
         research_5m_error = None
         if research_5m_enabled:
             try:
-                async with history_semaphore:
-                    histories["5"] = await fetch_history(
-                        client, symbol, "5", 17280, now
-                    )
+                histories["5"] = await fetch_limited_history(symbol, "5", 17280)
             except Exception as exc:
                 research_5m_error = str(exc)[:300]
         return symbol, histories, None, research_5m_error
