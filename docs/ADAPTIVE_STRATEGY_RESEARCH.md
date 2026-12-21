@@ -10,15 +10,27 @@ The exchange remains read-only. No order placement or live channel approval is c
 
 ## What the current verified evidence says
 
-The latest available historical artifact in GitHub Actions run 50774434346 was generated 2026-12-21 and covers approximately 90 days for a 10-symbol universe. It reports:
+The evidence snapshot below supersedes the older 10-symbol artifact summarized in the original proposal. All results are from 2026-12-21 and remain insufficient for live promotion.
 
-- Production HSLTC: 4 trades; 0 TP1 hits; 4 time exits; net expectancy -0.0338% per trade; profit factor 0.841.
-- Chronological holdout: 2 trades; 0 TP1 hits; 2 time exits; net expectancy -0.0615%; profit factor 0.75. This sample is far too small for a performance conclusion, but it does not pass the release gate.
-- 5m impulse research: 45 trades; full-sample TP1 expectancy -0.3232%; PF 0.535. Its 14-trade holdout is +0.1376% and PF 1.294, but the holdout is too small and the full sample is negative; research only.
-- 15m structure-pullback research: 205 trades; expectancy -0.2300%; PF 0.572. The 61-trade holdout is -0.0942%; PF 0.792. Do not route it into production.
-- Current production setup has 73,120 historical decision evaluations. The most common rejection families are absence of a 15m/30m liquidity sweep, sweep without qualifying displacement, and FVG retest/confirmation failures. Rejection reason counts can overlap across execution timeframes and must not be summed as unique missed trades.
+### Latest completed historical artifact: run 50820182832
 
-These numbers are a specific artifact/run, not a promise of future performance. The artifact's drawdown is a sequential-trade proxy, not a portfolio-level drawdown. It excludes funding and cannot infer intrabar price path from OHLC.
+This 90-day run covered **11 eligible symbols**, not the intended 60-symbol universe. Its assumptions included 6 bps fee and 3 bps slippage per side, next-bar-open entries, 15m decision candle close, 4-bar maximum hold, funding excluded, and stop-first same-bar handling. It did not model portfolio concurrency or margin.
+
+- Production Sweep + Displacement + FVG: **2 trades**, 0 TP1, 0 SL, 2 TIME; net expectancy **-0.0718%**, PF **0.708**.
+- 15m Structure Pullback research: **196 trades**, 11 TP1, 47 SL, 138 TIME; net expectancy **-0.2976%**, PF **0.472**.
+- 5m Impulse research: **39 trades**, 8 TP1, 22 SL, 9 TIME; net expectancy **-0.2386%**, PF **0.616**.
+
+The production sample of two trades is not enough to estimate an edge. The two research engines were negative on the full sample and must not be promoted.
+
+### Latest live scan: run 50828826154
+
+TheTrueTrade returned 71 futures contracts; 60 order books were usable, 57 symbols passed spread eligibility and were evaluated. There were zero order-book errors, stale candles, quote-refresh failures or final-entry rejections. **Zero strategy candidates** were found. Common rejection causes were sweep without qualifying displacement, displacement without a valid FVG, and FVG without a current midpoint rejection. This is a live scan funnel, not a historical performance result.
+
+### Expanded-universe run status
+
+The full-universe backtest workflow is now configured to select up to the top 60 eligible contracts. Run **50826309075** is processing the historical-backtest step; later run **50829623841** is queued behind the repository's serialized backtest concurrency group. Neither has produced a report artifact yet.
+
+These figures are specific runs, not a promise of future performance. The 11-symbol backtest excludes funding and portfolio concurrency and uses a sequential-trade drawdown proxy. Do not compare it as if it were a full portfolio simulation.
 
 ## Why the scanner often says NO SIGNAL
 
