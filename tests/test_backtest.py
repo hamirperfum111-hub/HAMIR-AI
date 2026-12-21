@@ -615,3 +615,33 @@ def test_5m_research_rejects_stale_next_bar_gap_instead_of_shifting_levels(monke
         max_hold_bars=12,
     )
     assert trades == []
+
+
+def test_backtest_universe_keeps_all_eligible_top_volume_contracts():
+    from hamir_ai.backtest import _select_backtest_universe
+
+    contracts = [
+        type("Contract", (), {"market_symbol": f"COIN{i}USDT"})()
+        for i in range(60)
+    ]
+    selected = _select_backtest_universe(contracts)
+    assert len(selected) == 60
+    assert selected == contracts
+
+
+def test_backtest_universe_caps_at_requested_limit_without_asset_group_bias():
+    from hamir_ai.backtest import _select_backtest_universe
+
+    contracts = [
+        type("Contract", (), {"market_symbol": f"COIN{i}USDT"})()
+        for i in range(75)
+    ]
+    assert _select_backtest_universe(contracts, limit=60) == contracts[:60]
+    assert _select_backtest_universe(contracts, limit=10) == contracts[:10]
+
+
+def test_backtest_universe_rejects_non_positive_limit():
+    from hamir_ai.backtest import _select_backtest_universe
+
+    with pytest.raises(ValueError):
+        _select_backtest_universe([], limit=0)

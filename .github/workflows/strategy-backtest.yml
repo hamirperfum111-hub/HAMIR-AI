@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       universe:
-        description: "Historical universe size is capped by the backtest selector"
+        description: "Backtest all eligible contracts from the top-volume 60 (subject to data availability)"
         required: false
         default: "top-volume"
         type: choice
