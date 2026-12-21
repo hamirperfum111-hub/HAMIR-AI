@@ -20,6 +20,7 @@ This is the single ordered work queue for moving the repository from its current
 - [x] Deploy Aurora as the Mini App default with a persistent Snowa alternative (PR #42; Pages deployment succeeded).
 - [x] Add an authenticated read-only TheTrueTrade candle proxy and real 15m candlestick chart with Entry/SL/TP1 lines, refreshed every 60 seconds (PR #44; Worker and Pages deployments succeeded).
 - [ ] Verify a real Telegram user can complete `/start`, open the Mini App, load authenticated panel data and receive live candles from TheTrueTrade.
+- [ ] User action required: add `@Gold_signal_Hai_Bot` as an administrator of `@Hamir_Ai_signal` with permission to post messages. Telegram currently returns `member list is inaccessible`; PR #65 adds a preflight that skips news/signals until this permission is verified.
 - [ ] Verify admin-only `/status`, `/scan`, `/report` and panel actions end-to-end.
 - [ ] Verify D1 persistence, webhook retry/idempotency and recovery after a failed update.
 - [ ] Verify the deployed Pages revision uses Aurora by default and allows switching to Snowa.
