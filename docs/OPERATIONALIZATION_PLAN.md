@@ -17,7 +17,9 @@ This is the single ordered work queue for moving the repository from its current
 - [x] Publish the Telegram Mini App from `webapp/` through GitHub Pages.
 - [x] Pass panel integration tests and JavaScript syntax checks.
 - [x] Correct the theme deployment path: Aurora/Snowa must be in `webapp/`, because the deployment workflow uploads only that directory.
-- [ ] Verify a real Telegram user can complete `/start`, open the Mini App, and load authenticated panel data.
+- [x] Deploy Aurora as the Mini App default with a persistent Snowa alternative (PR #42; Pages deployment succeeded).
+- [x] Add an authenticated read-only TheTrueTrade candle proxy and real 15m candlestick chart with Entry/SL/TP1 lines, refreshed every 60 seconds (PR #44; Worker and Pages deployments succeeded).
+- [ ] Verify a real Telegram user can complete `/start`, open the Mini App, load authenticated panel data and receive live candles from TheTrueTrade.
 - [ ] Verify admin-only `/status`, `/scan`, `/report` and panel actions end-to-end.
 - [ ] Verify D1 persistence, webhook retry/idempotency and recovery after a failed update.
 - [ ] Verify the deployed Pages revision uses Aurora by default and allows switching to Snowa.
@@ -33,8 +35,8 @@ This is the single ordered work queue for moving the repository from its current
 ### P1 — Adaptive strategy (research before promotion)
 - [x] Preserve HSLTC as the baseline; do not loosen it globally to force more signals.
 - [x] Document regime routing and no-signal diagnosis in PR #35.
-- [ ] Implement isolated Breakout + Retest research engine.
-- [ ] Implement isolated Range-edge Rejection research engine with explicit range invalidation.
+- [x] Implement isolated Structure Break + Retest research engine; latest completed 11-symbol full-sample result was negative (196 trades, -0.2976% expectancy, PF 0.472), so keep it research-only.
+- [x] Implement isolated Range-edge Rejection detector and next-bar historical simulator (PR #45); expanded-universe metrics are pending.
 - [ ] Keep Trend Pullback and 5m Impulse research-only unless new evidence overturns their negative full-sample results.
 - [ ] Test regime classification using only information available at decision time.
 - [ ] Run all engines on identical data, universe, fees, slippage, funding and stop/target collision assumptions.

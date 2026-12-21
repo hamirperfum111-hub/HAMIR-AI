@@ -78,3 +78,14 @@ def test_deployed_mini_app_has_aurora_default_and_snowa_alternative():
     assert "localStorage.getItem('hamir-sniper-theme')||'aurora'" in html
     assert 'onclick="toggleTheme()"' in html
     assert 'پنل اختصاصی' in html
+
+
+def test_deployed_mini_app_has_real_candlestick_chart_and_refresh():
+    from pathlib import Path
+
+    html = Path("webapp/index.html").read_text(encoding="utf-8")
+    assert 'id="signalCandleChart"' in html
+    assert "function candleSvg(candles,signal)" in html
+    assert "/api/candles?symbol=" in html
+    assert "resolution=15&countback=80" in html
+    assert "},60000);" in html
