@@ -29,6 +29,8 @@ OFFICIAL_FEEDS = (
      ("fomc", "monetary policy", "interest rate", "federal funds", "inflation", "powell", "economic projections")),
     ("Bureau of Labor Statistics", "https://www.bls.gov/feed/bls_latest.rss",
      ("consumer price", "cpi", "employment situation", "payroll", "unemployment", "producer price", "ppi", "wages")),
+    ("Bureau of Economic Analysis", "https://apps.bea.gov/rss/rss.xml",
+     ("gross domestic product", "gdp", "personal income and outlays", "pce", "personal consumption expenditures")),
 )
 
 
