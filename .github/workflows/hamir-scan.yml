@@ -145,7 +145,7 @@ jobs:
         if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
           TELEGRAM_NEWS_ENABLED: "true"
           TRADING_ECONOMICS_API_KEY: ${{ secrets.TRADING_ECONOMICS_API_KEY }}
         run: |
@@ -159,7 +159,7 @@ jobs:
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '')
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
           TELEGRAM_PUBLISH_ENABLED: ${{ secrets.TELEGRAM_PUBLISH_ENABLED }}
           TELEGRAM_NEWS_ENABLED: ${{ secrets.TELEGRAM_NEWS_ENABLED }}
           TRADING_ECONOMICS_API_KEY: ${{ secrets.TRADING_ECONOMICS_API_KEY }}
