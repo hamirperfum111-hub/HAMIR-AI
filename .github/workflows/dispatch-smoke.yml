@@ -1,0 +1,14 @@
+name: Hamir Sniper dispatch credential smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm workflow dispatch was accepted
+        run: echo "Scoped GitHub Actions dispatch credential verified."
