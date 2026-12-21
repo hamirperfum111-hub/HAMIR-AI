@@ -41,3 +41,53 @@ def test_exchange_client_honors_bounded_retry_budget():
 def test_exchange_client_rejects_zero_retry_budget():
     with pytest.raises(ValueError, match="max_retries"):
         TheTrueTradeClient(max_retries=0)
+
+
+def test_exchange_client_allows_overlapping_network_calls_while_rate_limiting_starts():
+    import asyncio
+
+    class SlowClient:
+        def __init__(self):
+            self.active = 0
+            self.max_active = 0
+
+        async def get(self, url, headers, timeout):
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+            await asyncio.sleep(0.6)
+            self.active -= 1
+            return httpx.Response(200, json={"ok": True}, request=httpx.Request("GET", url))
+
+    slow = SlowClient()
+    client = TheTrueTradeClient(http_client=slow, max_retries=1, request_interval=0.35)
+    async def run():
+        return await asyncio.gather(*(client._get("/futures/udf/history", {"n": i}) for i in range(3)))
+
+    results = asyncio.run(run())
+    assert all(result == {"ok": True} for result in results)
+    assert slow.max_active >= 2
+
+
+def test_exchange_client_retries_transient_transport_errors():
+    import asyncio
+
+    class FlakyClient:
+        def __init__(self):
+            self.calls = 0
+
+        async def get(self, url, headers, timeout):
+            self.calls += 1
+            if self.calls == 1:
+                raise httpx.ReadTimeout("temporary timeout")
+            return httpx.Response(200, json={"ok": True}, request=httpx.Request("GET", url))
+
+    flaky = FlakyClient()
+    client = TheTrueTradeClient(http_client=flaky, max_retries=2, request_interval=0)
+    result = asyncio.run(client._get("/futures/udf/history", {"symbol": "BTCUSDT"}))
+    assert result == {"ok": True}
+    assert flaky.calls == 2
+
+
+def test_exchange_client_rejects_negative_request_interval():
+    with pytest.raises(ValueError, match="request_interval"):
+        TheTrueTradeClient(request_interval=-0.1)
