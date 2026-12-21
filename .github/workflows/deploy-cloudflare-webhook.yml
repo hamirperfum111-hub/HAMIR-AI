@@ -236,4 +236,30 @@ jobs:
           console.log("Authenticated candle API passed:", data.candles.length, "closed 15m candles; gaps:", data.gap_count);
           NODE
 
-
+      - name: Smoke-test GitHub Actions dispatch credential
+        env:
+          GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const token = process.env.GH_DISPATCH_TOKEN;
+          if (!token) throw new Error("GH_DISPATCH_TOKEN is required to dispatch read-only scans.");
+          const url = "https://api.github.com/repos/hamirperfum111-hub/HAMIR-AI/actions/workflows/dispatch-smoke.yml/dispatches";
+          const response = await fetch(url, {
+            method: "POST",
+            headers: {
+              authorization: "Bearer " + token,
+              accept: "application/vnd.github+json",
+              "content-type": "application/json",
+              "x-github-api-version": "2022-11-28",
+            },
+            body: JSON.stringify({
+              ref: "main",
+              inputs: {},
+            }),
+          });
+          if (response.status !== 204) {
+            const details = await response.text();
+            throw new Error("GitHub dispatch smoke test failed: " + response.status + " " + details.slice(0, 300));
+          }
+          console.log("GitHub Actions accepted the no-side-effect dispatch smoke test.");
+          NODE
