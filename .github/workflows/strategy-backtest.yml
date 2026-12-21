@@ -16,14 +16,14 @@ on:
         type: choice
         options:
           - top-volume
-       history_days:
-         description: "Chronological history window (120 days for stronger sample; 90 days for faster run)"
-         required: false
-         default: "120"
-         type: choice
-         options:
-           - "90"
-           - "120"
+      history_days:
+        description: "Chronological history window (120 days for stronger sample; 90 days for faster run)"
+        required: false
+        default: "120"
+        type: choice
+        options:
+          - "90"
+          - "120"
 
 permissions:
   contents: read
