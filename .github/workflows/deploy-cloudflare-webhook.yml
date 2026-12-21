@@ -177,7 +177,7 @@ jobs:
       - name: Verify Telegram channel admin and posting permission
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
         run: |
           node --input-type=module <<'NODE'
           const token = process.env.TELEGRAM_BOT_TOKEN;
