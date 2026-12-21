@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 from hamir_ai.paper_ledger import PaperLedger
@@ -14,9 +15,14 @@ log = logging.getLogger("hamir_ai.paper_monitor")
 
 
 async def run_once() -> dict:
-    _, summary = await _scan_market()
+    signals, summary = await _scan_market()
     ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
     report = ledger.report()
+    report["scan"] = {
+        "completed_at_utc": datetime.now(timezone.utc).isoformat(),
+        "candidate_signals": len(signals),
+        "summary": summary,
+    }
     log.info("Forward paper scan summary:\n%s", summary)
     log.info("Forward paper ledger:\n%s", json.dumps(report, ensure_ascii=False, sort_keys=True))
     report_path = Path("reports/latest-paper-report.json")
