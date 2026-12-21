@@ -16,7 +16,7 @@ Status snapshot: 21 December 2026. This is the ordered checklist for safely movi
 - [x] Aurora is the default theme; Snowa remains available.
 - [x] Signal chart displays Entry, SL, TP1, TP2 and TP3.
 - [x] Worker returns closed candles separately from a provisional current candle; the provisional candle is display-only and refreshes with the 60-second chart poll (PR #57).
-- [x] Authenticated Worker smoke test passed: 80 closed BTCUSDT 15m candles, zero gaps (deployment run 50841383754).
+- [x] Authenticated Worker smoke test passed: 80 closed BTCUSDT 15m candles, zero gaps (deployment run 50844231335).
 - [x] Scheduled paper scan and durable signal/news deduplication workflow are active.
 - [x] Official Federal Reserve and BLS RSS news sources are fetched successfully.
 - [x] Telegram channel posting preflight skips publishers safely when bot admin permission is not verified (PR #65).
@@ -38,9 +38,9 @@ Status snapshot: 21 December 2026. This is the ordered checklist for safely movi
 ### P1 — market data and scan observability
 - [x] Read-only TheTrueTrade contracts, order-book, quote and closed-candle integration.
 - [x] Scheduled scan completes successfully.
-- [x] Latest completed scheduled scan (run 50839384754): 71 contracts returned, 60 order books usable, 55 symbols passed spread eligibility and were evaluated; zero order-book errors, stale candles, quote-refresh failures or final-entry rejections.
+- [x] Latest completed scheduled scan (run 50856844704): 71 contracts returned, 60 order books usable, 56 symbols passed spread eligibility and were evaluated; zero order-book errors, stale candles, quote-refresh failures or final-entry rejections; zero strategy candidates.
 - [x] Expanded top-volume baseline run 50834448307 completed: 60 contracts requested, 54 eligible after order-book/spread filters, 54 backtested, zero eligible symbols omitted.
-- [ ] Review enhanced run 50843729901, which adds isolated relaxed-HSLTC, adaptive time-exit and separate GOLD/SILVER reporting.
+- [ ] Review enhanced run 50843729901: 56 eligible symbols backtested; relaxed HSLTC and adaptive exits remained negative overall and are not promoted.
 - [ ] Add alerting for stale scans, API failures, partial universe and repeated empty scans.
 - [ ] Verify volume units, contract mapping and symbol eligibility for every supported asset.
 
@@ -49,14 +49,15 @@ Status snapshot: 21 December 2026. This is the ordered checklist for safely movi
 - [x] Implement isolated Structure Pullback and Range-edge Rejection research detectors.
 - [x] Add no-signal funnel diagnostics and per-symbol universe coverage.
 - [x] Complete baseline expanded-universe backtest run 50834448307 (54 eligible symbols; see validation report).
-- [ ] Complete enhanced run 50843729901 with relaxed-HSLTC and adaptive-exit research metrics.
+- [ ] Complete enhanced run 50843729901 with relaxed-HSLTC and adaptive-exit research metrics; neither profile passed the OOS/expectancy gates.
+- [ ] Complete 120-day validation run 50864470746, automatically triggered after PR #70; compare against the 90-day result.
 - [ ] Compare all engines on identical symbols, dates, fees, slippage, funding, entry timing and stop/target collision assumptions.
 - [ ] Run purged rolling walk-forward and one untouched chronological holdout.
 - [ ] Report per-symbol/per-regime expectancy, PF, drawdown, MAE/MFE, TP/SL/TIME and cost contribution.
 - [ ] Promote no engine unless sample size, net expectancy, PF, drawdown, stability and forward-paper gates pass.
 
 Research and maintenance decisions:
-- PR #60 merged: isolated relaxed HSLTC profile (0.65 ATR / 0.40 reclaim), adaptive time-exit scenario, and separate GOLD/SILVER asset groups. All remain research-only; enhanced backtest run 50843729901 is pending.
+- PR #60 merged: isolated relaxed HSLTC profile (0.65 ATR / 0.40 reclaim), adaptive time-exit scenario, and separate GOLD/SILVER asset groups. All remain research-only; enhanced run 50843729901 completed with negative full-sample and holdout expectancy.
 - PR #63 merged: per-request history semaphore, 500ms request pacing, 60-minute backtest timeout; run 50843729901 uses these safeguards.
 - PR #32 closed: structure-only directional fallback was not supported by the 54-symbol trend-detection audit (directional accuracy below 50% across the broad asset groups).
 - PR #4 closed: adaptive time-exit research was ported into PR #60; no production exit rule changed.
@@ -65,7 +66,7 @@ Research and maintenance decisions:
 ### P1 — forward paper and lifecycle
 - [x] Scheduled paper monitor and persistent cache/D1 sync exist.
 - [x] Signal deduplication and outcome/stop diagnostics exist.
-- [ ] Produce valid paper candidates; latest scheduled scan found zero candidates and recorded zero paper trades.
+- [ ] Produce valid paper candidates; latest scheduled scan 50856844704 evaluated 56 symbols, found zero candidates and recorded zero paper trades.
 - [ ] Verify live bid/ask refresh, spread, drift, entry expiry and order-book checks at signal time.
 - [ ] Track open signals to TP1/TP2/TP3, SL or TIME; keep TIME distinct from target hits.
 - [ ] Diagnose every stop and timeout; change rules only after a reproducible root cause and retest.
@@ -94,4 +95,4 @@ Research and maintenance decisions:
 - [x] Exchange order execution remains disabled.
 
 ## Current decision
-Infrastructure and the read-only scanner are operating, but the service is NOT approved for public trading-signal publishing. The latest scheduled scan found zero candidates; prior completed 11-symbol backtests were negative or too small; the expanded top-60 result is still pending. The Telegram bot also lacks verified channel-admin permission, and the Trading Economics calendar key is missing. Keep both publishing and gold-entry gates closed until these blockers and the strategy evidence gates are resolved.
+Infrastructure and the read-only scanner are operating, but the service is NOT approved for public trading-signal publishing. The latest scheduled scan found zero candidates; prior completed 11-symbol backtests were negative or too small; the expanded top-60 result is still pending. The Telegram bot also lacks verified channel-admin permission, and the Trading Economics calendar key is missing. Keep both publishing and gold-entry gates closed until these blockers and the strategy evidence gates are resolved. Enhanced 90-day results: strict HSLTC 27 trades, expectancy -0.0925%, PF 0.717; relaxed HSLTC 29 trades, expectancy -0.1043%, PF 0.677; adaptive exit expectancy -0.1263%, PF 0.752. The 16-bar hold sensitivity was positive in the 9-trade holdout (+0.2503%, PF 1.472) but negative across the full 27 trades (-0.0798%, PF 0.864), so it is not promoted.
