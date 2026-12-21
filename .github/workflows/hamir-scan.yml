@@ -124,7 +124,7 @@ jobs:
         run: python -m hamir_ai.telegram_command_reply
 
       - name: Initialize signal state file
-        if: always() && steps.channel_posting.outputs.ready == 'true' && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
         run: |
           test -f published_signals.json || echo '[]' > published_signals.json
           test -f published_gold_news.json || echo '[]' > published_gold_news.json
@@ -179,7 +179,7 @@ jobs:
 
       - name: Publish official gold news independently
         # Also exercise initial enablement on deployments; persistent deduplication prevents repeat posts.
-        if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
+        if: always() && steps.channel_posting.outputs.ready == 'true' && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
@@ -193,7 +193,7 @@ jobs:
           fi
 
       - name: Publish approved signals to Telegram channel
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '')
+        if: steps.channel_posting.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
