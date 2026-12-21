@@ -325,3 +325,20 @@ def test_range_edge_rejection_research_rejects_directional_market_and_bad_timefr
     assert evaluate_range_edge_rejection_research(trending, diagnostics=diagnostics) is None
     assert "RANGE_REJECTION_DIRECTIONAL_EFFICIENCY_TOO_HIGH" in diagnostics
     assert evaluate_range_edge_rejection_research(_range_series(), timeframe="5m") is None
+
+
+def test_relaxed_hsltc_profile_is_separate_and_uses_only_declared_threshold_changes(monkeypatch):
+    import hamir_ai.strategy as strategy_module
+
+    captured = {}
+
+    def fake_evaluate(*args, **kwargs):
+        captured.update(kwargs)
+        return None
+
+    monkeypatch.setattr(strategy_module, "evaluate_hsltc", fake_evaluate)
+    assert strategy_module.evaluate_hsltc_relaxed_research([], [], []) is None
+    assert captured["min_displacement_atr"] == 0.65
+    assert captured["fvg_reclaim_fraction"] == 0.40
+    assert captured["setup_type"] == "HSLTC_RELAXED_RESEARCH"
+    assert strategy_module.evaluate_hsltc.__defaults__ is None
