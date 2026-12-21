@@ -54,6 +54,8 @@ function env() {
   return {
     TELEGRAM_BOT_TOKEN: "test-token",
     TELEGRAM_ADMIN_IDS: "12345",
+    T3_API_KEY: "test-api-key",
+    T3_API_SECRET: "test-api-secret",
     WEBHOOK_SECRET: "test-webhook-secret",
     GITHUB_TOKEN: "test-github-token",
     REPO_OWNER: "hamirperfum111-hub",
@@ -567,8 +569,10 @@ test("candles API rejects unsupported symbols and timeframes before upstream fet
 test("candles API returns normalized fully closed UDF candles only", async () => {
   const originalFetch = globalThis.fetch;
   let upstreamUrl = "";
-  globalThis.fetch = async (url) => {
+  let upstreamOptions = null;
+  globalThis.fetch = async (url, options) => {
     upstreamUrl = String(url);
+    upstreamOptions = options;
     const alignedNow = Math.floor(Date.now() / 1000 / 900) * 900;
     const times = [alignedNow - 2700, alignedNow - 1800, alignedNow - 900, alignedNow];
     return new Response(JSON.stringify({
@@ -589,6 +593,12 @@ test("candles API returns normalized fully closed UDF candles only", async () =>
     assert.equal(result.candles.at(-1).time < Math.floor(Date.now() / 900) * 900, true);
     assert.match(upstreamUrl, /futures\/udf\/history\?/);
     assert.match(upstreamUrl, /symbol=BTCUSDT/);
+    const uri = new URL(upstreamUrl).pathname + new URL(upstreamUrl).search;
+    const timestamp = upstreamOptions.headers["X-Timestamp"];
+    const expectedSignature = createHmac("sha256", "test-api-secret")
+      .update(timestamp + "GET" + uri).digest("hex");
+    assert.equal(upstreamOptions.headers["X-API-Key"], "test-api-key");
+    assert.equal(upstreamOptions.headers["X-Signature"], expectedSignature);
   } finally {
     globalThis.fetch = originalFetch;
   }
