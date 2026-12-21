@@ -1,48 +1,57 @@
-# Hamir Sniper — current validation and operational evidence
+# Hamir Sniper — validation report
 
-**Snapshot date:** 2026-12-21 UTC  
-**Repository:** [HAMIR-AI](https://github.com/hamirperfum111-hub/HAMIR-AI)
+Snapshot: 21 December 2026. Only verified workflow results and artifacts are reported here.
 
-## Current verified system status
+## Infrastructure and Mini App
+- Cloudflare Worker and D1 deployments have succeeded.
+- Telegram webhook registration and webhook path verification succeed.
+- The Mini App is deployed from webapp/; Aurora is default and Snowa remains selectable.
+- The signal chart shows Entry, SL, TP1, TP2 and TP3.
+- PR #57 adds a provisional current candle for chart display only. Closed bars remain separate and are the only candles used for strategy/backtest decisions.
+- Deployment run 50841383754 passed the authenticated candle smoke test: 80 closed BTCUSDT 15m candles, zero gaps.
 
-- The scheduled market-scan workflow runs every 15 minutes.
-- Latest successful scan: [run 50828826154](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50828826154). It retrieved 71 contracts, successfully read 60 order books, and evaluated 57 spread-eligible symbols.
-- The scan had zero order-book errors, stale candles, quote-refresh failures, invalid final quotes, wide final spreads, or entry rejections. It found **zero strategy candidates**, created no paper records, and published no signal.
-- The same run's forward-paper artifact reported 0 open, 0 TP, 0 SL, 0 TIME, and no closed trades.
-- Cloudflare Worker deployment and Telegram webhook registration passed in [run 50778889244](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50778889244). This verifies deployment and webhook registration, not a complete user interaction from every Telegram account.
-- The Telegram Mini App is deployed from `webapp/`. Aurora/Snowa support was added to that deployed directory in PR #42; its pull-request tests passed and the merge triggered a new Pages deployment. Verify that deployment before treating the visual update as live.
+## Telegram channel publishing
+- The public channel target is @Hamir_Ai_signal.
+- Deployment run 50841383754 deployed the Worker, registered the webhook and passed the candle API smoke test.
+- The read-only getChatMember check reports member list is inaccessible; bot channel-admin/posting permission is therefore NOT verified.
+- PR #65 adds a preflight: gold-news and signal publishing are skipped until the bot is an administrator/creator with posting permission. The Worker deployment and paper scan remain operational.
+- Required user action: add @Gold_signal_Hai_Bot as channel administrator with permission to post in @Hamir_Ai_signal.
+- Public trading-signal approval remains locked independently of channel permission.
 
-## Latest completed historical backtest
+## Latest scheduled paper scan
+Run 50839384754 completed successfully:
+- 71 TheTrueTrade contracts returned.
+- 60 order books usable.
+- 55 symbols passed spread eligibility and were evaluated.
+- Zero order-book errors, stale candles, quote-refresh failures or final-entry rejections.
+- Zero strategy candidates and zero paper trades.
+- Main rejection families: 30m sweep without qualifying displacement (33), 15m displacement without valid FVG (29), 15m sweep without qualifying displacement (9), no 15m liquidity sweep (6), and 30m FVG without current midpoint rejection (6).
 
-Source: [run 50820182832](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50820182832), artifact generated 2026-12-21 14:26 UTC. This run covered **11 symbols**, not 60.
+This points to setup criteria, not a market-data outage. The scanner must not invent a signal to increase frequency.
 
-Assumptions: 15m decision close; only closed 30m/1h context; next 15m open with adverse slippage; 6 bps fee and 3 bps slippage per side; four 15m bars maximum holding; stop-first same-bar handling; funding excluded; cross-symbol concurrency, margin and portfolio sizing not modeled.
+## Strategy evidence
+Latest completed 90-day artifact, run 50820182832, covered 11 eligible symbols, not 60. Assumptions included 6 bps fee and 3 bps slippage per side, next-bar-open entries, 15m decision close, four-bar maximum hold, funding excluded and stop-first same-bar handling.
 
-| Engine / scenario | Trades | TP1 | SL | TIME | Net expectancy / trade | PF |
+| Engine | Trades | TP1 | SL | TIME | Net expectancy | PF |
 |---|---:|---:|---:|---:|---:|---:|
-| Production HSLTC baseline | 2 | 0 | 0 | 2 | -0.0718% | 0.708 |
-| 15m structure-pullback research | 196 | 11 | 47 | 138 | -0.2976% | 0.472 |
+| Sweep + displacement + FVG | 2 | 0 | 0 | 2 | -0.0718% | 0.708 |
+| 15m structure pullback research | 196 | 11 | 47 | 138 | -0.2976% | 0.472 |
 | 5m impulse research | 39 | 8 | 22 | 9 | -0.2386% | 0.616 |
 
-The production sample is far too small to estimate an edge. Both research engines were negative on the full sample and remain research-only.
+These samples do not establish a profitable edge. The 5m and structure-pullback engines remain research-only.
 
-## Expanded-universe backtest
+Canonical expanded-universe run 50837455521 was still processing its historical-data/backtest step at the last status check; no artifact was available. PR #63 proposes limiting each backtest run to three in-flight history requests and a 500ms request-start interval; it remains a draft pending the current run.
 
-The selector now requests up to the top 60 eligible contracts after order-book and spread filters. [Run 50826309075](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50826309075) was processing its historical data step at the last status check and had no artifact. [Run 50829623841](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50829623841) remained pending behind the serialized strategy-backtest concurrency group. Do not claim a 60-symbol result until an artifact reports actual `universe_coverage.symbols_backtested`.
+PR #60 adds an isolated relaxed-HSLTC sensitivity profile (0.65 ATR displacement / 0.40 FVG reclaim). Production defaults remain 0.80 ATR / 0.50 reclaim. It is draft and has no historical result yet.
+
+## Gold news and macro calendar
+- Official Federal Reserve and BLS RSS endpoints returned HTTP 200 in the publisher smoke checks.
+- No qualifying gold-relevant item was present in the last checked window, so the publisher correctly sent zero messages.
+- The TRADING_ECONOMICS_API_KEY repository secret is empty. Gold entries therefore fail closed until the user adds it; this prevents XAU/PAXG analysis from bypassing the macro-calendar check.
+- Gold-news publishing is additionally blocked by the missing Telegram channel-admin permission described above.
+
+## Replit
+The Replit connector returned requires_active_subscription; app discovery was empty and no Replit prototype was created.
 
 ## Release decision
-
-**NOT APPROVED for public signal publication.** The completed baseline had only two trades and negative net expectancy; the research alternatives were negative on their full samples; the forward-paper ledger had no candidate sample.
-
-Required before opening the public signal gate:
-1. Complete the expanded-universe report and verify actual coverage, data errors and per-symbol results.
-2. Develop independent setup engines and route them only by a causal, testable regime classifier.
-3. Compare engines with identical data, fees, slippage, funding assumptions and entry/exit conventions.
-4. Use rolling walk-forward plus a final untouched chronological holdout; declare sample and risk thresholds before inspecting results.
-5. Forward-paper test accepted candidates with persistent deduplication, fresh bid/ask checks, and complete TP/SL/TIME outcome tracking.
-6. Verify no-lookahead, entry freshness, spread, drift, target ordering and conflict handling.
-7. Only then consider enabling channel publication. Exchange order execution remains disabled for this project scope.
-
-## Operational boundary
-
-A green infrastructure workflow is not evidence that the strategy is profitable or that public signals are enabled. Scheduled paper checks are active, but the latest scan produced no candidate and therefore no paper trade.
+NOT approved for public trading-signal publishing. The infrastructure and paper scanner run, but the latest scan found no candidates, prior completed backtests are negative or too small, the expanded top-60 artifact is pending, Telegram channel admin permission is missing, and the gold calendar key is empty. Exchange order execution remains disabled.
