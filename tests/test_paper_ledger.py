@@ -186,3 +186,24 @@ def test_stop_audit_classifies_immediate_and_favorable_then_reversal(tmp_path):
     )
     reversal.process_candles("BBBUSDT", [candle(1800, 100, 100.7, 98.9, 99.2)])
     assert reversal.export_records()[0]["stop_reason"] == "FAVORABLE_THEN_REVERSAL"
+
+
+def test_forward_paper_report_keeps_scan_diagnostics(tmp_path, monkeypatch):
+    import asyncio
+    import json
+
+    import hamir_ai.paper_monitor as paper_monitor
+
+    async def fake_scan():
+        return ["BTCUSDT | LONG"], "نمادهای بررسی‌شده: 50 | دلایل اصلی رد سیگنال: NO_SWEEP=50"
+
+    monkeypatch.setattr(paper_monitor, "_scan_market", fake_scan)
+    monkeypatch.setenv("HAMIR_PAPER_DB_PATH", str(tmp_path / "paper.sqlite3"))
+    monkeypatch.chdir(tmp_path)
+
+    report = asyncio.run(paper_monitor.run_once())
+    saved = json.loads((tmp_path / "reports" / "latest-paper-report.json").read_text())
+
+    assert report["scan"]["candidate_signals"] == 1
+    assert "NO_SWEEP=50" in report["scan"]["summary"]
+    assert saved["scan"] == report["scan"]
