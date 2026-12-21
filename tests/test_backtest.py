@@ -833,7 +833,7 @@ def test_fixed_r_target_research_uses_stop_first_and_costs():
         candle_context=[
             {"role": "post_entry", "timestamp": 1_700_000_900, "open": 100.0,
              "high": 100.8, "low": 99.5, "close": 100.6, "volume": 10},
-            {"role": "post_entry", "timestamp": 1_700_001_800, "open": 100.6,
+            {"role": "post_exit", "timestamp": 1_700_001_800, "open": 100.6,
              "high": 101.2, "low": 98.8, "close": 100.0, "volume": 10},
         ],
     )
