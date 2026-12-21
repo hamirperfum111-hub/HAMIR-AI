@@ -381,8 +381,22 @@ async function handlePanelApi(request, env, url) {
     const uri = "/futures/udf/history?" + params.toString();
     const base = String(env.T3_API_BASE_URL || "https://apiv2.thetruetrade.io").replace(/\/+$/, "");
     try {
+      const headers = { Accept: "application/json" };
+      if (env.T3_API_KEY || env.T3_API_SECRET) {
+        if (!env.T3_API_KEY || !env.T3_API_SECRET) {
+          return panelJson({ ok: false, error: "market_data_auth_misconfigured" }, 503);
+        }
+        const timestamp = String(Date.now());
+        const signature = hex(await hmacSha256(
+          new TextEncoder().encode(env.T3_API_SECRET),
+          timestamp + "GET" + uri,
+        ));
+        headers["X-API-Key"] = env.T3_API_KEY;
+        headers["X-Timestamp"] = timestamp;
+        headers["X-Signature"] = signature;
+      }
       const upstream = await fetch(base + uri, {
-        headers: { Accept: "application/json" },
+        headers,
         signal: AbortSignal.timeout(8000),
       });
       if (!upstream.ok) return panelJson({ ok: false, error: "market_data_upstream_error", upstream_status: upstream.status }, 502);
