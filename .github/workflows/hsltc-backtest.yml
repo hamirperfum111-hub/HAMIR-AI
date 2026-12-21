@@ -1,8 +1,8 @@
 name: HAMIR HSLTC historical backtest
 
+# The current strategy-backtest workflow handles every main-branch strategy change.
+# Keep this longer 5m research/stop-audit run for weekly scheduled or manual validation.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
   schedule:
     - cron: "17 2 * * 1"
@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: hamir-hsltc-backtest-validation
-  cancel-in-progress: false
+  group: hamir-hsltc-backtest-validation-v2
+  cancel-in-progress: true
 
 jobs:
   historical-backtest:
