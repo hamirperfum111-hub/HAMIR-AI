@@ -75,3 +75,34 @@ def test_stop_audit_reports_execution_timeframe():
     trade["timeframe"] = "30m"
     result = classify_stop(trade)
     assert result["timeframe"] == "30m"
+
+
+def test_report_audits_research_stops_and_keeps_source_labels():
+    report = {
+        "generated_at_utc": "2026-12-21T00:00:00Z",
+        "trades": [stop("BTCUSDT", risk=1, mae=1.2, mfe=0.1, bars=1)],
+        "research_5m": {
+            "trades": [stop("ETHUSDT", risk=1, mae=1.1, mfe=0.1, bars=2)]
+        },
+        "research_structure_pullback": {
+            "trades": [
+                stop("DOGEUSDT", risk=1, mae=1.2, mfe=0.7, bars=3),
+                {"symbol": "XRPUSDT", "tp1_outcome": "TIME"},
+            ]
+        },
+    }
+
+    audit = build_stop_audit(report)
+
+    assert audit["signals"] == 4
+    assert audit["production_signals"] == 1
+    assert audit["research_signals"] == 3
+    assert audit["stops"] == 3
+    assert audit["stops_by_source"] == {
+        "production": 1,
+        "research_5m": 1,
+        "research_structure_pullback": 1,
+    }
+    assert {case["source"] for case in audit["cases"]} == {
+        "production", "research_5m", "research_structure_pullback"
+    }
