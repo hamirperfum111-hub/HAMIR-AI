@@ -1003,6 +1003,13 @@ async def fetch_history(
     return closed[-target_bars:]
 
 
+def _select_backtest_universe(liquid_contracts, limit: int = 60):
+    """Keep the full eligible top-volume universe; do not stratify down to 12 assets."""
+    if limit < 1:
+        raise ValueError("backtest universe limit must be positive")
+    return list(liquid_contracts[:limit])
+
+
 async def run_live_historical_backtest() -> dict:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url, api_key=settings.t3_api_key, api_secret=settings.t3_api_secret,
@@ -1028,11 +1035,11 @@ async def run_live_historical_backtest() -> dict:
         enriched,
         ScannerConfig(max_spread_pct=settings.scanner_max_spread_pct, require_two_sided_book=True),
     )
-    majors = [c for c in liquid if _asset_group(c.market_symbol) == 'MAJOR'][:2]
-    memes = [c for c in liquid if _asset_group(c.market_symbol) == 'MEMECOIN'][:5]
-    alts = [c for c in liquid if _asset_group(c.market_symbol) == 'ALTCOIN'][:5]
-    selected_symbols = {c.market_symbol for c in (*majors, *memes, *alts)}
-    candidates = [c for c in liquid if c.market_symbol in selected_symbols]
+    # Backtest every eligible contract in the top-volume 60, rather than
+    # silently narrowing the evaluation to 2 majors + 5 memes + 5 alts.
+    # This prevents a small hand-selected sample from being mistaken for
+    # evidence about the user's requested broad scanning universe.
+    candidates = _select_backtest_universe(liquid, limit=60)
     now = int(time.time())
     research_5m_enabled = os.getenv("HAMIR_BACKTEST_5M_RESEARCH", "").strip().lower() in {"1", "true", "yes", "on"}
     all_trades: list[Trade] = []
