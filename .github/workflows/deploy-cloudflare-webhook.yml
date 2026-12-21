@@ -243,7 +243,7 @@ jobs:
           node --input-type=module <<'NODE'
           const token = process.env.GH_DISPATCH_TOKEN;
           if (!token) throw new Error("GH_DISPATCH_TOKEN is required to dispatch read-only scans.");
-          const url = "https://api.github.com/repos/hamirperfum111-hub/HAMIR-AI/actions/workflows/hamir-scan.yml/dispatches";
+          const url = "https://api.github.com/repos/hamirperfum111-hub/HAMIR-AI/actions/workflows/dispatch-smoke.yml/dispatches";
           const response = await fetch(url, {
             method: "POST",
             headers: {
@@ -254,12 +254,12 @@ jobs:
             },
             body: JSON.stringify({
               ref: "main",
-              inputs: { chat_id: "", command: "scan", selected_symbols: "[]", scan_mode: "smart" },
+              inputs: {},
             }),
           });
           if (response.status !== 204) {
             const details = await response.text();
             throw new Error("GitHub read-only scan dispatch failed: " + response.status + " " + details.slice(0, 300));
           }
-          console.log("GitHub Actions accepted a read-only smart-scan dispatch.");
+          console.log("GitHub Actions accepted the no-side-effect dispatch smoke test.");
           NODE
