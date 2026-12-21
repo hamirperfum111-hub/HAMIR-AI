@@ -762,6 +762,8 @@ def _core_metrics(trades: list[Trade]) -> dict:
 def _asset_group(symbol: str) -> str:
     base = symbol.upper().replace('USDT', '').replace('USD', '')
     memes = {'PEPE','1000PEPE','DOGE','SHIB','BONK','WIF','FLOKI','NOT','BOME','MEME','BRETT','POPCAT','NEIRO','TURBO','1000SATS','1000BONK','1000FLOKI','1000SHIB'}
+    if base in {'XAU', 'PAXG'}: return 'GOLD'
+    if base == 'XAG': return 'SILVER'
     if base in {'BTC','ETH'}: return 'MAJOR'
     if base in memes: return 'MEMECOIN'
     return 'ALTCOIN'
@@ -1120,6 +1122,13 @@ def _group_trades(trades: list[Trade], field_name: str) -> dict[str, list[Trade]
     return groups
 
 
+def _group_trades_by_asset_group(trades: list[Trade]) -> dict[str, list[Trade]]:
+    groups: dict[str, list[Trade]] = {}
+    for trade in trades:
+        groups.setdefault(_asset_group(trade.symbol), []).append(trade)
+    return groups
+
+
 def metrics(trades: list[Trade]) -> dict:
     ordered = sorted(trades, key=lambda trade: trade.signal_time)
     # Keep every symbol's signals from the same timestamp on the same side
@@ -1154,6 +1163,7 @@ def metrics(trades: list[Trade]) -> dict:
             "out_of_sample_by_setup_type": _group_metrics(out_of_sample, "setup_type"),
             "out_of_sample_by_symbol": _group_metrics(out_of_sample, "symbol"),
             "out_of_sample_by_timeframe": _group_metrics(out_of_sample, "timeframe"),
+            "out_of_sample_by_asset_group": {key: _core_metrics(group) for key, group in _group_trades_by_asset_group(out_of_sample).items()},
             "in_sample_by_timeframe": _group_metrics(in_sample, "timeframe"),
             "in_sample_holding_horizon_research": _holding_horizon_research(in_sample),
             "out_of_sample_holding_horizon_research": _holding_horizon_research(out_of_sample),
@@ -1168,6 +1178,7 @@ def metrics(trades: list[Trade]) -> dict:
         "by_direction": _group_metrics(trades, "side"),
         "by_setup_type": _group_metrics(trades, "setup_type"),
         "by_timeframe": _group_metrics(trades, "timeframe"),
+        "by_asset_group": {key: _core_metrics(group) for key, group in _group_trades_by_asset_group(ordered).items()},
         "by_score": {
             "75-84": _group_metrics([t for t in trades if 75 <= t.score <= 84], "symbol"),
             "85-100": _group_metrics([t for t in trades if 85 <= t.score <= 100], "symbol"),
