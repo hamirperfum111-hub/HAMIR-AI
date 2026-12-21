@@ -590,7 +590,8 @@ test("candles API returns normalized fully closed UDF candles only", async () =>
     assert.equal(result.ok, true);
     assert.equal(result.candles.length, 3);
     assert.equal(result.candles.at(-1).close, 103);
-    assert.equal(result.candles.at(-1).time < Math.floor(Date.now() / 900) * 900, true);
+    assert.equal(result.candles.at(-1).time < Math.floor(Date.now() / 1000 / 900) * 900, true);
+    assert.equal(result.live_candle.time, Math.floor(Date.now() / 1000 / 900) * 900);
     assert.match(upstreamUrl, /futures\/udf\/history\?/);
     assert.match(upstreamUrl, /symbol=BTCUSDT/);
     const uri = new URL(upstreamUrl).pathname + new URL(upstreamUrl).search;
