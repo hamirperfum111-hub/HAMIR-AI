@@ -183,14 +183,14 @@ jobs:
           node --input-type=module <<'NODE'
           import { createHmac } from "node:crypto";
           const token = process.env.TELEGRAM_BOT_TOKEN;
-          const adminId = (process.env.TELEGRAM_ADMIN_IDS || "").split(/[\\s,]+/).filter(Boolean)[0];
+          const adminId = (process.env.TELEGRAM_ADMIN_IDS || "").split(/[\s,]+/).filter(Boolean)[0];
           if (!token || !adminId) throw new Error("Telegram bot token/admin ID is required for candle smoke test.");
           const params = new URLSearchParams({
             auth_date: String(Math.floor(Date.now() / 1000)),
             user: JSON.stringify({ id: Number(adminId), first_name: "Deployment smoke test" }),
           });
           const check = [...params.entries()].sort(([a], [b]) => a.localeCompare(b))
-            .map(([key, value]) => key + "=" + value).join("\\n");
+            .map(([key, value]) => key + "=" + value).join("\n");
           const secret = createHmac("sha256", "WebAppData").update(token).digest();
           const hash = createHmac("sha256", secret).update(check).digest("hex");
           params.set("hash", hash);
