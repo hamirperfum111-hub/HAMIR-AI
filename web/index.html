@@ -15,9 +15,68 @@ button{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:16
 .bottom{position:fixed;bottom:0;left:0;right:0;z-index:5;display:flex;justify-content:center;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:#0b0a16cc;backdrop-filter:blur(22px);border-top:1px solid var(--line)}.nav{width:min(700px,100%);display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.nav button{border:0;background:transparent;color:var(--muted);padding:10px 4px}.nav button.active{color:var(--cyan);background:#4bd6d014;border-radius:15px}
 .chart{height:210px;width:100%;display:block;background:linear-gradient(180deg,#0d333533,#12101d);border-radius:15px;border:1px solid var(--line)}.metricrow{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.metric{border:1px solid var(--line);border-radius:15px;padding:13px;background:#ffffff08}.metric small{display:block;color:var(--muted);margin-bottom:7px}.metric strong{font-size:16px}.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}.day{padding:10px 2px;text-align:center;border-radius:10px;background:#ffffff08;font-size:11px;min-height:47px}.day.win{background:#159d8050;color:#7ce6c7}.day.loss{background:#c74e5c55;color:#ff9da5}
 @media(min-width:700px){.grid{grid-template-columns:repeat(4,1fr)}main{padding-top:20px}.coins{grid-template-columns:repeat(6,1fr)}}
+
+/* Named visual themes: Snowa preserves the original appearance; Aurora changes visuals only. */
+body[data-theme="aurora"]{
+ --bg:#071521;--panel:rgba(13,36,52,.68);--line:rgba(126,211,224,.22);
+ --purple:#8dc8ff;--cyan:#62e5d1;--green:#57e0b2;--red:#ff8294;
+ --muted:#a4bfce;--gold:#e8c982;
+ background:
+ radial-gradient(ellipse at 12% 0%,rgba(18,112,139,.38),transparent 38%),
+ radial-gradient(ellipse at 92% 18%,rgba(74,76,151,.32),transparent 34%),
+ radial-gradient(ellipse at 55% 100%,rgba(17,91,92,.24),transparent 42%),var(--bg);
+ color:#effaff;
+}
+body[data-theme="aurora"] .glass{
+ background:linear-gradient(145deg,rgba(26,67,86,.66),rgba(8,25,40,.72) 58%,rgba(22,51,70,.52));
+ border:1px solid rgba(135,220,231,.25);
+ box-shadow:0 18px 48px rgba(0,8,18,.48),inset 0 1px 0 rgba(220,250,255,.16),0 0 24px rgba(46,174,190,.07);
+ border-radius:25px;
+}
+body[data-theme="aurora"] .tile,body[data-theme="aurora"] .metric{
+ background:linear-gradient(145deg,rgba(34,77,96,.52),rgba(10,31,47,.72));
+ border:1px solid rgba(133,211,225,.2);
+ border-radius:19px;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 9px 24px rgba(0,8,18,.18);
+}
+body[data-theme="aurora"] .tile:active,body[data-theme="aurora"] .coin.selected{
+ border-color:var(--cyan);box-shadow:0 0 0 1px rgba(98,229,209,.25),0 0 24px rgba(69,211,204,.18);
+}
+body[data-theme="aurora"] .primary{
+ background:linear-gradient(112deg,#167b91,#315a9a 55%,#287d82);
+ border:1px solid rgba(147,231,236,.56);
+ box-shadow:0 10px 30px rgba(20,139,157,.25),inset 0 1px 0 rgba(255,255,255,.22);
+}
+body[data-theme="aurora"] .gold{
+ background:linear-gradient(115deg,rgba(135,103,43,.42),rgba(29,60,74,.55));
+ border-color:rgba(232,201,130,.5);
+}
+body[data-theme="aurora"] button{
+ border-color:rgba(126,211,224,.23);
+ background-color:rgba(18,48,64,.55);
+}
+body[data-theme="aurora"] .notice{
+ color:#f3dda6;background:linear-gradient(120deg,rgba(115,86,38,.22),rgba(31,60,71,.34));
+ border-color:rgba(232,201,130,.42);
+}
+body[data-theme="aurora"] .bottom{
+ background:rgba(5,19,31,.88);border-top:1px solid rgba(126,211,224,.22);
+ box-shadow:0 -12px 35px rgba(0,8,18,.25);
+}
+body[data-theme="aurora"] .nav button.active{
+ color:#80f0df;background:linear-gradient(120deg,rgba(40,143,156,.22),rgba(64,101,160,.2));
+}
+body[data-theme="aurora"] .chart{
+ background:linear-gradient(180deg,rgba(24,100,119,.24),rgba(8,26,42,.92));
+ border-color:rgba(126,211,224,.25);
+}
+body[data-theme="aurora"] .details{background:rgba(12,39,55,.75);border-color:rgba(126,211,224,.23)}
+body[data-theme="aurora"] .pill,body[data-theme="aurora"] .tag{background:rgba(23,62,79,.46);border-color:rgba(126,211,224,.22)}
+.theme-switch{font-size:11px;padding:8px 11px;border-radius:12px;white-space:nowrap}
+body[data-theme="aurora"] .theme-switch{color:#a6f1e8;border-color:rgba(126,211,224,.35)}
 </style></head>
-<body>
-<header><div><h1>HAMIR <span class="purple">AI</span></h1><div class="sub">پنل مدیریت و تحلیل بازار</div></div><span class="tag">نسخه آزمایشی رابط کاربری</span></header>
+<body data-theme="snowa">
+<header><div><h1>HAMIR <span class="purple">AI</span></h1><div class="sub">پنل مدیریت و تحلیل بازار</div></div><div class="topactions"><button class="theme-switch" id="themeSwitch" type="button" onclick="toggleTheme()">تم: اسنوا</button><span class="tag">نسخه آزمایشی رابط کاربری</span></div></header>
 <main>
 <div class="notice">حالت آزمایشی رابط کاربری — اطلاعات معاملات و نمودارهای نمایشی، داده زنده نیستند. موتور سیگنال و ارسال کانال تا تأیید سودآوری استراتژی غیرفعال است.</div>
 <section id="home" class="section active">
@@ -65,6 +124,16 @@ button{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:16
 <nav class="bottom"><div class="nav"><button id="nav-home" class="active" onclick="openPage('home')">⌂<br>خانه</button><button id="nav-reports" onclick="openPage('reports')">▤<br>گزارشات</button><button id="nav-management" onclick="openPage('management')">⚙<br>مدیریت</button></div></nav>
 <script>
 const symbols=("BTC ETH BNB SOL XRP ADA DOGE TRX TON LINK AVAX DOT LTC BCH UNI NEAR APT ARB OP SUI SEI INJ ATOM FIL ETC XLM HBAR ICP RENDER FET TAO WIF PEPE SHIB BONK FLOKI AAVE MKR CRV LDO IMX GRT ALGO VET EOS XMR KAS TIA JUP PYTH JTO ONDO ENA PENDLE RUNE undefined").split(" ").map(x=>x+"USDT");
+const THEME_NAMES={snowa:'اسنوا',aurora:'آرورا'};
+function applyTheme(name){
+ const theme=THEME_NAMES[name]?name:'snowa';
+ document.body.dataset.theme=theme;
+ const control=document.getElementById('themeSwitch');
+ if(control) control.textContent='تم: '+THEME_NAMES[theme]+' · تغییر';
+ try{localStorage.setItem('hamir-sniper-theme',theme)}catch(e){}
+}
+function toggleTheme(){applyTheme(document.body.dataset.theme==='snowa'?'aurora':'snowa')}
+try{applyTheme(localStorage.getItem('hamir-sniper-theme')||'snowa')}catch(e){applyTheme('snowa')}
 const selected=new Set();
 function renderCoins(){document.getElementById('coins').innerHTML=symbols.map(s=>'<button class="coin '+(selected.has(s)?'selected':'')+'" onclick="toggleCoin(\''+s+'\')">'+s.replace('USDT','')+'</button>').join('');document.getElementById('selectedCount').textContent=selected.size+' انتخاب';}
 function toggleCoin(s){selected.has(s)?selected.delete(s):selected.add(s);renderCoins()}
