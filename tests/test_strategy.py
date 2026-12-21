@@ -262,3 +262,18 @@ def test_short_fvg_exact_upper_boundary_touch_invalidates_before_retest():
         diagnostics=diagnostics,
     ) is None
     assert diagnostics == ["FVG_FILLED_BEFORE_VALID_RETEST"]
+
+
+def test_fvg_retest_accepts_strong_reclaim_before_exact_midpoint():
+    rows = [(100, 100.3, 99.7, 100.05) for _ in range(30)]
+    rows += [
+        (99.9, 100.0, 99.2, 99.85),
+        (99.9, 100.1, 99.8, 100.0),
+        (100.9, 102.2, 100.8, 102.1),
+        (101.0, 101.5, 100.95, 101.3),
+        (100.55, 100.75, 100.30, 100.60),
+    ]
+    setup = _find_liquidity_setup(make_candles(rows), 0.5, sweep_lookback=20, max_age=10)
+    assert setup is not None
+    assert setup.side == "LONG"
+
