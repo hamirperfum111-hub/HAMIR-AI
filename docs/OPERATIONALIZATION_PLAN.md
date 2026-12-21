@@ -39,7 +39,8 @@ Status snapshot: 21 December 2026. This is the ordered checklist for safely movi
 - [x] Read-only TheTrueTrade contracts, order-book, quote and closed-candle integration.
 - [x] Scheduled scan completes successfully.
 - [x] Latest completed scheduled scan (run 50839384754): 71 contracts returned, 60 order books usable, 55 symbols passed spread eligibility and were evaluated; zero order-book errors, stale candles, quote-refresh failures or final-entry rejections.
-- [ ] Verify complete top-volume universe coverage from the expanded historical artifact.
+- [x] Expanded top-volume baseline run 50834448307 completed: 60 contracts requested, 54 eligible after order-book/spread filters, 54 backtested, zero eligible symbols omitted.
+- [ ] Review enhanced run 50843729901, which adds isolated relaxed-HSLTC, adaptive time-exit and separate GOLD/SILVER reporting.
 - [ ] Add alerting for stale scans, API failures, partial universe and repeated empty scans.
 - [ ] Verify volume units, contract mapping and symbol eligibility for every supported asset.
 
@@ -47,18 +48,19 @@ Status snapshot: 21 December 2026. This is the ordered checklist for safely movi
 - [x] Keep strict HSLTC as the production baseline; production thresholds remain unchanged.
 - [x] Implement isolated Structure Pullback and Range-edge Rejection research detectors.
 - [x] Add no-signal funnel diagnostics and per-symbol universe coverage.
-- [ ] Finish canonical top-60 historical backtest run 50837455521; no artifact was available at the last status check.
+- [x] Complete baseline expanded-universe backtest run 50834448307 (54 eligible symbols; see validation report).
+- [ ] Complete enhanced run 50843729901 with relaxed-HSLTC and adaptive-exit research metrics.
 - [ ] Compare all engines on identical symbols, dates, fees, slippage, funding, entry timing and stop/target collision assumptions.
 - [ ] Run purged rolling walk-forward and one untouched chronological holdout.
 - [ ] Report per-symbol/per-regime expectancy, PF, drawdown, MAE/MFE, TP/SL/TIME and cost contribution.
 - [ ] Promote no engine unless sample size, net expectancy, PF, drawdown, stability and forward-paper gates pass.
 
-Research-only work in progress:
-- PR #60: relaxed HSLTC profile (0.65 ATR displacement / 0.40 FVG reclaim), with strict production defaults unchanged; unit tests pass, historical comparison pending.
-- PR #63: per-request history semaphore and lower backtest request rate; draft, awaiting baseline run completion.
-- PR #32: confirmed-pivot directional fallback; draft, OOS validation pending.
-- PR #4: adaptive time-exit scenario; draft, comparison pending.
-- PR #33 was closed and superseded by the isolated PR #60 approach.
+Research and maintenance decisions:
+- PR #60 merged: isolated relaxed HSLTC profile (0.65 ATR / 0.40 reclaim), adaptive time-exit scenario, and separate GOLD/SILVER asset groups. All remain research-only; enhanced backtest run 50843729901 is pending.
+- PR #63 merged: per-request history semaphore, 500ms request pacing, 60-minute backtest timeout; run 50843729901 uses these safeguards.
+- PR #32 closed: structure-only directional fallback was not supported by the 54-symbol trend-detection audit (directional accuracy below 50% across the broad asset groups).
+- PR #4 closed: adaptive time-exit research was ported into PR #60; no production exit rule changed.
+- PR #33 closed and superseded by the isolated PR #60 profile.
 
 ### P1 — forward paper and lifecycle
 - [x] Scheduled paper monitor and persistent cache/D1 sync exist.
