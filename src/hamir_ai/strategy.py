@@ -388,6 +388,119 @@ def evaluate_structure_pullback_research(
 
 
 
+def evaluate_range_edge_rejection_research(
+    candles: list[Candle], *, timeframe: str = "15m",
+    diagnostics: list[str] | None = None,
+) -> SignalCandidate | None:
+    """Research-only fade of a confirmed range-edge sweep; never used in production.
+
+    The detector requires a low-efficiency range before the signal candle,
+    a bounded sweep beyond one range edge, and a close back inside the range.
+    Targets are the range midpoint, opposite edge, then a small range extension.
+    """
+    def reject(reason: str) -> None:
+        if diagnostics is not None:
+            diagnostics.append(reason)
+
+    if timeframe not in {"15m", "30m"}:
+        reject("RANGE_REJECTION_UNSUPPORTED_TIMEFRAME")
+        return None
+    if len(candles) < 220 or not _valid_series(candles):
+        reject("RANGE_REJECTION_INSUFFICIENT_OR_INVALID_HISTORY")
+        return None
+
+    prior = candles[-33:-1]
+    last = candles[-1]
+    if len(prior) != 32:
+        reject("RANGE_REJECTION_INSUFFICIENT_RANGE_WINDOW")
+        return None
+    atr_value = atr(candles[-100:], 14)
+    if atr_value <= 0:
+        reject("RANGE_REJECTION_INVALID_ATR")
+        return None
+
+    range_high = max(bar.high for bar in prior)
+    range_low = min(bar.low for bar in prior)
+    range_width = range_high - range_low
+    if not (2.0 * atr_value <= range_width <= 8.0 * atr_value):
+        reject("RANGE_REJECTION_RANGE_WIDTH_OUTSIDE_VOLATILITY_BAND")
+        return None
+
+    closes = [bar.close for bar in prior]
+    path = sum(abs(right - left) for left, right in zip(closes, closes[1:]))
+    efficiency = abs(closes[-1] - closes[0]) / path if path > 0 else 0.0
+    if efficiency >= 0.28:
+        reject("RANGE_REJECTION_DIRECTIONAL_EFFICIENCY_TOO_HIGH")
+        return None
+
+    candle_range = last.high - last.low
+    if candle_range <= 0:
+        reject("RANGE_REJECTION_INVALID_SIGNAL_CANDLE")
+        return None
+    close_location = (last.close - last.low) / candle_range
+    lower_sweep = range_low - last.low
+    upper_sweep = last.high - range_high
+    long_rejection = (
+        0.10 * atr_value <= lower_sweep <= 0.80 * atr_value
+        and last.close > range_low
+        and last.close > last.open
+        and close_location >= 0.65
+    )
+    short_rejection = (
+        0.10 * atr_value <= upper_sweep <= 0.80 * atr_value
+        and last.close < range_high
+        and last.close < last.open
+        and close_location <= 0.35
+    )
+    if long_rejection == short_rejection:
+        reject("RANGE_REJECTION_NO_UNAMBIGUOUS_EDGE_RECLAIM")
+        return None
+
+    side = "LONG" if long_rejection else "SHORT"
+    entry = last.close
+    buffer = max(0.12 * atr_value, entry * 0.0003)
+    midpoint = (range_high + range_low) / 2.0
+    if side == "LONG":
+        stop = last.low - buffer
+        targets = (midpoint, range_high, range_high + 0.5 * atr_value)
+        risk = entry - stop
+    else:
+        stop = last.high + buffer
+        targets = (midpoint, range_low, range_low - 0.5 * atr_value)
+        risk = stop - entry
+
+    if risk <= 0 or risk >= entry * 0.02:
+        reject("RANGE_REJECTION_RISK_OUTSIDE_ALLOWED_RANGE")
+        return None
+    reward_r = [abs(target - entry) / risk for target in targets]
+    if (side == "LONG" and not entry < targets[0] < targets[1] < targets[2]) or (
+        side == "SHORT" and not entry > targets[0] > targets[1] > targets[2]
+    ):
+        reject("RANGE_REJECTION_TARGETS_NOT_DIRECTIONAL")
+        return None
+    if reward_r[0] < 1.2:
+        reject("RANGE_REJECTION_MIDPOINT_REWARD_R_TOO_LOW")
+        return None
+
+    return SignalCandidate(
+        side=side,
+        score=80,
+        entry_reference=entry,
+        stop=stop,
+        targets=targets,
+        setup_type="RANGE_EDGE_REJECTION_RESEARCH",
+        reasons=(
+            f"research-only {timeframe} low-efficiency range; no trend/sweep-FVG dependency",
+            f"32-bar range efficiency {efficiency:.3f} below 0.28",
+            f"range width {range_width / atr_value:.2f} ATR; volatility normalized",
+            "bounded liquidity-edge sweep reclaimed by a directional rejection close",
+            "TP1 at range midpoint, TP2 at opposite edge, TP3 at modest range extension",
+            "must clear live spread, drift and net-cost gates before any paper entry",
+        ),
+        timeframe=timeframe,
+    )
+
+
 def _has_post_sweep_structure_break(candles: list[Candle], setup: _Setup, lookback: int = 8) -> bool:
     """Require displacement to close beyond pre-sweep local structure (no future bars)."""
     prior = candles[max(0, setup.sweep_index - lookback):setup.sweep_index]
