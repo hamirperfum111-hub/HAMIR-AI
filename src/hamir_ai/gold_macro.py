@@ -256,14 +256,14 @@ def _official_event(
 
 
 def _parse_bls_ics(payload: str) -> list[dict]:
-    unfolded = re.sub(r"\\r?\\n[ \\t]", "", payload)
+    unfolded = re.sub(r"\r?\n[ \t]", "", payload)
     events: list[dict] = []
     for block in re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT", unfolded, flags=re.S):
         summary_match = re.search(r"(?m)^SUMMARY(?:;[^:]*)?:(.+)$", block)
-        start_match = re.search(r"(?m)^DTSTART(?:;TZID=([^:;]+))?(?:;[^:]*)?:(\\d{8}T\\d{4,6}Z?)$", block)
+        start_match = re.search(r"(?m)^DTSTART(?:;TZID=([^:;]+))?(?:;[^:]*)?:(\d{8}T\d{4,6}Z?)$", block)
         if not summary_match or not start_match:
             continue
-        summary = summary_match.group(1).replace(r"\\,", ",").replace(r"\\;", ";").strip()
+        summary = summary_match.group(1).replace(r"\,", ",").replace(r"\;", ";").strip()
         lower = summary.lower()
         if "consumer price index" in lower:
             category = "CPI Inflation"
@@ -312,7 +312,7 @@ def _parse_bea_schedule(payload: str, year: int) -> list[dict]:
         else:
             continue
         match = re.search(
-            r"(January|February|March|April|May|June|July|August|September|October|November|December)\\s+(\\d{1,2})\\s+(\\d{1,2}:\\d{2})\\s*(AM|PM)",
+            r"(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})\s+(\d{1,2}:\d{2})\s*(AM|PM)",
             date_text, flags=re.I,
         )
         if not match:
@@ -343,11 +343,11 @@ def _parse_fomc_calendar(payload: str, years: set[int]) -> list[dict]:
         start = plain.find(header)
         if start < 0:
             continue
-        next_header = re.search(r"\\d{4} FOMC Meetings", plain[start + len(header):])
+        next_header = re.search(r"\d{4} FOMC Meetings", plain[start + len(header):])
         end = start + len(header) + next_header.start() if next_header else len(plain)
         section = plain[start:end]
         for match in re.finditer(
-            rf"({month_pattern})\\s+(\\d{{1,2}})\\s*[-–]\\s*(\\d{{1,2}})\\*?",
+            rf"({month_pattern})\s+(\d{{1,2}})\s*[-–]\s*(\d{{1,2}})\*?",
             section, flags=re.I,
         ):
             month = _MONTHS[match.group(1).lower()]
