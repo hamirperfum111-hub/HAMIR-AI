@@ -1,8 +1,8 @@
 """Telegram control bot for Hamir Sniper.
 
-The bot is read-only. It never submits orders and never publishes to a channel.
-Signal scanning is restricted to configured Telegram admin IDs until the
-strategy passes its research and paper-forward release gates.
+The bot is read-only and never submits exchange orders. User-triggered scans
+are admin-restricted. Channel publishing is separately gated by explicit
+configuration and strategy approval; the default configuration keeps it off.
 """
 from __future__ import annotations
 
