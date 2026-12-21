@@ -262,3 +262,66 @@ def test_short_fvg_exact_upper_boundary_touch_invalidates_before_retest():
         diagnostics=diagnostics,
     ) is None
     assert diagnostics == ["FVG_FILLED_BEFORE_VALID_RETEST"]
+
+
+def _range_series(count=220, step=900, phase=0.0):
+    import math
+    rows = []
+    previous = 100.0
+    for i in range(count):
+        close = 100.0 + 0.8 * math.sin((i + phase) * 2 * math.pi / 16)
+        open_price = previous
+        high = max(open_price, close) + 0.15
+        low = min(open_price, close) - 0.15
+        rows.append((open_price, high, low, close))
+        previous = close
+    return make_candles(rows, step=step)
+
+
+def test_range_edge_rejection_research_detects_long_and_maps_range_targets():
+    from hamir_ai.strategy import evaluate_range_edge_rejection_research
+
+    bars = _range_series()
+    prior_low = min(bar.low for bar in bars[-33:-1])
+    last = bars[-1].model_copy(update={
+        "open": prior_low + 0.04,
+        "high": prior_low + 0.18,
+        "low": prior_low - 0.20,
+        "close": prior_low + 0.10,
+    })
+    bars[-1] = last
+    candidate = evaluate_range_edge_rejection_research(bars)
+    assert candidate is not None
+    assert candidate.side == "LONG"
+    assert candidate.setup_type == "RANGE_EDGE_REJECTION_RESEARCH"
+    assert candidate.stop < candidate.entry_reference < candidate.targets[0] < candidate.targets[1] < candidate.targets[2]
+
+
+def test_range_edge_rejection_research_detects_short():
+    from hamir_ai.strategy import evaluate_range_edge_rejection_research
+
+    bars = _range_series()
+    prior_high = max(bar.high for bar in bars[-33:-1])
+    bars[-1] = bars[-1].model_copy(update={
+        "open": prior_high - 0.04,
+        "high": prior_high + 0.20,
+        "low": prior_high - 0.18,
+        "close": prior_high - 0.10,
+    })
+    candidate = evaluate_range_edge_rejection_research(bars)
+    assert candidate is not None
+    assert candidate.side == "SHORT"
+    assert candidate.stop > candidate.entry_reference > candidate.targets[0] > candidate.targets[1] > candidate.targets[2]
+
+
+def test_range_edge_rejection_research_rejects_directional_market_and_bad_timeframe():
+    from hamir_ai.strategy import evaluate_range_edge_rejection_research
+
+    trending = make_candles([
+        (100+i*.03, 100+i*.03+.2, 100+i*.03-.2, 100+i*.03+.1)
+        for i in range(220)
+    ])
+    diagnostics = []
+    assert evaluate_range_edge_rejection_research(trending, diagnostics=diagnostics) is None
+    assert "RANGE_REJECTION_DIRECTIONAL_EFFICIENCY_TOO_HIGH" in diagnostics
+    assert evaluate_range_edge_rejection_research(_range_series(), timeframe="5m") is None

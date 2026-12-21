@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc, evaluate_5m_impulse_research, evaluate_structure_pullback_research, _directional_bias, _valid_series
+from hamir_ai.strategy import evaluate_hsltc, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, _directional_bias, _valid_series
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 
@@ -541,6 +541,86 @@ def simulate_structure_pullback_research(
 
 
 
+def simulate_range_rejection_research(
+    symbol: str, c15: list[Candle], *,
+    fee_bps: float = 6.0, slippage_bps: float = 3.0, max_hold_bars: int = 4,
+    rejection_counts: dict[str, int] | None = None,
+) -> list[Trade]:
+    """Isolated range-edge rejection backtest; never contributes to live signals."""
+    if fee_bps < 0 or slippage_bps < 0 or max_hold_bars < 1:
+        raise ValueError("invalid backtest cost or holding parameters")
+    if len(c15) < 220 or not _valid_series(c15):
+        return []
+    trades: list[Trade] = []
+    i = 219
+    while i + 1 + max_hold_bars <= len(c15):
+        window = c15[max(0, i + 1 - 500):i + 1]
+        diagnostics: list[str] = []
+        candidate = evaluate_range_edge_rejection_research(
+            window, timeframe="15m", diagnostics=diagnostics,
+        )
+        if rejection_counts is not None:
+            rejection_counts["EVALUATIONS"] = rejection_counts.get("EVALUATIONS", 0) + 1
+            if candidate is None:
+                for reason in diagnostics:
+                    rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
+            else:
+                rejection_counts["VALID_CANDIDATE"] = rejection_counts.get("VALID_CANDIDATE", 0) + 1
+        if candidate is None:
+            i += 1
+            continue
+
+        entry_bar = c15[i + 1]
+        slip = slippage_bps / 10000
+        entry = entry_bar.open * (1 + slip if candidate.side == "LONG" else 1 - slip)
+        levels = _executable_backtest_levels(
+            candidate, entry, fee_bps=fee_bps, slippage_bps=slippage_bps,
+        )
+        if levels is None:
+            if rejection_counts is not None:
+                rejection_counts["ENTRY_OR_NET_COST_REJECTED"] = rejection_counts.get("ENTRY_OR_NET_COST_REJECTED", 0) + 1
+            i += 1
+            continue
+        stop, targets = levels
+        details = _simulate_target_details(
+            c15, i + 1, candidate.side, entry, stop, targets[0],
+            fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+        )
+        results = [
+            (details["outcome"], details["net_return_pct"]),
+            _simulate_target(
+                c15, i + 1, candidate.side, entry, stop, targets[1],
+                fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+            ),
+            _simulate_target(
+                c15, i + 1, candidate.side, entry, stop, targets[2],
+                fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+            ),
+        ]
+        window_after_entry = c15[i + 1:min(len(c15), i + 1 + max_hold_bars)]
+        before_exit = c15[i + 1:i + 1 + details["bars_to_exit"]]
+        mae, mfe = _excursions(window_after_entry, candidate.side, entry)
+        mae_exit, mfe_exit = _excursions(before_exit, candidate.side, entry)
+        trades.append(Trade(
+            symbol, candidate.side, candidate.score, candidate.setup_type, candidate.reasons,
+            c15[i].timestamp, entry_bar.timestamp, entry, stop,
+            targets[0], targets[1], targets[2],
+            results[0][0], results[0][1], results[1][0], results[1][1],
+            results[2][0], results[2][1], mae, mfe,
+            stop_distance_pct=abs(entry - stop) / entry * 100,
+            stop_gap=details["stop_gap"],
+            stop_gap_excess_pct=details["stop_gap_excess_pct"],
+            same_bar_stop_target_collision=details["same_bar_stop_target_collision"],
+            bars_to_exit=details["bars_to_exit"],
+            exit_price=details["exit_price"],
+            mae_before_exit_pct=mae_exit,
+            mfe_before_exit_pct=mfe_exit,
+            timeframe=candidate.timeframe,
+        ))
+        i += max_hold_bars + 1
+    return trades
+
+
 def _target_metrics(trades: list[Trade], target: int) -> dict:
     outcomes = [getattr(t, f"tp{target}_outcome") for t in trades]
     returns = [getattr(t, f"tp{target}_net_return_pct") for t in trades]
@@ -1045,6 +1125,8 @@ async def run_live_historical_backtest() -> dict:
     all_trades: list[Trade] = []
     research_5m_trades: list[Trade] = []
     research_structure_trades: list[Trade] = []
+    research_range_rejection_trades: list[Trade] = []
+    range_rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     errors = []
     histories_loaded = {}
@@ -1105,6 +1187,11 @@ async def run_live_historical_backtest() -> dict:
         research_structure_trades.extend(simulate_structure_pullback_research(
             symbol, histories["15"], histories["30"], histories["60"]
         ))
+        range_rejections: dict[str, int] = {}
+        research_range_rejection_trades.extend(simulate_range_rejection_research(
+            symbol, histories["15"], rejection_counts=range_rejections,
+        ))
+        range_rejection_diagnostics_by_symbol[symbol] = range_rejections
         rejection_diagnostics_by_symbol[symbol] = symbol_rejections
         if research_5m_enabled and "5" in histories:
             research_5m_trades.extend(simulate_5m_research(
@@ -1173,6 +1260,23 @@ async def run_live_historical_backtest() -> dict:
             "max_holding_bars": 4,
             "metrics": metrics(research_structure_trades),
             "trades": [asdict(t) for t in research_structure_trades],
+        },
+        "research_range_rejection": {
+            "enabled": True,
+            "status": "research_only_not_used_for_live_signals",
+            "context": "15m low-directional-efficiency range; bounded sweep beyond one range edge and close back inside",
+            "entry": "next 15m candle open with adverse slippage",
+            "targets": "range midpoint, opposite range edge, then a 0.5 ATR extension",
+            "max_holding_bars": 4,
+            "fee_bps_per_side": 6,
+            "slippage_bps_per_side": 3,
+            "same_bar_stop_target": "stop first",
+            "diagnostics": {
+                "evaluations": sum(v.get("EVALUATIONS", 0) for v in range_rejection_diagnostics_by_symbol.values()),
+                "by_symbol": {k: dict(sorted(v.items())) for k, v in sorted(range_rejection_diagnostics_by_symbol.items())},
+            },
+            "metrics": metrics(research_range_rejection_trades),
+            "trades": [asdict(t) for t in research_range_rejection_trades],
         },
         "research_5m": {
             "status": "research_only_not_used_for_live_signals" if research_5m_enabled else "disabled_by_default_enable_with_HAMIR_BACKTEST_5M_RESEARCH=true",
