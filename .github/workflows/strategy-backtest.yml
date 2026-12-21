@@ -16,6 +16,14 @@ on:
         type: choice
         options:
           - top-volume
+       history_days:
+         description: "Chronological history window (120 days for stronger sample; 90 days for faster run)"
+         required: false
+         default: "120"
+         type: choice
+         options:
+           - "90"
+           - "120"
 
 permissions:
   contents: read
@@ -53,6 +61,7 @@ jobs:
           T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
           SCANNER_MAX_SPREAD_PCT: "0.15"
           SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
+          HAMIR_BACKTEST_DAYS: ${{ inputs.history_days || '120' }}
         run: |
           mkdir -p reports
           python -m hamir_ai.backtest > reports/strategy-backtest.json
