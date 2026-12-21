@@ -412,30 +412,36 @@ def _has_15m_execution_structure_break(
     return last.close < min(c.low for c in prior)
 
 
-def _structure_directional_bias(candles: list[Candle]) -> str:
-    """Independent trend fallback: confirmed higher-high/higher-low or lower-high/lower-low."""
-    if len(candles) < 40:
+def _structure_directional_bias(
+    candles: list[Candle], *, left: int = 2, right: int = 2, lookback: int = 160
+) -> str:
+    """Causal HH/HL or LH/LL fallback using only fully confirmed swing pivots."""
+    if len(candles) < left + right + 8:
         return "NEUTRAL"
-    window = candles[-40:]
-    volatility = atr(window, 14)
-    if volatility <= 0:
+    end = len(candles)
+    start = max(left, end - lookback)
+    highs: list[tuple[int, float]] = []
+    lows: list[tuple[int, float]] = []
+    # A pivot is usable only after all right-side confirmation bars have closed.
+    for pivot in range(start, end - right):
+        high, low = candles[pivot].high, candles[pivot].low
+        neighbors = candles[pivot - left:pivot] + candles[pivot + 1:pivot + right + 1]
+        if len(neighbors) != left + right:
+            continue
+        if all(high > bar.high for bar in neighbors):
+            highs.append((pivot, high))
+        if all(low < bar.low for bar in neighbors):
+            lows.append((pivot, low))
+    if len(highs) < 2 or len(lows) < 2:
         return "NEUTRAL"
-    older, recent = window[:20], window[20:]
-    older_high = max(bar.high for bar in older)
-    older_low = min(bar.low for bar in older)
-    recent_high = max(bar.high for bar in recent)
-    recent_low = min(bar.low for bar in recent)
-    threshold = max(0.10 * volatility, window[-1].close * 0.0002)
-    recent_range = max(recent_high - recent_low, 1e-12)
-    close_location = (window[-1].close - recent_low) / recent_range
-
-    higher_high = recent_high > older_high + threshold
-    higher_low = recent_low > older_low + threshold
-    lower_high = recent_high < older_high - threshold
-    lower_low = recent_low < older_low - threshold
-    if higher_high and higher_low and close_location >= 0.55:
+    high_up = highs[-1][1] > highs[-2][1]
+    high_down = highs[-1][1] < highs[-2][1]
+    low_up = lows[-1][1] > lows[-2][1]
+    low_down = lows[-1][1] < lows[-2][1]
+    last_close = candles[-1].close
+    if high_up and low_up and last_close > lows[-1][1]:
         return "LONG"
-    if lower_high and lower_low and close_location <= 0.45:
+    if high_down and low_down and last_close < highs[-1][1]:
         return "SHORT"
     return "NEUTRAL"
 
