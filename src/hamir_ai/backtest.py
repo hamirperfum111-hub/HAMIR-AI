@@ -1208,6 +1208,13 @@ async def fetch_history(
     return closed[-target_bars:]
 
 
+def _backtest_history_targets(days: int) -> dict[str, int]:
+    """Return closed-candle history targets for supported chronological runs."""
+    if days not in {90, 120}:
+        raise ValueError("backtest history must be either 90 or 120 days")
+    return {"15": days * 96, "30": days * 48, "60": days * 24}
+
+
 def _select_backtest_universe(liquid_contracts, limit: int = 60):
     """Keep the full eligible top-volume universe; do not stratify down to 12 assets."""
     if limit < 1:
@@ -1250,6 +1257,11 @@ async def run_live_historical_backtest() -> dict:
     # evidence about the user's requested broad scanning universe.
     candidates = _select_backtest_universe(liquid, limit=60)
     now = int(time.time())
+    try:
+        history_days = int(os.getenv("HAMIR_BACKTEST_DAYS", "90").strip())
+    except ValueError as exc:
+        raise ValueError("HAMIR_BACKTEST_DAYS must be 90 or 120") from exc
+    target_history = _backtest_history_targets(history_days)
     research_5m_enabled = os.getenv("HAMIR_BACKTEST_5M_RESEARCH", "").strip().lower() in {"1", "true", "yes", "on"}
     all_trades: list[Trade] = []
     research_5m_trades: list[Trade] = []
@@ -1271,7 +1283,6 @@ async def run_live_historical_backtest() -> dict:
 
     async def load_symbol_history(contract):
         symbol = contract.market_symbol
-        target_history = {"15": 8640, "30": 4320, "60": 2160}
         try:
             resolutions = ("15", "30", "60")
             values = await asyncio.gather(*(
@@ -1373,6 +1384,7 @@ async def run_live_historical_backtest() -> dict:
             ),
         },
         "assumptions": {
+            "history_days_requested": history_days,
             "decision": "15m candle close; only already-closed 30m and 1h candles are visible",
             "entry": "next 15m candle open with adverse entry slippage",
             "max_holding_bars": 4,
