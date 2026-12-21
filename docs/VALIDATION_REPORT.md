@@ -10,7 +10,8 @@
 - The scan had zero order-book errors, stale candles, quote-refresh failures, invalid final quotes, wide final spreads, or entry rejections. It found **zero strategy candidates**, created no paper records, and published no signal.
 - The same run's forward-paper artifact reported 0 open, 0 TP, 0 SL, 0 TIME, and no closed trades.
 - Cloudflare Worker deployment and Telegram webhook registration passed in [run 50778889244](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50778889244). This verifies deployment and webhook registration, not a complete user interaction from every Telegram account.
-- The Telegram Mini App is deployed from `webapp/`. Aurora/Snowa support was added to that deployed directory in PR #42; its pull-request tests passed and the merge triggered a new Pages deployment. Verify that deployment before treating the visual update as live.
+- The Telegram Mini App is deployed from `webapp/`. Aurora is the default and Snowa remains selectable; the deployment succeeded in run 50834875066. The live candlestick chart displays Entry, SL and all three TP levels.
+- The authenticated Worker candle endpoint passed its live deployment smoke test in run 50834111986: 80 closed BTCUSDT 15m candles, zero gaps, non-stale response. This verifies the upstream data proxy; a real user's `/start` and visual Telegram session still need an end-to-end check.
 
 ## Latest completed historical backtest
 
@@ -28,7 +29,7 @@ The production sample is far too small to estimate an edge. Both research engine
 
 ## Expanded-universe backtest
 
-The selector now requests up to the top 60 eligible contracts after order-book and spread filters. [Run 50826309075](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50826309075) was processing its historical data step at the last status check and had no artifact. [Run 50829623841](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50829623841) remained pending behind the serialized strategy-backtest concurrency group. Do not claim a 60-symbol result until an artifact reports actual `universe_coverage.symbols_backtested`.
+The selector requests up to the top 60 eligible contracts after order-book and spread filters. The current canonical run is [50834448307](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50834448307), which passed unit/static checks and is processing the historical data step; no artifact is available yet. The workflow now uses a bounded API retry budget and a new concurrency group to avoid the older stalled run. Do not claim a 60-symbol result until an artifact reports actual `universe_coverage.symbols_backtested`.
 
 ## Release decision
 
@@ -43,6 +44,10 @@ Required before opening the public signal gate:
 6. Verify no-lookahead, entry freshness, spread, drift, target ordering and conflict handling.
 7. Only then consider enabling channel publication. Exchange order execution remains disabled for this project scope.
 
+## Gold news and macro gate
+
+Official Federal Reserve and BLS RSS news publishing is enabled for scheduled scans in PR #53, with Persian summaries, source links, Iran-local timestamps, persistent deduplication and a four-item cap on first-time RSS delivery. The next scheduled delivery must still be verified from its workflow log. Gold trading candidates now fail closed when the Trading Economics calendar key is missing or the calendar request fails. This news feature does not open the trading-signal publishing gate.
+
 ## Operational boundary
 
-A green infrastructure workflow is not evidence that the strategy is profitable or that public signals are enabled. Scheduled paper checks are active, but the latest scan produced no candidate and therefore no paper trade.
+A green infrastructure workflow is not evidence that the strategy is profitable or that public signals are enabled. Scheduled paper checks are active, but the latest completed scan produced no candidate and therefore no paper trade. Public signal publishing remains blocked pending positive, sufficiently sampled OOS and forward-paper evidence.
