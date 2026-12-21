@@ -6,6 +6,12 @@ on:
       - feature/panel-webapp-keyboard
       - feature/full-engine-audit-and-panel-integration
       - main
+  pull_request:
+    branches: [main]
+    paths:
+      - "webapp/**"
+      - "tests/test_telegram_miniapp.py"
+      - ".github/workflows/panel-tests.yml"
 
 permissions:
   contents: read
