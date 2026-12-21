@@ -6,11 +6,13 @@ on:
     paths:
       - "cloudflare/**"
       - ".github/workflows/cloudflare-webhook-tests.yml"
+      - ".github/workflows/deploy-cloudflare-webhook.yml"
   pull_request:
     branches: [main]
     paths:
       - "cloudflare/**"
       - ".github/workflows/cloudflare-webhook-tests.yml"
+      - ".github/workflows/deploy-cloudflare-webhook.yml"
 
 permissions:
   contents: read
@@ -23,5 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Validate Worker deployment workflow YAML
+        run: ruby -e 'require "yaml"; YAML.load_file(".github/workflows/deploy-cloudflare-webhook.yml")'
       - name: Run webhook unit tests
         run: node --test cloudflare/worker.test.mjs
