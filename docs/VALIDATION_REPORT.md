@@ -30,19 +30,32 @@ Run 50839384754 completed successfully:
 This points to setup criteria, not a market-data outage. The scanner must not invent a signal to increase frequency.
 
 ## Strategy evidence
-Latest completed 90-day artifact, run 50820182832, covered 11 eligible symbols, not 60. Assumptions included 6 bps fee and 3 bps slippage per side, next-bar-open entries, 15m decision close, four-bar maximum hold, funding excluded and stop-first same-bar handling.
+### Completed expanded-universe baseline — run 50834448307
+
+The run requested the top 60 contracts; 54 passed order-book/spread eligibility and all 54 were backtested. No eligible symbol was omitted. The 90-day assumptions included 6 bps fee and 3 bps slippage per side, next-bar-open entries, 15m decision close, four-bar standard hold, funding excluded and stop-first same-bar handling.
 
 | Engine | Trades | TP1 | SL | TIME | Net expectancy | PF |
 |---|---:|---:|---:|---:|---:|---:|
-| Sweep + displacement + FVG | 2 | 0 | 0 | 2 | -0.0718% | 0.708 |
-| 15m structure pullback research | 196 | 11 | 47 | 138 | -0.2976% | 0.472 |
-| 5m impulse research | 39 | 8 | 22 | 9 | -0.2386% | 0.616 |
+| Strict HSLTC baseline | 25 | 0 | 1 | 24 | -0.1848% | 0.497 |
+| Structure Pullback research | 1,029 | 46 | 192 | 791 | -0.2369% | 0.543 |
+| Range-edge Rejection research | 1,443 | 94 | 671 | 678 | -0.1711% | 0.587 |
 
-These samples do not establish a profitable edge. The 5m and structure-pullback engines remain research-only.
+Chronological holdout results were also negative:
+- Strict HSLTC: 8 trades, 0 TP1, 1 SL, 7 TIME; expectancy -0.1423%, PF 0.621.
+- Structure Pullback: 302 trades, 14 TP1, 42 SL, 246 TIME; expectancy -0.1827%, PF 0.599.
+- Range-edge Rejection: 447 trades, 25 TP1, 199 SL, 223 TIME; expectancy -0.1536%, PF 0.645.
 
-Canonical expanded-universe run 50837455521 was still processing its historical-data/backtest step at the last status check; no artifact was available. PR #63 proposes limiting each backtest run to three in-flight history requests and a 500ms request-start interval; it remains a draft pending the current run.
+The strict HSLTC 16-bar horizon sensitivity improved TP1 expectancy to -0.0471% (3 TP1, 5 SL, 17 TIME; PF 0.916). TP2/TP3 scenarios were slightly positive (+0.0066% / +0.0606%) but each recorded only one target hit among 25 trades. This is too small to justify changing production exits or targets.
 
-PR #60 adds an isolated relaxed-HSLTC sensitivity profile (0.65 ATR displacement / 0.40 FVG reclaim). Production defaults remain 0.80 ATR / 0.50 reclaim. It is draft and has no historical result yet.
+The trend-detection audit covered next four closed 1h candles. Combined directional accuracy was 43.32% for ALTCOIN, 41.35% for MAJOR and 43.59% for MEMECOIN. These results do not support a standalone EMA/structure directional fallback; PR #32 was closed.
+
+A preliminary offline replay of the adaptive time-exit hypothesis on the 25 strict-HSLTC trades produced 2 TP, 3 SL, 11 early exits and 9 max-hold TIME outcomes; net expectancy -0.1132%, PF 0.770. The 8-trade holdout was +0.0041%, PF 1.011. The sample is too small and the full result remains negative, so adaptive exit is research-only.
+
+All baseline results are research evidence, not proof of a profitable edge. The drawdown metric is a sequential-trade proxy, funding is excluded, and the historical model does not simulate portfolio concurrency/margin.
+
+### Enhanced research run
+
+Run 50843729901 is processing the same eligible universe with PR #60's isolated relaxed-HSLTC profile, adaptive time-exit reporting and separate GOLD/SILVER grouping, plus PR #63's per-request semaphore (three in-flight history requests), 500ms request pacing and 60-minute timeout. Its artifact is not yet available.
 
 ## Gold news and macro calendar
 - Official Federal Reserve and BLS RSS endpoints returned HTTP 200 in the publisher smoke checks.
