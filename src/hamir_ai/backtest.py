@@ -1098,7 +1098,12 @@ def _fixed_r_target_metrics(
             continue
         direction = 1 if trade.side == "LONG" else -1
         target = trade.entry + direction * target_r * risk
-        rows = [row for row in trade.candle_context if row.get("role") == "post_entry"]
+        # Use every post-signal candle, including bars after the baseline exit:
+        # alternative target scenarios must not inherit the baseline's censoring.
+        rows = [
+            row for row in trade.candle_context
+            if row.get("role") in {"post_entry", "post_exit"}
+        ]
         bars = [
             Candle(
                 timestamp=int(row["timestamp"]), open=float(row["open"]),
