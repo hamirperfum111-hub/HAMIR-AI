@@ -138,10 +138,13 @@ def assess_gold_macro(
         # Do not let a just-released event disappear from the gate. The first
         # 15 minutes after release are a separate no-entry window while price
         # discovery and fully closed candles are still forming.
-        if -15 * 60 < delta < 0:
-            return GoldMacroAssessment("NEUTRAL", "POST_RELEASE_WAIT", str(event.get("Event", "")),
-                                       reason="خبر تازه منتشر شده؛ تا تشکیل کندل‌های بسته‌شده پس از خبر ورود متوقف است.")
-        if -120 * 60 <= delta <= -15 * 60:
+        post_release_wait = max(15, int(event.get("PostReleaseBlackoutMinutes", 15)))
+        if -post_release_wait * 60 < delta < 0:
+            return GoldMacroAssessment(
+                "NEUTRAL", "POST_RELEASE_WAIT", str(event.get("Event", "")),
+                reason=f"خبر تازه منتشر شده؛ تا {post_release_wait} دقیقه پس از خبر ورود متوقف است.",
+            )
+        if -120 * 60 <= delta <= -post_release_wait * 60:
             relevant.append((event_time, event))
     if not relevant:
         return GoldMacroAssessment("NEUTRAL", "NO_FRESH_HIGH_IMPACT_RELEASE",
@@ -234,7 +237,10 @@ class _PlainText(HTMLParser):
         return " ".join(" ".join(self.parts).split())
 
 
-def _official_event(event_name: str, category: str, event_time: datetime, source: str) -> dict:
+def _official_event(
+    event_name: str, category: str, event_time: datetime, source: str,
+    post_release_blackout_minutes: int = 30,
+) -> dict:
     return {
         "Country": "United States",
         "Importance": "3",
@@ -245,6 +251,7 @@ def _official_event(event_name: str, category: str, event_time: datetime, source
         "Forecast": None,
         "Source": source,
         "CalendarMode": "OFFICIAL_SCHEDULE_ONLY",
+        "PostReleaseBlackoutMinutes": post_release_blackout_minutes,
     }
 
 
@@ -349,7 +356,10 @@ def _parse_fomc_calendar(payload: str, years: set[int]) -> list[dict]:
                 event_time = datetime(year, month, meeting_day, 14, 0, tzinfo=_EASTERN)
             except ValueError:
                 continue
-            events.append(_official_event("FOMC policy statement", "Federal Funds Rate", event_time, "Federal Reserve"))
+            events.append(_official_event(
+                "FOMC policy statement", "Federal Funds Rate", event_time, "Federal Reserve",
+                post_release_blackout_minutes=60,
+            ))
     return events
 
 
