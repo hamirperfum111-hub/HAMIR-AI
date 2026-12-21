@@ -12,6 +12,7 @@ on:
     paths:
       - "cloudflare/**"
       - ".github/workflows/cloudflare-webhook-tests.yml"
+      - ".github/workflows/deploy-cloudflare-webhook.yml"
 
 permissions:
   contents: read
