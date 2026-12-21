@@ -18,8 +18,7 @@ This is the single ordered work queue for moving the repository from its current
 - [x] Pass panel integration tests and JavaScript syntax checks.
 - [x] Correct the theme deployment path: Aurora/Snowa must be in `webapp/`, because the deployment workflow uploads only that directory.
 - [x] Deploy Aurora as the Mini App default with a persistent Snowa alternative (PR #42; Pages deployment succeeded).
-- [x] Add an authenticated read-only TheTrueTrade candle proxy and real 15m candlestick chart with Entry/SL/TP1/TP2/TP3 lines, refreshed every 60 seconds (PRs #44 and #51; Worker and Pages deployments succeeded).
-- [x] Deployment smoke test authenticates to the live Worker and retrieves 80 closed BTCUSDT 15m candles with zero gaps (PR #48).
+- [x] Add an authenticated read-only TheTrueTrade candle proxy and real 15m candlestick chart with Entry/SL/TP1 lines, refreshed every 60 seconds (PR #44; Worker and Pages deployments succeeded).
 - [ ] Verify a real Telegram user can complete `/start`, open the Mini App, load authenticated panel data and receive live candles from TheTrueTrade.
 - [ ] Verify admin-only `/status`, `/scan`, `/report` and panel actions end-to-end.
 - [ ] Verify D1 persistence, webhook retry/idempotency and recovery after a failed update.
@@ -29,9 +28,7 @@ This is the single ordered work queue for moving the repository from its current
 - [x] Read-only TheTrueTrade contracts, order-book, quote and closed-candle integration exists.
 - [x] Scheduled scan runs every 15 minutes.
 - [x] Latest scan evaluated 57 spread-eligible symbols with zero quote/order-book/candle errors.
-- [ ] Complete the expanded top-60 historical backtest and record actual coverage from the artifact. Current run 50834448307 is processing; no report artifact yet.
-- [x] Bound historical API retries to 8-second timeout / two attempts and move the canonical strategy backtest to an unblocked concurrency group (PRs #47, #49 and #50).
-- [x] Keep the extended 5m/stop-audit workflow weekly/manual instead of duplicating every main push (PR #52).
+- [ ] Complete the expanded top-60 historical backtest and record actual coverage from the artifact.
 - [ ] Verify missing history, delisted contracts, volume units, contract mapping and symbol eligibility by asset.
 - [ ] Add alerting for stale scans, API failures, incomplete candles and empty/partial universe.
 
@@ -59,12 +56,9 @@ This is the single ordered work queue for moving the repository from its current
 - [ ] Confirm TheTrueTrade's actual gold contract symbols and quote conventions.
 - [ ] Validate market data and order-book support for each gold instrument.
 - [ ] Add an independent gold risk/format engine; do not assume crypto thresholds apply.
-- [x] Integrate official Fed/BLS RSS and optional Trading Economics calendar with Persian labels, source links, Iran-local timestamps and persistent deduplication.
-- [x] Enable scheduled informational gold-news publishing with a bounded first-run RSS burst (PR #53); this is separate from trading-signal approval.
-- [x] Require a verified Trading Economics calendar for XAU/PAXG scans; missing key or failed calendar now blocks new gold entries.
-- [ ] Verify the first scheduled news delivery and confirm the Trading Economics API key is present.
+- [ ] Integrate official calendar/news with Iran-local timestamps and publish only verified informational items.
 - [ ] Track gold paper signals and outcomes separately.
-- Current verified status: news publishing is enabled in the scheduled workflow; the first post-merge scheduled delivery has not yet been verified.
+- Current verified status: gold-news publishing was disabled in the latest scan workflow; no gold news was published.
 
 ### P2 — Replit design prototype
 - [ ] Retry app discovery only after the connected Replit account grants access.
