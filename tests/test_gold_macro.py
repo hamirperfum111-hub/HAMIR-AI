@@ -102,3 +102,69 @@ def test_macro_trend_uses_latest_fully_closed_hourly_candle_only():
     )
     assert result.status == "NEWS_AND_PRICE_CONFIRMED"
     assert result.bias == "LONG"
+
+
+def test_parse_bls_official_ics_schedule():
+    from hamir_ai.gold_macro import _parse_bls_ics
+    payload = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+DTSTART;TZID=America/New_York:20261210T083000
+SUMMARY:Consumer Price Index for November 2026
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=America/New_York:20261204T083000
+SUMMARY:Employment Situation for November 2026
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=America/New_York:20261201T100000
+SUMMARY:Job Openings and Labor Turnover Survey
+END:VEVENT
+END:VCALENDAR"""
+    events = _parse_bls_ics(payload)
+    assert len(events) == 2
+    assert {e["Category"] for e in events} == {"CPI Inflation", "Nonfarm Payrolls"}
+    assert all(e["CalendarMode"] == "OFFICIAL_SCHEDULE_ONLY" for e in events)
+
+
+def test_parse_bea_official_schedule_for_pce_and_gdp():
+    from hamir_ai.gold_macro import _parse_bea_schedule
+    payload = """<table>
+      <tr><td>December 23 8:30 AM</td><td>News</td><td>GDP (Third Estimate), 3rd Quarter 2026</td></tr>
+      <tr><td>December 23 8:30 AM</td><td>News</td><td>Personal Income and Outlays, November 2026</td></tr>
+      <tr><td>December 18 10:00 AM</td><td>Data</td><td>Experimental Consumer Spending</td></tr>
+    </table>"""
+    events = _parse_bea_schedule(payload, 2026)
+    assert len(events) == 2
+    assert {e["Category"] for e in events} == {"GDP", "PCE Inflation"}
+
+
+def test_parse_fomc_meeting_statement_at_second_day_2pm_eastern():
+    from hamir_ai.gold_macro import _parse_fomc_calendar
+    payload = """<h2>2026 FOMC Meetings</h2>
+      <p>January 27-28 Statement</p><p>March 17-18* Statement</p>
+      <h2>2025 FOMC Meetings</h2><p>January 28-29 Statement</p>"""
+    events = _parse_fomc_calendar(payload, {2026})
+    assert len(events) == 2
+    assert events[0]["Category"] == "Federal Funds Rate"
+    assert events[0]["Date"].startswith("2026-01-29T19:00:00+00:00")
+
+
+def test_official_calendar_fallback_used_without_trading_economics_key(monkeypatch):
+    import asyncio
+    import hamir_ai.gold_macro as gold_macro
+    expected = [{"Country":"United States","Importance":"3","Event":"CPI","Date":"2026-12-10T13:30:00+00:00"}]
+    async def fake_fallback(now=None):
+        return expected
+    monkeypatch.delenv("TRADING_ECONOMICS_API_KEY", raising=False)
+    monkeypatch.setattr(gold_macro, "_fetch_official_calendar", fake_fallback)
+    assert asyncio.run(gold_macro.fetch_gold_calendar(datetime(2026,12,10,13,0,tzinfo=timezone.utc))) == expected
+
+
+def test_official_schedule_event_after_initial_wait_allows_technical_only_assessment():
+    event_time = datetime(2026,12,19,13,30,tzinfo=timezone.utc)
+    event = {"Country":"United States","Importance":"3","Category":"CPI Inflation",
+             "Event":"Consumer Price Index","Date":event_time.isoformat(),
+             "Actual":None,"Forecast":None,"CalendarMode":"OFFICIAL_SCHEDULE_ONLY"}
+    result = assess_gold_macro([event], [], [], datetime(2026,12,19,14,30,tzinfo=timezone.utc))
+    assert result.status == "NO_MEASURABLE_SURPRISE"
+    assert result.bias == "NEUTRAL"
