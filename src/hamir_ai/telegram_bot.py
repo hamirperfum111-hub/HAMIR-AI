@@ -182,6 +182,17 @@ def _record_rejection_counts(counts: dict[str, int], diagnostics: list[str]) -> 
         counts[reason] = counts.get(reason, 0) + 1
 
 
+def _scan_funnel_line(funnel: dict[str, int]) -> str:
+    """Render deterministic scan-stage counts to explain where opportunities disappear."""
+    order = (
+        "contracts", "orderbooks_ok", "orderbook_errors", "spread_eligible",
+        "symbols_evaluated", "strategy_candidates", "strategy_rejections",
+        "stale_candles", "quote_refresh_failures", "quote_invalid",
+        "wide_final_spread", "entry_rejections", "paper_records",
+    )
+    return " | ".join(f"{key}={funnel.get(key, 0)}" for key in order)
+
+
 async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool = False) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
@@ -190,6 +201,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     )
     now = int(time.time())
     contracts = await client.get_contracts()
+    funnel = {"contracts": len(contracts)}
     requested = normalize_requested_symbols(selected_symbols)
     missing_symbols: set[str] = set()
     if requested is not None:
@@ -224,9 +236,10 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         if isinstance(result, Exception)
     ]
     enrichment_errors = len(enrichment_failures)
+    funnel["orderbook_errors"] = enrichment_errors
+    funnel["orderbooks_ok"] = len(valid := [item for item in enriched if not isinstance(item, Exception)])
     for symbol, error in enrichment_failures:
         log.error("Order-book enrichment failed for %s: %s", symbol, error)
-    valid = [item for item in enriched if not isinstance(item, Exception)]
     selected = eligible_contracts(
         valid,
         ScannerConfig(
@@ -242,6 +255,8 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
             ):
                 selected_by_symbol[gold.market_symbol] = gold
     selected = list(selected_by_symbol.values())
+    funnel["spread_eligible"] = len(selected)
+    funnel["symbols_evaluated"] = len(selected)
 
     gold_symbols = {c.market_symbol for c in selected} & {"XAUUSDT", "PAXGUSDT"}
     gold_calendar_events: list[dict] = []
@@ -272,6 +287,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         client.validate_candle_series(c15, "15", minimum=220)
         client.validate_candle_series(c60, "60", minimum=200)
         if not _decision_candle_is_fresh(c15, now):
+            funnel["stale_candles"] = funnel.get("stale_candles", 0) + 1
             rejection_counts["STALE_15M_DECISION_CANDLE"] = rejection_counts.get(
                 "STALE_15M_DECISION_CANDLE", 0
             ) + 1
@@ -302,8 +318,10 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
                 return None
         candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
         if candidate is None:
+            funnel["strategy_rejections"] = funnel.get("strategy_rejections", 0) + 1
             _record_rejection_counts(rejection_counts, diagnostics)
             return None
+        funnel["strategy_candidates"] = funnel.get("strategy_candidates", 0) + 1
         if is_gold and macro is not None and macro.status == "NEWS_AND_PRICE_CONFIRMED":
             if candidate.side != macro.bias:
                 rejection_counts["GOLD_MACRO_TECHNICAL_DIRECTION_CONFLICT"] = rejection_counts.get("GOLD_MACRO_TECHNICAL_DIRECTION_CONFLICT", 0) + 1
@@ -314,18 +332,22 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
             fresh_book = await client.get_orderbook(contract.market_symbol)
             fresh_bid, fresh_ask = best_executable_quotes(fresh_book)
         except Exception:
+            funnel["quote_refresh_failures"] = funnel.get("quote_refresh_failures", 0) + 1
             rejection_counts["FINAL_ORDERBOOK_REFRESH_FAILED"] = rejection_counts.get("FINAL_ORDERBOOK_REFRESH_FAILED", 0) + 1
             return None
         if fresh_bid is None or fresh_ask is None or fresh_bid <= 0 or fresh_ask <= fresh_bid:
+            funnel["quote_invalid"] = funnel.get("quote_invalid", 0) + 1
             rejection_counts["FINAL_ORDERBOOK_INVALID"] = rejection_counts.get("FINAL_ORDERBOOK_INVALID", 0) + 1
             return None
         fresh_mid = (fresh_bid + fresh_ask) / 2
         fresh_spread_pct = (fresh_ask - fresh_bid) / fresh_mid * 100
         if fresh_spread_pct > settings.scanner_max_spread_pct:
+            funnel["wide_final_spread"] = funnel.get("wide_final_spread", 0) + 1
             rejection_counts["FINAL_SPREAD_TOO_WIDE"] = rejection_counts.get("FINAL_SPREAD_TOO_WIDE", 0) + 1
             return None
         rebased = _rebase_candidate_to_orderbook(candidate, fresh_bid, fresh_ask)
         if rebased is None:
+            funnel["entry_rejections"] = funnel.get("entry_rejections", 0) + 1
             rejection_counts["STALE_OR_INVALID_EXECUTABLE_ENTRY"] = rejection_counts.get("STALE_OR_INVALID_EXECUTABLE_ENTRY", 0) + 1
             return None
         entry, stop, targets = rebased
@@ -333,7 +355,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         # the live decision, even when the underlying setup is 30m.
         paper_entry_time = _paper_entry_boundary(c15)
         signal_candle_time = _signal_candle_label(paper_entry_time)
-        ledger.record_signal(
+        inserted = ledger.record_signal(
             symbol=contract.market_symbol,
             side=candidate.side,
             setup_type=candidate.setup_type,
@@ -342,6 +364,8 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
             stop=stop,
             targets=targets,
         )
+        if inserted:
+            funnel["paper_records"] = funnel.get("paper_records", 0) + 1
         return (candidate.score, (
             f"{contract.market_symbol} | {candidate.side} | Score: {candidate.score}\n"
             f"Entry (order book): {entry:.8g}\n"
@@ -383,6 +407,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         summary += "\nدلایل اصلی رد سیگنال: " + " | ".join(
             f"{reason}={count}" for reason, count in top_reasons
         )
+    summary += "\nمراحل اسکن: " + _scan_funnel_line(funnel)
     summary += (
         f"\n\nنمادهای بررسی‌شده: {len(selected)}"
         f" | خطاهای دفتر سفارش: {enrichment_errors}"
