@@ -96,7 +96,7 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
                 continue
             middle = candles[middle_i]
             atr_asof = atr(candles[max(0, middle_i - 99):middle_i + 1], 14)
-            if atr_asof <= 0 or abs(middle.close - middle.open) < 0.8 * atr_asof:
+            if atr_asof <= 0 or abs(middle.close - middle.open) < 0.65 * atr_asof:
                 continue
 
             if side == "LONG":
@@ -114,7 +114,8 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
                 midpoint = (fvg_low + fvg_high) / 2
                 last = candles[last_index]
                 if (fvg_low <= last.low <= midpoint
-                        and last.close > midpoint and last.close > last.open):
+                        and last.close > fvg_low + 0.40 * (fvg_high - fvg_low)
+                        and last.close > last.open):
                     return _Setup(side, sweep_i, middle_i, fvg_low, fvg_high, sweep.low)
             else:
                 if middle.close >= middle.open:
@@ -130,7 +131,8 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
                 midpoint = (fvg_low + fvg_high) / 2
                 last = candles[last_index]
                 if (midpoint <= last.high <= fvg_high
-                        and last.close < midpoint and last.close < last.open):
+                        and last.close < fvg_high - 0.40 * (fvg_high - fvg_low)
+                        and last.close < last.open):
                     return _Setup(side, sweep_i, middle_i, fvg_low, fvg_high, sweep.high)
     if diagnostics is not None:
         if not saw_sweep:
