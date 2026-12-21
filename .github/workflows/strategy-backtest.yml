@@ -1,0 +1,58 @@
+name: Hamir Sniper strategy backtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      universe:
+        description: "Historical universe size is capped by the backtest selector"
+        required: false
+        default: "top-volume"
+        type: choice
+        options:
+          - top-volume
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hamir-strategy-backtest
+  cancel-in-progress: false
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/confirmed-pivot-trend-fallback
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run unit tests and static checks
+        run: |
+          pytest -q
+          ruff check --select F821 src/hamir_ai tests
+      - name: Run 90-day read-only TheTrueTrade backtest
+        env:
+          T3_API_BASE_URL: https://apiv2.thetruetrade.io
+          T3_API_KEY: ${{ secrets.T3_API_KEY }}
+          T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
+          SCANNER_MAX_SPREAD_PCT: "0.15"
+          SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
+        run: |
+          mkdir -p reports
+          python -m hamir_ai.backtest > reports/strategy-backtest.json
+      - name: Upload backtest report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hamir-sniper-strategy-backtest-${{ github.run_id }}
+          path: reports/strategy-backtest.json
+          if-no-files-found: warn
+          retention-days: 30
