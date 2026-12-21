@@ -305,7 +305,7 @@ def test_trend_report_compares_ema_structure_and_consensus_oos():
             close=close, volume=100,
         ))
     result = _trend_detection_metrics(rising)
-    assert set(result["classifiers"]) == {"EMA", "STRUCTURE", "CONSENSUS"}
+    assert set(result["classifiers"]) == {"EMA", "STRUCTURE", "CONSENSUS", "EMA_STRUCTURE_FALLBACK"}
     assert result["classifiers"]["EMA"]["out_of_sample"]["samples"] > 0
     assert result["classifiers"]["STRUCTURE"]["all"]["coverage_pct"] == 0
 
