@@ -21,6 +21,7 @@ from telegram import Bot
 from hamir_ai.gold_context import TEHRAN
 
 log = logging.getLogger("hamir_ai.gold_news_publisher")
+MAX_RSS_NOTIFICATIONS_PER_RUN = 4
 STATE_PATH = Path(os.getenv("HAMIR_NEWS_STATE", "published_gold_news.json"))
 BASE_URL = "https://api.tradingeconomics.com/calendar/country/All"
 OFFICIAL_FEEDS = (
@@ -105,7 +106,7 @@ def _format_event(event: dict, phase: str, event_time: datetime) -> str:
 def _rss_items(xml_text: str, source: str, keywords: tuple[str, ...], now: datetime) -> list[dict]:
     root = ET.fromstring(xml_text)
     found: list[dict] = []
-    cutoff = now - timedelta(hours=24)
+    cutoff = now - timedelta(hours=6)
     for item in root.findall(".//item"):
         title = (item.findtext("title") or "").strip()
         link = (item.findtext("link") or "").strip()
@@ -128,6 +129,13 @@ def _rss_items(xml_text: str, source: str, keywords: tuple[str, ...], now: datet
             "source": source, "published": published,
         })
     return found
+
+
+def _limit_rss_notifications(items: list[dict], limit: int = MAX_RSS_NOTIFICATIONS_PER_RUN) -> list[dict]:
+    """Keep only the newest bounded set so first enablement cannot flood the channel."""
+    if limit < 1:
+        return []
+    return sorted(items, key=lambda item: item["published"], reverse=True)[:limit]
 
 
 def _format_rss_news(item: dict) -> str:
@@ -198,7 +206,7 @@ async def publish_gold_news_once(bot: Bot, channel_id: str) -> int:
         except Exception:
             log.exception("Trading Economics calendar unavailable; official RSS news remains usable")
 
-    for item in sorted(rss_items, key=lambda x: x["published"]):
+    for item in sorted(_limit_rss_notifications(rss_items), key=lambda x: x["published"]):
         key = f"RSS|{item['source']}|{item['id']}"
         if key in seen:
             continue
