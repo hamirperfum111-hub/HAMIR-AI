@@ -174,4 +174,34 @@ jobs:
           print("Telegram webhook is registered on the expected /webhook path.")
           PY
 
+      - name: Smoke-test authenticated live candle API
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_IDS: ${{ secrets.TELEGRAM_ADMIN_IDS }}
+          WORKER_URL: https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev
+        run: |
+          node --input-type=module <<'NODE'
+          import { createHmac } from "node:crypto";
+          const token = process.env.TELEGRAM_BOT_TOKEN;
+          const adminId = (process.env.TELEGRAM_ADMIN_IDS || "").split(/[\\s,]+/).filter(Boolean)[0];
+          if (!token || !adminId) throw new Error("Telegram bot token/admin ID is required for candle smoke test.");
+          const params = new URLSearchParams({
+            auth_date: String(Math.floor(Date.now() / 1000)),
+            user: JSON.stringify({ id: Number(adminId), first_name: "Deployment smoke test" }),
+          });
+          const check = [...params.entries()].sort(([a], [b]) => a.localeCompare(b))
+            .map(([key, value]) => key + "=" + value).join("\\n");
+          const secret = createHmac("sha256", "WebAppData").update(token).digest();
+          const hash = createHmac("sha256", secret).update(check).digest("hex");
+          params.set("hash", hash);
+          const url = process.env.WORKER_URL + "/api/candles?symbol=BTCUSDT&resolution=15&countback=80";
+          const response = await fetch(url, { headers: { Authorization: "tma " + params.toString() } });
+          const data = await response.json();
+          if (!response.ok || !data.ok) throw new Error("Authenticated candle API failed: " + (data.error || response.status));
+          if (!Array.isArray(data.candles) || data.candles.length < 20 || data.stale) {
+            throw new Error("Candle API returned insufficient or stale closed-candle data.");
+          }
+          console.log("Authenticated candle API passed:", data.candles.length, "closed 15m candles; gaps:", data.gap_count);
+          NODE
+
 
