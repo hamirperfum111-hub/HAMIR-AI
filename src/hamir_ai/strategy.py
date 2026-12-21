@@ -57,7 +57,9 @@ def _valid_series(candles: list[Candle]) -> bool:
 
 def _find_liquidity_setup(candles: list[Candle], atr_value: float,
                           sweep_lookback: int = 20, max_age: int = 10,
-                          diagnostics: list[str] | None = None) -> _Setup | None:
+                          diagnostics: list[str] | None = None,
+                          min_displacement_atr: float = 0.8,
+                          reclaim_fraction: float = 0.5) -> _Setup | None:
     """Find the newest valid sweep -> displacement-middle -> 3-candle FVG -> retest.
 
     FVG is defined canonically: candle i-1 is displacement, and the gap is
@@ -96,7 +98,7 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
                 continue
             middle = candles[middle_i]
             atr_asof = atr(candles[max(0, middle_i - 99):middle_i + 1], 14)
-            if atr_asof <= 0 or abs(middle.close - middle.open) < 0.8 * atr_asof:
+            if atr_asof <= 0 or abs(middle.close - middle.open) < min_displacement_atr * atr_asof:
                 continue
 
             if side == "LONG":
@@ -114,7 +116,7 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
                 midpoint = (fvg_low + fvg_high) / 2
                 last = candles[last_index]
                 if (fvg_low <= last.low <= midpoint
-                        and last.close > midpoint and last.close > last.open):
+                        and last.close > fvg_low + reclaim_fraction * (fvg_high - fvg_low) and last.close > last.open):
                     return _Setup(side, sweep_i, middle_i, fvg_low, fvg_high, sweep.low)
             else:
                 if middle.close >= middle.open:
@@ -130,7 +132,7 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
                 midpoint = (fvg_low + fvg_high) / 2
                 last = candles[last_index]
                 if (midpoint <= last.high <= fvg_high
-                        and last.close < midpoint and last.close < last.open):
+                        and last.close < fvg_high - reclaim_fraction * (fvg_high - fvg_low) and last.close < last.open):
                     return _Setup(side, sweep_i, middle_i, fvg_low, fvg_high, sweep.high)
     if diagnostics is not None:
         if not saw_sweep:
@@ -552,6 +554,9 @@ def evaluate_hsltc(
     min_adx: float = 18.0,
     diagnostics: list[str] | None = None,
     _prevalidated: bool = False,
+    min_displacement_atr: float = 0.8,
+    fvg_reclaim_fraction: float = 0.5,
+    setup_type: str = "LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
 ) -> SignalCandidate | None:
     """Evaluate closed candles; profit targets adapt to structure and trade risk.
 
@@ -568,6 +573,8 @@ def evaluate_hsltc(
         return None
     if atr_stop_multiple <= 0:
         raise ValueError("invalid stop parameter")
+    if min_displacement_atr <= 0 or not 0 < fvg_reclaim_fraction < 1:
+        raise ValueError("invalid research setup thresholds")
     legacy_targets = (tp1_pct, tp2_pct, tp3_pct)
     if any(value is not None for value in legacy_targets):
         if any(value is None for value in legacy_targets) or not (
@@ -608,18 +615,30 @@ def evaluate_hsltc(
     atr_15m = atr(candles_15m[-100:], 14)
     setup_diag_15m: list[str] = []
     if diagnostics is not None:
-        setup_15m = _find_liquidity_setup(candles_15m, atr_15m, diagnostics=setup_diag_15m)
+        setup_15m = _find_liquidity_setup(
+            candles_15m, atr_15m, diagnostics=setup_diag_15m,
+            min_displacement_atr=min_displacement_atr, reclaim_fraction=fvg_reclaim_fraction,
+        )
     else:
-        setup_15m = _find_liquidity_setup(candles_15m, atr_15m)
+        setup_15m = _find_liquidity_setup(
+            candles_15m, atr_15m,
+            min_displacement_atr=min_displacement_atr, reclaim_fraction=fvg_reclaim_fraction,
+        )
     if setup_15m is not None:
         setup_candidates.append((setup_15m, candles_15m, atr_15m, "15m"))
     setup_diag_30m: list[str] = []
     if candles_30m:
         atr_30m = atr(candles_30m[-100:], 14)
         if diagnostics is not None:
-            setup_30m = _find_liquidity_setup(candles_30m, atr_30m, diagnostics=setup_diag_30m)
+            setup_30m = _find_liquidity_setup(
+                candles_30m, atr_30m, diagnostics=setup_diag_30m,
+                min_displacement_atr=min_displacement_atr, reclaim_fraction=fvg_reclaim_fraction,
+            )
         else:
-            setup_30m = _find_liquidity_setup(candles_30m, atr_30m)
+            setup_30m = _find_liquidity_setup(
+                candles_30m, atr_30m,
+                min_displacement_atr=min_displacement_atr, reclaim_fraction=fvg_reclaim_fraction,
+            )
         if setup_30m is not None:
             setup_candidates.append((setup_30m, candles_30m, atr_30m, "30m"))
 
@@ -687,7 +706,7 @@ def evaluate_hsltc(
         f"{bias_timeframe} regime={bias.lower()} (EMA50/EMA200); setup direction aligned",
         f"{setup_timeframe} liquidity sweep at candle {setup.sweep_index}",
         f"{setup_timeframe} displacement and fair value gap at candle {setup.displacement_index}",
-        "FVG midpoint retest and directional rejection",
+        f"FVG retest/reclaim; displacement threshold={min_displacement_atr:.2f} ATR; reclaim={fvg_reclaim_fraction:.2f}",
         f"{bias_timeframe} directional regime aligned with liquidity sweep setup",
         "stop placed beyond sweep extreme",
         "targets mapped to confirmed swing liquidity with risk-multiple fallback",
@@ -698,7 +717,29 @@ def evaluate_hsltc(
         entry_reference=entry,
         stop=stop,
         targets=targets,
-        setup_type="LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
+        setup_type=setup_type,
         reasons=reasons,
         timeframe=setup_timeframe,
+    )
+
+
+def evaluate_hsltc_relaxed_research(
+    candles_15m: list[Candle],
+    candles_30m: list[Candle],
+    candles_1h: list[Candle],
+    *,
+    diagnostics: list[str] | None = None,
+    _prevalidated: bool = False,
+) -> SignalCandidate | None:
+    """Research-only HSLTC sensitivity profile; never used by the live scanner.
+
+    It changes only two thresholds (0.8 -> 0.65 ATR displacement and 0.50 ->
+    0.40 FVG reclaim). All sweep, direction, BOS, entry, stop, target and cost
+    gates remain identical to the production baseline.
+    """
+    return evaluate_hsltc(
+        candles_15m, candles_30m, candles_1h,
+        diagnostics=diagnostics, _prevalidated=_prevalidated,
+        min_displacement_atr=0.65, fvg_reclaim_fraction=0.40,
+        setup_type="HSLTC_RELAXED_RESEARCH",
     )
