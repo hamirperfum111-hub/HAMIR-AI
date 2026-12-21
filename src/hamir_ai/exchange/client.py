@@ -27,12 +27,16 @@ class TheTrueTradeClient:
         api_secret: str | None = None,
         http_client: httpx.AsyncClient | None = None,
         max_retries: int = 5,
+        request_interval: float = 0.35,
     ) -> None:
         if max_retries < 1:
             raise ValueError("max_retries must be at least one")
+        if request_interval < 0:
+            raise ValueError("request_interval cannot be negative")
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.max_retries = max_retries
+        self.request_interval = request_interval
         self.api_key = api_key
         self.api_secret = api_secret
         self._http_client = http_client
@@ -60,20 +64,26 @@ class TheTrueTradeClient:
         uri = f"{path}?{query}" if query else path
         headers = self._headers("GET", uri)
         for attempt in range(self.max_retries):
+            # Serialize request starts to respect the exchange rate limit, but
+            # never hold the lock while waiting for network I/O.
             async with self._request_lock:
-                delay = 0.35 - (time.monotonic() - self._last_request_at)
+                delay = self.request_interval - (time.monotonic() - self._last_request_at)
                 if delay > 0:
                     await asyncio.sleep(delay)
-                try:
-                    if self._http_client is not None:
-                        response = await self._http_client.get(
-                            f"{self.base_url}{uri}", headers=headers, timeout=self.timeout
-                        )
-                    else:
-                        async with httpx.AsyncClient(timeout=self.timeout) as client:
-                            response = await client.get(f"{self.base_url}{uri}", headers=headers)
-                finally:
-                    self._last_request_at = time.monotonic()
+                self._last_request_at = time.monotonic()
+            try:
+                if self._http_client is not None:
+                    response = await self._http_client.get(
+                        f"{self.base_url}{uri}", headers=headers, timeout=self.timeout
+                    )
+                else:
+                    async with httpx.AsyncClient(timeout=self.timeout) as client:
+                        response = await client.get(f"{self.base_url}{uri}", headers=headers)
+            except httpx.TransportError:
+                if attempt == self.max_retries - 1:
+                    raise
+                await asyncio.sleep(min(2 ** attempt, 12))
+                continue
             if response.status_code == 429 or response.status_code in (500, 502, 503, 504):
                 if attempt == self.max_retries - 1:
                     response.raise_for_status()
