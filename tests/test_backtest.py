@@ -804,3 +804,17 @@ def test_metrics_reports_precious_metals_separately():
     report = metrics(sample)
     assert set(report["by_asset_group"]) == {"GOLD", "SILVER", "MAJOR"}
     assert set(report["chronological_validation"]["out_of_sample_by_asset_group"]) <= {"GOLD", "SILVER", "MAJOR"}
+
+
+def test_backtest_history_targets_support_90_and_120_days():
+    from hamir_ai.backtest import _backtest_history_targets
+
+    assert _backtest_history_targets(90) == {"15": 8640, "30": 4320, "60": 2160}
+    assert _backtest_history_targets(120) == {"15": 11520, "30": 5760, "60": 2880}
+
+
+def test_backtest_history_targets_reject_unsupported_periods():
+    from hamir_ai.backtest import _backtest_history_targets
+
+    with pytest.raises(ValueError, match="90 or 120"):
+        _backtest_history_targets(365)
