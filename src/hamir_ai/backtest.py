@@ -1047,7 +1047,7 @@ async def run_live_historical_backtest() -> dict:
 
     async def load_symbol_history(contract):
         symbol = contract.market_symbol
-        target_history = {"15": 5760, "30": 2880, "60": 1440}
+        target_history = {"15": 8640, "30": 4320, "60": 2160}
         try:
             async with history_semaphore:
                 resolutions = ("15", "30", "60")
