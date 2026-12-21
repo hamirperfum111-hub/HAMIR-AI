@@ -612,33 +612,33 @@ def evaluate_hsltc(
     # weak 15m setup must not hide a separate aligned 30m setup. Prefer 15m
     # when both paths independently pass direction and BOS confirmation.
     setup_candidates: list[tuple[_Setup, list[Candle], float, str]] = []
+
+    def find_setup(bars: list[Candle], atr_value: float, setup_diagnostics: list[str]) -> _Setup | None:
+        # Keep the strict production call shape unchanged for existing callers
+        # and test doubles. Only research profiles pass the extra thresholds.
+        if min_displacement_atr == 0.8 and fvg_reclaim_fraction == 0.5:
+            if diagnostics is not None:
+                return _find_liquidity_setup(bars, atr_value, diagnostics=setup_diagnostics)
+            return _find_liquidity_setup(bars, atr_value)
+        if diagnostics is not None:
+            return _find_liquidity_setup(
+                bars, atr_value, diagnostics=setup_diagnostics,
+                min_displacement_atr=min_displacement_atr, reclaim_fraction=fvg_reclaim_fraction,
+            )
+        return _find_liquidity_setup(
+            bars, atr_value,
+            min_displacement_atr=min_displacement_atr, reclaim_fraction=fvg_reclaim_fraction,
+        )
+
     atr_15m = atr(candles_15m[-100:], 14)
     setup_diag_15m: list[str] = []
-    if diagnostics is not None:
-        setup_15m = _find_liquidity_setup(
-            candles_15m, atr_15m, diagnostics=setup_diag_15m,
-            min_displacement_atr=min_displacement_atr, reclaim_fraction=fvg_reclaim_fraction,
-        )
-    else:
-        setup_15m = _find_liquidity_setup(
-            candles_15m, atr_15m,
-            min_displacement_atr=min_displacement_atr, reclaim_fraction=fvg_reclaim_fraction,
-        )
+    setup_15m = find_setup(candles_15m, atr_15m, setup_diag_15m)
     if setup_15m is not None:
         setup_candidates.append((setup_15m, candles_15m, atr_15m, "15m"))
     setup_diag_30m: list[str] = []
     if candles_30m:
         atr_30m = atr(candles_30m[-100:], 14)
-        if diagnostics is not None:
-            setup_30m = _find_liquidity_setup(
-                candles_30m, atr_30m, diagnostics=setup_diag_30m,
-                min_displacement_atr=min_displacement_atr, reclaim_fraction=fvg_reclaim_fraction,
-            )
-        else:
-            setup_30m = _find_liquidity_setup(
-                candles_30m, atr_30m,
-                min_displacement_atr=min_displacement_atr, reclaim_fraction=fvg_reclaim_fraction,
-            )
+        setup_30m = find_setup(candles_30m, atr_30m, setup_diag_30m)
         if setup_30m is not None:
             setup_candidates.append((setup_30m, candles_30m, atr_30m, "30m"))
 
