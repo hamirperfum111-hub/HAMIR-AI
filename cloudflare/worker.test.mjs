@@ -54,6 +54,8 @@ function env() {
   return {
     TELEGRAM_BOT_TOKEN: "test-token",
     TELEGRAM_ADMIN_IDS: "12345",
+    T3_API_KEY: "test-api-key",
+    T3_API_SECRET: "test-api-secret",
     WEBHOOK_SECRET: "test-webhook-secret",
     GITHUB_TOKEN: "test-github-token",
     REPO_OWNER: "hamirperfum111-hub",
@@ -536,6 +538,67 @@ test("Cloudflare scheduled trigger dispatches a smart read-only scan without a T
         scan_mode: "smart",
       },
     });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("candles API requires a signed Telegram Mini App user", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/candles?symbol=BTCUSDT"), env());
+  assert.equal(response.status, 401);
+});
+
+test("candles API rejects unsupported symbols and timeframes before upstream fetch", async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamCalls = 0;
+  globalThis.fetch = async () => { upstreamCalls += 1; return new Response("{}"); };
+  try {
+    const e = env();
+    const headers = { Authorization: "tma " + signedInitData(12345) };
+    const badSymbol = await worker.fetch(new Request("https://worker.example/api/candles?symbol=BTC%2FUSDT&resolution=15", { headers }), e);
+    const badResolution = await worker.fetch(new Request("https://worker.example/api/candles?symbol=BTCUSDT&resolution=2", { headers }), e);
+    assert.equal(badSymbol.status, 400);
+    assert.equal(badResolution.status, 400);
+    assert.equal(upstreamCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("candles API returns normalized fully closed UDF candles only", async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamUrl = "";
+  let upstreamOptions = null;
+  globalThis.fetch = async (url, options) => {
+    upstreamUrl = String(url);
+    upstreamOptions = options;
+    const alignedNow = Math.floor(Date.now() / 1000 / 900) * 900;
+    const times = [alignedNow - 2700, alignedNow - 1800, alignedNow - 900, alignedNow];
+    return new Response(JSON.stringify({
+      s: "ok", t: times, o: [100, 101, 102, 103],
+      h: [102, 103, 104, 105], l: [99, 100, 101, 102],
+      c: [101, 102, 103, 104], v: [10, 11, 12, 13],
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://worker.example/api/candles?symbol=BTCUSDT&resolution=15&countback=80", {
+      headers: { Authorization: "tma " + signedInitData(12345) },
+    }), env());
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.ok, true);
+    assert.equal(result.candles.length, 3);
+    assert.equal(result.candles.at(-1).close, 103);
+    assert.equal(result.candles.at(-1).time < Math.floor(Date.now() / 900) * 900, true);
+    assert.match(upstreamUrl, /futures\/udf\/history\?/);
+    assert.match(upstreamUrl, /symbol=BTCUSDT/);
+    const uri = new URL(upstreamUrl).pathname + new URL(upstreamUrl).search;
+    const timestamp = upstreamOptions.headers["X-Timestamp"];
+    const expectedSignature = createHmac("sha256", "test-api-secret")
+      .update(timestamp + "GET" + uri).digest("hex");
+    assert.equal(upstreamOptions.headers["X-API-Key"], "test-api-key");
+    assert.equal(upstreamOptions.headers["X-Signature"], expectedSignature);
   } finally {
     globalThis.fetch = originalFetch;
   }

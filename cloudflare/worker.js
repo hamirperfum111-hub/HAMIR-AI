@@ -351,6 +351,96 @@ async function handlePanelApi(request, env, url) {
     });
   }
 
+  if (url.pathname === "/api/candles" && request.method === "GET") {
+    const authorization = request.headers.get("Authorization") || "";
+    const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
+    if (!(await verifyTelegramInitData(initData, env.TELEGRAM_BOT_TOKEN))) {
+      return panelJson({ ok: false, error: "telegram_auth_required" }, 401);
+    }
+    const panelUser = telegramUserFromInitData(initData);
+    if (!panelUser || panelUser.id == null) return panelJson({ ok: false, error: "telegram_user_required" }, 401);
+    const status = await env.UPDATES.prepare("SELECT blocked FROM panel_users WHERE user_id=?")
+      .bind(String(panelUser.id)).first();
+    if (status?.blocked) return panelJson({ ok: false, error: "user_blocked" }, 403);
+
+    const symbol = String(url.searchParams.get("symbol") || "").toUpperCase();
+    const resolution = String(url.searchParams.get("resolution") || "15");
+    if (!/^[A-Z0-9]{2,24}USDT$/.test(symbol)) return panelJson({ ok: false, error: "invalid_symbol" }, 400);
+    if (!["5", "15", "30", "60"].includes(resolution)) return panelJson({ ok: false, error: "invalid_resolution" }, 400);
+    const requested = Number.parseInt(url.searchParams.get("countback") || "80", 10);
+    const countback = Number.isFinite(requested) ? Math.max(30, Math.min(120, requested)) : 80;
+    const now = Math.floor(Date.now() / 1000);
+    const interval = Number(resolution) * 60;
+    const params = new URLSearchParams([
+      ["symbol", symbol],
+      ["resolution", resolution],
+      ["from", String(now - interval * (countback + 3))],
+      ["to", String(now)],
+      ["countback", String(countback + 3)],
+    ]);
+    const uri = "/futures/udf/history?" + params.toString();
+    const base = String(env.T3_API_BASE_URL || "https://apiv2.thetruetrade.io").replace(/\/+$/, "");
+    try {
+      const headers = { Accept: "application/json" };
+      if (env.T3_API_KEY || env.T3_API_SECRET) {
+        if (!env.T3_API_KEY || !env.T3_API_SECRET) {
+          return panelJson({ ok: false, error: "market_data_auth_misconfigured" }, 503);
+        }
+        const timestamp = String(Date.now());
+        const signature = hex(await hmacSha256(
+          new TextEncoder().encode(env.T3_API_SECRET),
+          timestamp + "GET" + uri,
+        ));
+        headers["X-API-Key"] = env.T3_API_KEY;
+        headers["X-Timestamp"] = timestamp;
+        headers["X-Signature"] = signature;
+      }
+      const upstream = await fetch(base + uri, {
+        headers,
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!upstream.ok) return panelJson({ ok: false, error: "market_data_upstream_error", upstream_status: upstream.status }, 502);
+      const payload = await upstream.json();
+      if (payload?.s === "no_data") {
+        return panelJson({ ok: true, symbol, resolution, candles: [], stale: true, gap_count: 0, updated_at: Date.now() });
+      }
+      if (!payload || (payload.s && payload.s !== "ok")
+          || !["t", "o", "h", "l", "c"].every(key => Array.isArray(payload[key]))) {
+        return panelJson({ ok: false, error: "invalid_market_candle_response" }, 502);
+      }
+      const length = payload.t.length;
+      if (!["o", "h", "l", "c"].every(key => payload[key].length === length)
+          || (payload.v != null && (!Array.isArray(payload.v) || payload.v.length !== length))) {
+        return panelJson({ ok: false, error: "inconsistent_market_candle_response" }, 502);
+      }
+      const unique = new Map();
+      for (let i = 0; i < length; i++) {
+        const time = Number(payload.t[i]);
+        const open = Number(payload.o[i]), high = Number(payload.h[i]);
+        const low = Number(payload.l[i]), close = Number(payload.c[i]);
+        const volume = payload.v == null ? 0 : Number(payload.v[i]);
+        if (![time, open, high, low, close, volume].every(Number.isFinite)
+            || !Number.isInteger(time) || time <= 0 || time % interval !== 0
+            || Math.min(open, high, low, close) <= 0 || volume < 0
+            || high < Math.max(open, close, low) || low > Math.min(open, close, high)) {
+          return panelJson({ ok: false, error: "invalid_market_candle_values" }, 502);
+        }
+        if (time + interval <= now) unique.set(time, { time, open, high, low, close, volume });
+      }
+      const candles = [...unique.values()].sort((a, b) => a.time - b.time).slice(-countback);
+      const gapCount = candles.slice(1).reduce((count, candle, index) =>
+        count + (candle.time - candles[index].time === interval ? 0 : 1), 0);
+      const last = candles[candles.length - 1];
+      const stale = !last || now - (last.time + interval) > interval * 2;
+      return panelJson({
+        ok: true, symbol, resolution, candles, stale, gap_count: gapCount,
+        last_closed_at: last ? last.time + interval : null, updated_at: Date.now(),
+      });
+    } catch (error) {
+      return panelJson({ ok: false, error: "market_data_unavailable", detail: String(error?.message || error).slice(0, 160) }, 502);
+    }
+  }
+
   if (url.pathname === "/api/panel-data" && request.method === "GET") {
     const authorization = request.headers.get("Authorization") || "";
     const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";

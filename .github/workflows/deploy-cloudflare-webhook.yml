@@ -104,6 +104,8 @@ jobs:
           TELEGRAM_ADMIN_IDS: ${{ secrets.TELEGRAM_ADMIN_IDS }}
           GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          T3_API_KEY: ${{ secrets.T3_API_KEY }}
+          T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
@@ -118,6 +120,9 @@ jobs:
               "GITHUB_TOKEN": os.environ["GH_DISPATCH_TOKEN"],
               "WEBHOOK_SECRET": os.environ["TELEGRAM_WEBHOOK_SECRET"],
           }
+          if os.environ.get("T3_API_KEY") and os.environ.get("T3_API_SECRET"):
+              values["T3_API_KEY"] = os.environ["T3_API_KEY"]
+              values["T3_API_SECRET"] = os.environ["T3_API_SECRET"]
           with open("/tmp/hamir-worker-secrets.json", "w", encoding="utf-8") as file:
               json.dump(values, file)
           PY
