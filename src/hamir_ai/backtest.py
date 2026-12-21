@@ -1159,7 +1159,7 @@ async def run_live_historical_backtest() -> dict:
                 "disabled only within each symbol for the baseline holding window; "
                 "cross-symbol concurrency and overlapping extended-horizon scenarios are not modeled"
             ),
-            "universe": "up to 2 major assets, 5 meme coins, and 5 other altcoins, selected after top-60 volume discovery and order-book/spread screening",
+            "universe": "all eligible contracts among the top 60 by reported quote volume after order-book and spread screening; actual coverage is reported in universe_coverage",
             "target_scenarios": "TP1, TP2 and TP3 are independent full-exit scenarios; no partial allocation assumed",
             "returns": "unleveraged net price-return approximation; funding excluded; drawdown is a sequential trade-return proxy, not a portfolio estimate",
         },
