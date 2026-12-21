@@ -168,3 +168,16 @@ def test_official_schedule_event_after_initial_wait_allows_technical_only_assess
     result = assess_gold_macro([event], [], [], datetime(2026,12,19,14,30,tzinfo=timezone.utc))
     assert result.status == "NO_MEASURABLE_SURPRISE"
     assert result.bias == "NEUTRAL"
+
+
+def test_fomc_official_schedule_keeps_sixty_minute_post_release_blackout():
+    now = datetime(2026, 12, 19, 14, 30, tzinfo=timezone.utc)
+    event = {
+        "Country": "United States", "Importance": "3",
+        "Category": "Federal Funds Rate", "Event": "FOMC policy statement",
+        "Date": datetime(2026, 12, 19, 14, 0, tzinfo=timezone.utc).isoformat(),
+        "Actual": None, "Forecast": None, "CalendarMode": "OFFICIAL_SCHEDULE_ONLY",
+        "PostReleaseBlackoutMinutes": 60,
+    }
+    result = assess_gold_macro([event], [], [], now)
+    assert result.status == "POST_RELEASE_WAIT"
