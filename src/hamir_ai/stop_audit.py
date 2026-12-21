@@ -74,20 +74,39 @@ def classify_stop(trade: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_stop_audit(report: dict[str, Any]) -> dict[str, Any]:
-    trades = report.get("trades") or []
-    stopped = [t for t in trades if t.get("tp1_outcome") == "SL"]
-    audits = [classify_stop(t) for t in stopped]
+    sources = {
+        "production": report.get("trades") or [],
+        "research_5m": (report.get("research_5m") or {}).get("trades") or [],
+        "research_structure_pullback": (
+            report.get("research_structure_pullback") or {}
+        ).get("trades") or [],
+    }
+    stopped_by_source = {
+        name: [trade for trade in trades if trade.get("tp1_outcome") == "SL"]
+        for name, trades in sources.items()
+    }
+    audits = [
+        {**classify_stop(trade), "source": source}
+        for source, trades in stopped_by_source.items()
+        for trade in trades
+    ]
     counts: dict[str, int] = {}
     for item in audits:
         counts[item["category"]] = counts.get(item["category"], 0) + 1
     return {
         "generated_from": report.get("generated_at_utc"),
-        "signals": len(trades),
-        "stops": len(stopped),
+        "signals": sum(len(trades) for trades in sources.values()),
+        "production_signals": len(sources["production"]),
+        "research_signals": sum(
+            len(sources[name]) for name in ("research_5m", "research_structure_pullback")
+        ),
+        "stops": len(audits),
+        "stops_by_source": {name: len(items) for name, items in stopped_by_source.items()},
         "categories": counts,
         "cases": audits,
         "policy": (
             "Classifications describe observed OHLC/backtest behavior, not proven causal truth. "
+            "Production and research-only stops are labeled separately. "
             "No strategy or stop parameter is changed automatically from a small stop sample."
         ),
     }
