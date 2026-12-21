@@ -180,7 +180,7 @@ def simulate_symbol(
     symbol: str, c15: list[Candle], c30: list[Candle], c60: list[Candle],
     *, fee_bps: float = 6.0, slippage_bps: float = 3.0, max_hold_bars: int = 4,
     rejection_counts: dict[str, int] | None = None,
-    strategy_evaluator: Callable = evaluate_hsltc,
+    strategy_evaluator: Callable | None = None,
 ) -> list[Trade]:
     if fee_bps < 0 or slippage_bps < 0 or max_hold_bars < 1:
         raise ValueError("invalid backtest cost or holding parameters")
@@ -196,6 +196,7 @@ def simulate_symbol(
     timestamps30 = [bar.timestamp for bar in c30]
     timestamps60 = [bar.timestamp for bar in c60]
     trades: list[Trade] = []
+    evaluator = strategy_evaluator or evaluate_hsltc
     i = 200
     # Full 16-bar forward window is required for every horizon comparison.
     while i + 1 + max(16, max_hold_bars) <= len(c15):
@@ -220,7 +221,7 @@ def simulate_symbol(
         if rejection_counts is not None:
             rejection_counts["EVALUATIONS"] = rejection_counts.get("EVALUATIONS", 0) + 1
         c15_window = c15[max(0, i + 1 - 500):i + 1]
-        candidate = strategy_evaluator(
+        candidate = evaluator(
             c15_window, available30, available60,
             diagnostics=strategy_reasons, _prevalidated=True,
         )
