@@ -1,7 +1,7 @@
 """Simple, price-action-first liquidity sweep + displacement + FVG setup.
 
 Research only. The setup is intentionally minimal:
-1) 1h directional bias from EMA50/EMA200 and price location.
+1) 1h directional bias from EMA50/EMA200; confirmed HH/HL or LH/LL structure is the neutral-state fallback.
 2) 15m sweep of a recent range extreme and close back inside.
 3) Directional displacement creating a three-candle FVG.
 4) Retest/rejection of the FVG midpoint.
@@ -412,8 +412,36 @@ def _has_15m_execution_structure_break(
     return last.close < min(c.low for c in prior)
 
 
+def _structure_directional_bias(candles: list[Candle]) -> str:
+    """Independent trend fallback: confirmed higher-high/higher-low or lower-high/lower-low."""
+    if len(candles) < 40:
+        return "NEUTRAL"
+    window = candles[-40:]
+    volatility = atr(window, 14)
+    if volatility <= 0:
+        return "NEUTRAL"
+    older, recent = window[:20], window[20:]
+    older_high = max(bar.high for bar in older)
+    older_low = min(bar.low for bar in older)
+    recent_high = max(bar.high for bar in recent)
+    recent_low = min(bar.low for bar in recent)
+    threshold = max(0.10 * volatility, window[-1].close * 0.0002)
+    recent_range = max(recent_high - recent_low, 1e-12)
+    close_location = (window[-1].close - recent_low) / recent_range
+
+    higher_high = recent_high > older_high + threshold
+    higher_low = recent_low > older_low + threshold
+    lower_high = recent_high < older_high - threshold
+    lower_low = recent_low < older_low - threshold
+    if higher_high and higher_low and close_location >= 0.55:
+        return "LONG"
+    if lower_high and lower_low and close_location <= 0.45:
+        return "SHORT"
+    return "NEUTRAL"
+
+
 def _directional_bias(candles: list[Candle], *, prevalidated: bool = False) -> str:
-    """Directional regime from a fully closed timeframe; no indicator voting."""
+    """EMA trend first; if it is neutral, use independent confirmed price structure."""
     if len(candles) < 200 or (not prevalidated and not _valid_series(candles)):
         return "NEUTRAL"
     closes = [c.close for c in candles[-500:]]
@@ -423,7 +451,9 @@ def _directional_bias(candles: list[Candle], *, prevalidated: bool = False) -> s
         return "LONG"
     if fast < slow and close < fast:
         return "SHORT"
-    return "NEUTRAL"
+    # Fallback is deliberately independent of EMA. It only classifies a trend
+    # when both swing extremes advance in the same direction; otherwise remain neutral.
+    return _structure_directional_bias(candles)
 
 
 def evaluate_hsltc(
