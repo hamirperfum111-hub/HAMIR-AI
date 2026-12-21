@@ -1121,6 +1121,13 @@ async def run_live_historical_backtest() -> dict:
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
         "mode": "historical_read_only_paper_backtest",
         "symbols_requested": [c.market_symbol for c in candidates],
+        "universe_coverage": {
+            "top_volume_contracts_requested": len(top_volume),
+            "eligible_after_orderbook_and_spread_filters": len(liquid),
+            "symbols_backtested": len(candidates),
+            "selection_limit": 60,
+            "eligible_symbols_not_backtested": max(0, len(liquid) - len(candidates)),
+        },
         "asset_group_by_symbol": {c.market_symbol: _asset_group(c.market_symbol) for c in candidates},
         "trend_detection_test": _trend_report_by_group(trend_histories),
         "history_bars_loaded": histories_loaded,
