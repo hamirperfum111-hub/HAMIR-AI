@@ -85,7 +85,8 @@ def test_deployed_mini_app_has_real_candlestick_chart_and_refresh():
 
     html = Path("webapp/index.html").read_text(encoding="utf-8")
     assert 'id="signalCandleChart"' in html
-    assert "function candleSvg(candles,signal)" in html
+    assert "function candleSvg(candles,signal,liveCandle)" in html
+    assert "data.live_candle" in html
     assert "['TP3',Number(signal.tp3)" in html
     assert "['TP2',Number(signal.tp2)" in html
     assert "/api/candles?symbol=" in html
