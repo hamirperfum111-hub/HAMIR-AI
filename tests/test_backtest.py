@@ -645,3 +645,31 @@ def test_backtest_universe_rejects_non_positive_limit():
 
     with pytest.raises(ValueError):
         _select_backtest_universe([], limit=0)
+
+
+def test_range_rejection_simulator_uses_next_bar_entry_and_isolated_candidate(monkeypatch):
+    import hamir_ai.backtest as module
+    from hamir_ai.strategy import SignalCandidate
+
+    candles = series(count=225, drift=0.01)
+    seen = []
+
+    def candidate(bars, *, timeframe, diagnostics):
+        seen.append((bars[-1].timestamp, timeframe))
+        price = bars[-1].close
+        return SignalCandidate(
+            side="LONG", score=80, entry_reference=price,
+            stop=price - 1.0, targets=(price + 1.5, price + 2.5, price + 3.5),
+            setup_type="RANGE_EDGE_REJECTION_RESEARCH",
+            reasons=("test range rejection",), timeframe=timeframe,
+        )
+
+    monkeypatch.setattr(module, "evaluate_range_edge_rejection_research", candidate)
+    trades = module.simulate_range_rejection_research(
+        "TEST", candles, fee_bps=0, slippage_bps=0, max_hold_bars=4,
+    )
+    assert len(trades) == 1
+    assert trades[0].setup_type == "RANGE_EDGE_REJECTION_RESEARCH"
+    assert trades[0].entry_time == trades[0].signal_time + 900
+    assert trades[0].entry == pytest.approx(candles[220].open)
+    assert seen == [(candles[219].timestamp, "15m")]
