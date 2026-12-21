@@ -17,8 +17,8 @@ def test_exchange_signature_matches_documented_payload():
     assert headers["X-Signature"] == expected
 
 
-@pytest.mark.asyncio
-async def test_exchange_client_honors_bounded_retry_budget():
+def test_exchange_client_honors_bounded_retry_budget():
+    import asyncio
     class Unavailable:
         def __init__(self):
             self.calls = 0
@@ -34,7 +34,7 @@ async def test_exchange_client_honors_bounded_retry_budget():
         http_client=unavailable, max_retries=2, timeout=8.0,
     )
     with pytest.raises(httpx.HTTPStatusError):
-        await client._get("/futures/udf/history", {"symbol": "BTCUSDT"})
+        asyncio.run(client._get("/futures/udf/history", {"symbol": "BTCUSDT"}))
     assert unavailable.calls == 2
 
 
