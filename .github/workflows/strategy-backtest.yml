@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: hamir-strategy-backtest-v3
+  group: hamir-strategy-backtest-v4
   # A newer source snapshot supersedes an older historical run; prevent a stalled
   # request batch from blocking validation of the current strategy.
   cancel-in-progress: true
