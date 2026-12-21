@@ -8,6 +8,7 @@ on:
       - "tests/**"
       - "pyproject.toml"
       - ".github/workflows/research-tests.yml"
+      - ".github/workflows/hsltc-backtest.yml"
 
 permissions:
   contents: read
@@ -22,6 +23,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Validate historical backtest workflow YAML
+        run: ruby -e 'require "yaml"; YAML.load_file(".github/workflows/hsltc-backtest.yml")'
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
