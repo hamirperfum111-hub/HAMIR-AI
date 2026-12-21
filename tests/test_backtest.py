@@ -818,3 +818,34 @@ def test_backtest_history_targets_reject_unsupported_periods():
 
     with pytest.raises(ValueError, match="90 or 120"):
         _backtest_history_targets(365)
+
+
+def test_fixed_r_target_research_uses_stop_first_and_costs():
+    from hamir_ai.backtest import Trade, _fixed_r_target_research
+
+    trade = Trade(
+        symbol="TESTUSDT", side="LONG", score=80, setup_type="TEST",
+        reasons=(), signal_time=1_700_000_000, entry_time=1_700_000_900,
+        entry=100.0, stop=99.0, tp1=102.0, tp2=103.0, tp3=104.0,
+        tp1_outcome="TIME", tp1_net_return_pct=0.0,
+        tp2_outcome="TIME", tp2_net_return_pct=0.0,
+        tp3_outcome="TIME", tp3_net_return_pct=0.0,
+        candle_context=[
+            {"role": "post_entry", "timestamp": 1_700_000_900, "open": 100.0,
+             "high": 100.8, "low": 99.5, "close": 100.6, "volume": 10},
+            {"role": "post_entry", "timestamp": 1_700_001_800, "open": 100.6,
+             "high": 101.2, "low": 98.8, "close": 100.0, "volume": 10},
+        ],
+    )
+    report = _fixed_r_target_research(
+        [trade], horizons=(1, 2), target_rs=(0.5, 1.0),
+    )
+    # First bar reaches 0.5R but not 1R; second bar touches both stop and 1R,
+    # and conservative same-bar handling must count the stop first.
+    first = report["scenarios"]["1"]
+    assert first["0.5"]["tp_hit_count"] == 1
+    assert first["1.0"]["timeout_count"] == 1
+    second = report["scenarios"]["2"]
+    assert second["1.0"]["stop_count"] == 1
+    assert second["1.0"]["tp_hit_count"] == 0
+    assert second["1.0"]["censored_count"] == 0
