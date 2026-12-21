@@ -186,7 +186,7 @@ function candleSvg(candles,signal,liveCandle){
  const prices=displayCandles.flatMap(c=>[c.low,c.high]).concat([Number(signal.entry),Number(signal.stop),Number(signal.tp1),Number(signal.tp2),Number(signal.tp3)]).filter(Number.isFinite);
  let min=Math.min(...prices),max=Math.max(...prices);if(!(max>min)){min*=.999;max*=1.001}
  const y=v=>pad.t+(max-v)/(max-min)*plotH;
- const step=plotW/Math.max(1,candles.length),bodyW=Math.max(2,Math.min(8,step*.58));
+ const step=plotW/Math.max(1,displayCandles.length),bodyW=Math.max(2,Math.min(8,step*.58));
  let svg='<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="نمودار کندل‌های واقعی '+escapeHtml(signal.symbol)+'">';
  for(let i=0;i<4;i++){const gy=pad.t+i*plotH/3;svg+='<line x1="'+pad.l+'" y1="'+gy+'" x2="'+(width-pad.r)+'" y2="'+gy+'" stroke="#ffffff18"/>'}
  const levels=[['TP3',Number(signal.tp3),'#9be9c8'],['TP2',Number(signal.tp2),'#6ee7b7'],['TP1',Number(signal.tp1),'#42d6a0'],['ENTRY',Number(signal.entry),'#e8c477'],['SL',Number(signal.stop),'#ff747c']];
