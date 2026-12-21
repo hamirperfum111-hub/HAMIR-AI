@@ -685,11 +685,13 @@ def _trend_detection_metrics(candles: list[Candle], horizon_bars: int = 4) -> di
         )
         structure_bias = _confirmed_structure_bias(candles, i)
         consensus = ema_bias if ema_bias == structure_bias else "NEUTRAL"
-        adaptive_bias = ema_bias if ema_bias != "NEUTRAL" else (
-            "UP" if _structure_directional_bias(candles[:i + 1]) == "LONG" else (
-                "DOWN" if _structure_directional_bias(candles[:i + 1]) == "SHORT" else "NEUTRAL"
+        if ema_bias != "NEUTRAL":
+            adaptive_bias = ema_bias
+        else:
+            structure_fallback = _structure_directional_bias(candles[:i + 1])
+            adaptive_bias = {"LONG": "UP", "SHORT": "DOWN"}.get(
+                structure_fallback, "NEUTRAL"
             )
-        )
         future_return = (candles[i + horizon_bars].close / close - 1) * 100
         actual = "UP" if future_return > 0.15 else (
             "DOWN" if future_return < -0.15 else "NEUTRAL"
