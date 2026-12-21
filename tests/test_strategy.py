@@ -266,7 +266,7 @@ def test_short_fvg_exact_upper_boundary_touch_invalidates_before_retest():
 def test_directional_bias_uses_structure_when_ema_is_neutral(monkeypatch):
     import hamir_ai.strategy as strategy
 
-    rows = []
+    rows = [(100.0, 100.5, 99.5, 100.1) for _ in range(190)]
     for _ in range(20):
         rows.append((100.0, 100.5, 99.5, 100.1))
     for _ in range(20):
