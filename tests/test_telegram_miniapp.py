@@ -66,3 +66,15 @@ def test_selected_symbols_reject_invalid_contract_names():
         normalize_requested_symbols(["BTCUSDT", "../../secret"])
     with pytest.raises(ValueError):
         normalize_requested_symbols(["BTCUSDT"] * 61)
+
+
+def test_deployed_mini_app_has_aurora_default_and_snowa_alternative():
+    from pathlib import Path
+
+    html = Path("webapp/index.html").read_text(encoding="utf-8")
+    assert '<body data-theme="aurora">' in html
+    assert 'body[data-theme="aurora"] .glass' in html
+    assert "THEME_NAMES={snowa:'اسنوا',aurora:'آرورا'}" in html
+    assert "localStorage.getItem('hamir-sniper-theme')||'aurora'" in html
+    assert 'onclick="toggleTheme()"' in html
+    assert 'پنل اختصاصی' in html
