@@ -26,9 +26,13 @@ class TheTrueTradeClient:
         api_key: str | None = None,
         api_secret: str | None = None,
         http_client: httpx.AsyncClient | None = None,
+        max_retries: int = 5,
     ) -> None:
+        if max_retries < 1:
+            raise ValueError("max_retries must be at least one")
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.max_retries = max_retries
         self.api_key = api_key
         self.api_secret = api_secret
         self._http_client = http_client
@@ -55,7 +59,7 @@ class TheTrueTradeClient:
         query = urlencode([(k, v) for k, v in (params or {}).items() if v is not None])
         uri = f"{path}?{query}" if query else path
         headers = self._headers("GET", uri)
-        for attempt in range(5):
+        for attempt in range(self.max_retries):
             async with self._request_lock:
                 delay = 0.35 - (time.monotonic() - self._last_request_at)
                 if delay > 0:
@@ -71,7 +75,7 @@ class TheTrueTradeClient:
                 finally:
                     self._last_request_at = time.monotonic()
             if response.status_code == 429 or response.status_code in (500, 502, 503, 504):
-                if attempt == 4:
+                if attempt == self.max_retries - 1:
                     response.raise_for_status()
                 retry_after = response.headers.get("Retry-After")
                 try:
