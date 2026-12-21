@@ -414,6 +414,7 @@ async function handlePanelApi(request, env, url) {
         return panelJson({ ok: false, error: "inconsistent_market_candle_response" }, 502);
       }
       const unique = new Map();
+      let liveCandle = null;
       for (let i = 0; i < length; i++) {
         const time = Number(payload.t[i]);
         const open = Number(payload.o[i]), high = Number(payload.h[i]);
@@ -425,15 +426,19 @@ async function handlePanelApi(request, env, url) {
             || high < Math.max(open, close, low) || low > Math.min(open, close, high)) {
           return panelJson({ ok: false, error: "invalid_market_candle_values" }, 502);
         }
-        if (time + interval <= now) unique.set(time, { time, open, high, low, close, volume });
+        const candle = { time, open, high, low, close, volume };
+        if (time + interval <= now) unique.set(time, candle);
+        else if (time <= now && (!liveCandle || time > liveCandle.time)) liveCandle = candle;
       }
       const candles = [...unique.values()].sort((a, b) => a.time - b.time).slice(-countback);
       const gapCount = candles.slice(1).reduce((count, candle, index) =>
         count + (candle.time - candles[index].time === interval ? 0 : 1), 0);
       const last = candles[candles.length - 1];
+      if (liveCandle && last && liveCandle.time <= last.time) liveCandle = null;
       const stale = !last || now - (last.time + interval) > interval * 2;
       return panelJson({
-        ok: true, symbol, resolution, candles, stale, gap_count: gapCount,
+        ok: true, symbol, resolution, candles, live_candle: liveCandle,
+        stale, gap_count: gapCount,
         last_closed_at: last ? last.time + interval : null, updated_at: Date.now(),
       });
     } catch (error) {
