@@ -1,5 +1,7 @@
 # Hamir Sniper
 
+Operational status and acceptance checklist: [docs/OPERATIONALIZATION_PLAN.md](docs/OPERATIONALIZATION_PLAN.md). Current evidence: [docs/VALIDATION_REPORT.md](docs/VALIDATION_REPORT.md).
+
 Read-only crypto futures market scanner foundation for TheTrueTrade.
 
 ## Current status
