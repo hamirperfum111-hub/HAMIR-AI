@@ -1,77 +1,48 @@
-# Hamir Sniper — validation and automatic stop-audit report
+# Hamir Sniper — current validation and operational evidence
 
-**Report generated:** 2026-12-18 13:47:45 UTC  
-**Source workflow:** [HAMIR HSLTC historical backtest](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50308210149)  
-**Source commit:** `7662bb0e10ccf6d53c88fe4f1f890fb285889d10`  
-**Universe:** 10 symbols; 22 signals; no data errors reported.
+**Snapshot date:** 2026-12-21 UTC  
+**Repository:** [HAMIR-AI](https://github.com/hamirperfum111-hub/HAMIR-AI)
 
-## Method and assumptions
+## Current verified system status
 
-- Signal decision at the close of a 15-minute candle; only fully closed 1-hour context candles are visible.
-- Entry at the next 15-minute open with adverse entry slippage.
-- Fee: 6 bps per side; slippage: 3 bps per side.
-- Maximum holding period: 4 x 15-minute bars (about one hour).
-- Stop is prioritized when stop and target are both touched in one OHLC bar.
-- TP1, TP2 and TP3 are independent full-exit scenarios, not a partial-exit portfolio.
-- Returns are unleveraged net price-return approximations. Funding is excluded.
-- OHLC data cannot establish the exact intrabar path.
+- The scheduled market-scan workflow runs every 15 minutes.
+- Latest successful scan: [run 50828826154](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50828826154). It retrieved 71 contracts, successfully read 60 order books, and evaluated 57 spread-eligible symbols.
+- The scan had zero order-book errors, stale candles, quote-refresh failures, invalid final quotes, wide final spreads, or entry rejections. It found **zero strategy candidates**, created no paper records, and published no signal.
+- The same run's forward-paper artifact reported 0 open, 0 TP, 0 SL, 0 TIME, and no closed trades.
+- Cloudflare Worker deployment and Telegram webhook registration passed in [run 50778889244](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50778889244). This verifies deployment and webhook registration, not a complete user interaction from every Telegram account.
+- The Telegram Mini App is deployed from `webapp/`. Aurora/Snowa support was added to that deployed directory in PR #42; its pull-request tests passed and the merge triggered a new Pages deployment. Verify that deployment before treating the visual update as live.
 
-## Aggregate results
+## Latest completed historical backtest
 
-| Scenario | TP hits | Stop losses | Time exits | Net expectancy / trade | Profit factor | Max drawdown |
+Source: [run 50820182832](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50820182832), artifact generated 2026-12-21 14:26 UTC. This run covered **11 symbols**, not 60.
+
+Assumptions: 15m decision close; only closed 30m/1h context; next 15m open with adverse slippage; 6 bps fee and 3 bps slippage per side; four 15m bars maximum holding; stop-first same-bar handling; funding excluded; cross-symbol concurrency, margin and portfolio sizing not modeled.
+
+| Engine / scenario | Trades | TP1 | SL | TIME | Net expectancy / trade | PF |
 |---|---:|---:|---:|---:|---:|---:|
-| TP1 | 2 | 2 | 18 | +0.0616% | 1.240 | 2.841% |
-| TP2 | 1 | 2 | 19 | +0.0770% | 1.300 | 2.841% |
-| TP3 | 0 | 2 | 20 | +0.0746% | 1.291 | 2.841% |
+| Production HSLTC baseline | 2 | 0 | 0 | 2 | -0.0718% | 0.708 |
+| 15m structure-pullback research | 196 | 11 | 47 | 138 | -0.2976% | 0.472 |
+| 5m impulse research | 39 | 8 | 22 | 9 | -0.2386% | 0.616 |
 
-The aggregate in-sample result is not sufficient to approve the strategy. The chronological holdout is the decisive caution:
+The production sample is far too small to estimate an edge. Both research engines were negative on the full sample and remain research-only.
 
-| Split | Signals | TP1 hits | Stops | Time exits | TP1 expectancy | Profit factor |
-|---|---:|---:|---:|---:|---:|---:|
-| In-sample (first 70%) | 15 | 1 | 2 | 12 | +0.1146% | 1.440 |
-| Out-of-sample (latest 30%) | 7 | 1 | 0 | 6 | -0.0521% | 0.790 |
+## Expanded-universe backtest
 
-The OOS sample is small, but its negative expectancy and sub-1 profit factor mean the strategy has **not** passed the release gate. Zero OOS stops does not mean the strategy is profitable: six of seven OOS trades timed out, and time exits can lose money.
+The selector now requests up to the top 60 eligible contracts after order-book and spread filters. [Run 50826309075](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50826309075) was processing its historical data step at the last status check and had no artifact. [Run 50829623841](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50829623841) remained pending behind the serialized strategy-backtest concurrency group. Do not claim a 60-symbol result until an artifact reports actual `universe_coverage.symbols_backtested`.
 
-## Automatic stop audit
+## Release decision
 
-The audit processed both stop-loss cases:
+**NOT APPROVED for public signal publication.** The completed baseline had only two trades and negative net expectancy; the research alternatives were negative on their full samples; the forward-paper ledger had no candidate sample.
 
-### ETHUSDT SHORT — immediate adverse invalidation
-
-- Stop distance: 0.204549%.
-- Exit after 1 bar.
-- MAE before exit: 0.50625%; MFE: 0.04389%.
-- MFE/R: 0.2146; MAE/R: 2.475.
-- No gap stop and no same-bar target collision.
-- Provisional next checks: entry timing, FVG midpoint retest rejection, trigger-candle range and stop buffer.
-- Review flags: tight stop (<=0.25%) and adverse excursion above 1R.
-
-### DOGEUSDT SHORT — favorable move then reversal
-
-- Stop distance: 0.616562%.
-- Exit after 4 bars.
-- MAE before exit: 1.09401%; MFE: 0.53654%.
-- MFE/R: 0.8702; MAE/R: 1.7744.
-- No gap stop and no same-bar target collision.
-- Provisional next checks: continuation failure, nearby liquidity, and controlled tests of time/partial-exit rules.
-- Review flag: adverse excursion above 1R.
-
-These are evidence-based classifications, not proven causal root causes. Two observations are not enough to justify widening stops or changing exits. The automatic audit deliberately does not mutate strategy parameters.
-
-## Current release decision
-
-**NOT APPROVED for live signal publication.**
-
-The active candidate remains the trend-aligned 1h EMA50/EMA200 context plus 15m liquidity sweep, displacement, FVG and midpoint retest/rejection. The previously tested momentum and countertrend branches remain disabled for candidate signal generation pending independent validation.
-
-Required before approval:
-1. More independent chronological and rolling walk-forward periods.
-2. Forward paper observations with persistent trade state and realistic fees, slippage, spread and funding.
-3. Review every stop and every TIME exit, with separate root-cause evidence.
-4. Demonstrate robust positive OOS expectancy and profit factor above 1 across enough trades and market regimes.
-5. Keep exchange order execution disabled; this repository is a signal/research system, not an execution engine.
+Required before opening the public signal gate:
+1. Complete the expanded-universe report and verify actual coverage, data errors and per-symbol results.
+2. Develop independent setup engines and route them only by a causal, testable regime classifier.
+3. Compare engines with identical data, fees, slippage, funding assumptions and entry/exit conventions.
+4. Use rolling walk-forward plus a final untouched chronological holdout; declare sample and risk thresholds before inspecting results.
+5. Forward-paper test accepted candidates with persistent deduplication, fresh bid/ask checks, and complete TP/SL/TIME outcome tracking.
+6. Verify no-lookahead, entry freshness, spread, drift, target ordering and conflict handling.
+7. Only then consider enabling channel publication. Exchange order execution remains disabled for this project scope.
 
 ## Operational boundary
 
-The historical backtest and automatic stop audit run in GitHub Actions and upload JSON artifacts. This does **not** provide a continuously running paper-trade monitor. Persistent forward tracking still requires a deployed long-running worker and durable storage. The Telegram bot and Mini App are not evidence of such deployment.
+A green infrastructure workflow is not evidence that the strategy is profitable or that public signals are enabled. Scheduled paper checks are active, but the latest scan produced no candidate and therefore no paper trade.
