@@ -261,12 +261,16 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     gold_symbols = {c.market_symbol for c in selected} & {"XAUUSDT", "PAXGUSDT"}
     gold_calendar_events: list[dict] = []
     gold_calendar_failed = False
-    if gold_symbols and os.getenv("TRADING_ECONOMICS_API_KEY", "").strip():
-        try:
-            gold_calendar_events = await fetch_gold_calendar()
-        except Exception:
-            log.exception("Gold macro calendar unavailable; gold entries fail closed this scan")
+    if gold_symbols:
+        if not os.getenv("TRADING_ECONOMICS_API_KEY", "").strip():
+            log.error("Gold macro calendar API key missing; gold entries fail closed this scan")
             gold_calendar_failed = True
+        else:
+            try:
+                gold_calendar_events = await fetch_gold_calendar()
+            except Exception:
+                log.exception("Gold macro calendar unavailable; gold entries fail closed this scan")
+                gold_calendar_failed = True
 
     rejection_counts: dict[str, int] = {}
 
@@ -308,7 +312,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         diagnostics: list[str] = []
         macro = None
         is_gold = contract.market_symbol in {"XAUUSDT", "PAXGUSDT"}
-        if is_gold and os.getenv("TRADING_ECONOMICS_API_KEY", "").strip():
+        if is_gold:
             if gold_calendar_failed:
                 rejection_counts["GOLD_MACRO_CALENDAR_UNAVAILABLE"] = rejection_counts.get("GOLD_MACRO_CALENDAR_UNAVAILABLE", 0) + 1
                 return None

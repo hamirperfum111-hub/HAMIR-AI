@@ -145,7 +145,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
-          TELEGRAM_NEWS_ENABLED: ${{ secrets.TELEGRAM_NEWS_ENABLED }}
+          TELEGRAM_NEWS_ENABLED: "true"
           TRADING_ECONOMICS_API_KEY: ${{ secrets.TRADING_ECONOMICS_API_KEY }}
         run: |
           if [ "$TELEGRAM_NEWS_ENABLED" = "true" ]; then
