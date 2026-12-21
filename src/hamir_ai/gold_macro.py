@@ -256,7 +256,8 @@ def _official_event(
 
 
 def _parse_bls_ics(payload: str) -> list[dict]:
-    unfolded = re.sub(r"\r?\n[ \t]", "", payload)
+    normalized = payload.replace("\r\n", "\n").replace("\r", "\n")
+    unfolded = re.sub(r"\n[ \t]", "", normalized)
     events: list[dict] = []
     for block in re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT", unfolded, flags=re.S):
         summary_match = re.search(r"(?m)^SUMMARY(?:;[^:]*)?:(.+)$", block)
