@@ -141,7 +141,8 @@ jobs:
             hamir-sniper-published-signals-
 
       - name: Publish official gold news independently
-        if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
+        # Also exercise initial enablement on deployments; persistent deduplication prevents repeat posts.
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
