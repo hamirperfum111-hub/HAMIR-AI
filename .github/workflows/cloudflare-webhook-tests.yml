@@ -32,6 +32,6 @@ jobs:
       - name: Validate market scan workflow YAML
         run: ruby -e 'require "yaml"; YAML.load_file(".github/workflows/hamir-scan.yml")'
       - name: Validate dispatch smoke workflow YAML
-        run: ruby -e 'require "yaml"; YAML.load_file(".github/workflows/dispatch-smoke.yml')
+        run: ruby -e 'require "yaml"; YAML.load_file(".github/workflows/dispatch-smoke.yml")'
       - name: Run webhook unit tests
         run: node --test cloudflare/worker.test.mjs
