@@ -8,24 +8,24 @@ Snapshot: 21 December 2026. Only verified workflow results and artifacts are rep
 - The Mini App is deployed from webapp/; Aurora is default and Snowa remains selectable.
 - The signal chart shows Entry, SL, TP1, TP2 and TP3.
 - PR #57 adds a provisional current candle for chart display only. Closed bars remain separate and are the only candles used for strategy/backtest decisions.
-- Deployment run 50841383754 passed the authenticated candle smoke test: 80 closed BTCUSDT 15m candles, zero gaps.
+- Deployment run 50844231335 passed the authenticated candle smoke test: 80 closed BTCUSDT 15m candles, zero gaps. The webhook registration and path checks also passed.
 
 ## Telegram channel publishing
 - The public channel target is @Hamir_Ai_signal.
-- Deployment run 50841383754 deployed the Worker, registered the webhook and passed the candle API smoke test.
+- Deployment run 50844231335 deployed the Worker, registered the webhook and passed the candle API smoke test.
 - The read-only getChatMember check reports member list is inaccessible; bot channel-admin/posting permission is therefore NOT verified.
 - PR #65 adds a preflight: gold-news and signal publishing are skipped until the bot is an administrator/creator with posting permission. The Worker deployment and paper scan remain operational.
 - Required user action: add @Gold_signal_Hai_Bot as channel administrator with permission to post in @Hamir_Ai_signal.
 - Public trading-signal approval remains locked independently of channel permission.
 
 ## Latest scheduled paper scan
-Run 50839384754 completed successfully:
+Run 50856844704 completed successfully:
 - 71 TheTrueTrade contracts returned.
 - 60 order books usable.
-- 55 symbols passed spread eligibility and were evaluated.
+- 56 symbols passed spread eligibility and were evaluated.
 - Zero order-book errors, stale candles, quote-refresh failures or final-entry rejections.
-- Zero strategy candidates and zero paper trades.
-- Main rejection families: 30m sweep without qualifying displacement (33), 15m displacement without valid FVG (29), 15m sweep without qualifying displacement (9), no 15m liquidity sweep (6), and 30m FVG without current midpoint rejection (6).
+- Zero strategy candidates and zero paper trades; 54 strategy rejections were recorded.
+- Main rejection families: 30m sweep without qualifying displacement (35), 15m displacement without valid FVG (29), no 15m liquidity sweep (8), 15m sweep without qualifying displacement (8), and 30m FVG filled before a valid retest (6).
 
 This points to setup criteria, not a market-data outage. The scanner must not invent a signal to increase frequency.
 
@@ -53,10 +53,33 @@ A preliminary offline replay of the adaptive time-exit hypothesis on the 25 stri
 
 All baseline results are research evidence, not proof of a profitable edge. The drawdown metric is a sequential-trade proxy, funding is excluded, and the historical model does not simulate portfolio concurrency/margin.
 
-### Enhanced research run
+### Enhanced research run — completed 50843729901
 
-Run 50843729901 is processing the same eligible universe with PR #60's isolated relaxed-HSLTC profile, adaptive time-exit reporting and separate GOLD/SILVER grouping, plus PR #63's per-request semaphore (three in-flight history requests), 500ms request pacing and 60-minute timeout. Its artifact is not yet available.
+The run completed successfully with 56 eligible symbols from the top-volume 60; all 56 were backtested and no eligible symbol was omitted. It included relaxed-HSLTC, adaptive time-exit, Structure Pullback and Range-edge Rejection research. Baseline assumptions remained 6 bps fee and 3 bps slippage per side, next-bar-open entry, 15m decision close, stop-first same-bar handling, funding excluded and no portfolio concurrency/margin model.
 
+| Research profile | Trades | TP1 | SL | TIME / early exit | Net expectancy | PF |
+|---|---:|---:|---:|---:|---:|---:|
+| Strict HSLTC baseline | 27 | 0 | 1 | 26 | -0.0925% | 0.717 |
+| Relaxed HSLTC | 29 | 0 | 1 | 28 | -0.1043% | 0.677 |
+| Structure Pullback | 1,082 | 47 | 200 | 835 | -0.2429% | 0.534 |
+| Range-edge Rejection | 1,515 | 96 | 707 | 712 | -0.1783% | 0.572 |
+
+Chronological holdout:
+- Strict HSLTC: 9 trades, 0 TP1, 1 SL, 8 TIME; expectancy -0.0036%, PF 0.989.
+- Relaxed HSLTC: 9 trades, 0 TP1, 1 SL, 8 TIME; expectancy -0.0036%, PF 0.989.
+- Structure Pullback: 320 trades; expectancy -0.1821%, PF 0.599.
+- Range-edge Rejection: 475 trades; expectancy -0.1554%, PF 0.641.
+
+Exit sensitivity is not a production change:
+- Strict HSLTC 16-bar hold: full sample 27 trades, 3 TP1, 7 SL, 17 TIME; expectancy -0.0798%, PF 0.864.
+- Same 16-bar scenario in the 9-trade holdout: 2 TP1, 3 SL, 4 TIME; expectancy +0.2503%, PF 1.472. The holdout is too small and the full sample is still negative.
+- Adaptive exit rule: 27 trades, 2 TP, 4 SL, 10 early exits and 11 max-hold exits; expectancy -0.1263%, PF 0.752. The 9-trade holdout was also negative (-0.131%, PF 0.754).
+
+No independent engine passed the release gate. The relaxed thresholds do not solve the expectancy problem; extending the holding period is only a hypothesis requiring a larger sample and forward-paper test.
+
+### 120-day validation
+
+PR #70 adds a validated 90/120-day history selector and a 90-minute workflow timeout. Its merge triggered run 50864470746 against the latest main commit. This run is the next required evidence step; no result is assumed until its artifact is uploaded and inspected.
 ## Gold news and macro calendar
 - Official Federal Reserve and BLS RSS endpoints returned HTTP 200 in the publisher smoke checks.
 - No qualifying gold-relevant item was present in the last checked window, so the publisher correctly sent zero messages.
