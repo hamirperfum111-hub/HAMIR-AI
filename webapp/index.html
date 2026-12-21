@@ -182,16 +182,16 @@ function levelChart(s){const rows=[["SL",Number(s.stop),"red"],["Entry",Number(s
 function candleSvg(candles,signal){
  if(!Array.isArray(candles)||candles.length<5)return '<div class="empty">برای رسم نمودار، کندل بسته‌شده کافی دریافت نشد.</div>';
  const width=720,height=270,pad={l:18,r:76,t:14,b:20},plotW=width-pad.l-pad.r,plotH=height-pad.t-pad.b;
- const prices=candles.flatMap(c=>[c.low,c.high]).concat([Number(signal.entry),Number(signal.stop),Number(signal.tp1)]).filter(Number.isFinite);
+ const prices=candles.flatMap(c=>[c.low,c.high]).concat([Number(signal.entry),Number(signal.stop),Number(signal.tp1),Number(signal.tp2),Number(signal.tp3)]).filter(Number.isFinite);
  let min=Math.min(...prices),max=Math.max(...prices);if(!(max>min)){min*=.999;max*=1.001}
  const y=v=>pad.t+(max-v)/(max-min)*plotH;
  const step=plotW/Math.max(1,candles.length),bodyW=Math.max(2,Math.min(8,step*.58));
  let svg='<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="نمودار کندل‌های واقعی '+escapeHtml(signal.symbol)+'">';
  for(let i=0;i<4;i++){const gy=pad.t+i*plotH/3;svg+='<line x1="'+pad.l+'" y1="'+gy+'" x2="'+(width-pad.r)+'" y2="'+gy+'" stroke="#ffffff18"/>'}
- const levels=[['TP1',Number(signal.tp1),'#42d6a0'],['ENTRY',Number(signal.entry),'#e8c477'],['SL',Number(signal.stop),'#ff747c']];
+ const levels=[['TP3',Number(signal.tp3),'#9be9c8'],['TP2',Number(signal.tp2),'#6ee7b7'],['TP1',Number(signal.tp1),'#42d6a0'],['ENTRY',Number(signal.entry),'#e8c477'],['SL',Number(signal.stop),'#ff747c']];
  for(const [label,value,color] of levels){const ly=y(value);svg+='<line x1="'+pad.l+'" y1="'+ly+'" x2="'+(width-pad.r+5)+'" y2="'+ly+'" stroke="'+color+'" stroke-width="1.5" stroke-dasharray="6 4"/><text x="'+(width-6)+'" y="'+(ly-4)+'" fill="'+color+'" text-anchor="end" font-size="11">'+label+'</text>'}
  candles.forEach((c,i)=>{const x=pad.l+(i+.5)*step,up=c.close>=c.open,color=up?'#42d6a0':'#ff747c',top=y(Math.max(c.open,c.close)),bottom=y(Math.min(c.open,c.close)),bh=Math.max(2,bottom-top);svg+='<line x1="'+x+'" y1="'+y(c.high)+'" x2="'+x+'" y2="'+y(c.low)+'" stroke="'+color+'" stroke-width="1.4"/><rect x="'+(x-bodyW/2)+'" y="'+top+'" width="'+bodyW+'" height="'+bh+'" rx="1" fill="'+color+'" opacity=".9"/>'});
- svg+='</svg><div class="chart-meta"><span>کندل‌های بسته‌شده · '+candles.length+' عدد · '+escapeHtml(signal.symbol)+'</span><span>خط ورود زرد · حدضرر قرمز · TP1 سبز</span></div>';
+ svg+='</svg><div class="chart-meta"><span>کندل‌های بسته‌شده · '+candles.length+' عدد · '+escapeHtml(signal.symbol)+'</span><span>خط ورود زرد · حدضرر قرمز · TP1/TP2/TP3 سبز</span></div>';
  return svg;
 }
 async function loadSignalCandles(signal){
