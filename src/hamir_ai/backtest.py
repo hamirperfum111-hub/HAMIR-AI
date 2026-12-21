@@ -1087,6 +1087,86 @@ def _holding_horizon_research(trades: list[Trade]) -> dict:
     }
 
 
+def _fixed_r_target_metrics(
+    trades: list[Trade], *, horizon: int, target_r: float,
+    fee_bps: float = 6.0, slippage_bps: float = 3.0,
+) -> dict:
+    scenarios = []
+    for trade in trades:
+        risk = abs(trade.entry - trade.stop)
+        if risk <= 0 or trade.side not in {"LONG", "SHORT"}:
+            continue
+        direction = 1 if trade.side == "LONG" else -1
+        target = trade.entry + direction * target_r * risk
+        rows = [row for row in trade.candle_context if row.get("role") == "post_entry"]
+        bars = [
+            Candle(
+                timestamp=int(row["timestamp"]), open=float(row["open"]),
+                high=float(row["high"]), low=float(row["low"]),
+                close=float(row["close"]), volume=float(row.get("volume", 0)),
+            )
+            for row in rows[:horizon]
+        ]
+        if not bars:
+            continue
+        scenarios.append(_simulate_target_details(
+            bars, 0, trade.side, trade.entry, trade.stop, target,
+            fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=horizon,
+        ))
+    complete = [item for item in scenarios if item["outcome"] != "CENSORED"]
+    if not complete:
+        return {
+            "trades": 0, "censored_count": len(scenarios),
+            "message": "No complete fixed-R target observations.",
+        }
+    returns = [float(item["net_return_pct"]) for item in complete]
+    winners = [value for value in returns if value > 0]
+    losers = [value for value in returns if value < 0]
+    equity = peak = 1.0
+    max_dd = 0.0
+    for value in returns:
+        equity *= 1.0 + value / 100.0
+        peak = max(peak, equity)
+        if peak > 0:
+            max_dd = max(max_dd, (peak - equity) / peak * 100.0)
+    outcomes = [item["outcome"] for item in complete]
+    return {
+        "trades": len(complete),
+        "censored_count": len(scenarios) - len(complete),
+        "tp_hit_count": outcomes.count("TP"),
+        "stop_count": outcomes.count("SL"),
+        "timeout_count": outcomes.count("TIME"),
+        "target_hit_rate_pct": round(100 * outcomes.count("TP") / len(complete), 2),
+        "net_expectancy_pct_per_trade": round(sum(returns) / len(returns), 4),
+        "profit_factor": round(sum(winners) / abs(sum(losers)), 3) if losers and sum(losers) else None,
+        "max_drawdown_pct": round(max_dd, 3),
+        "drawdown_is_sequential_trade_proxy": True,
+    }
+
+
+def _fixed_r_target_research(
+    trades: list[Trade], *, horizons: tuple[int, ...] = (4, 8, 12, 16),
+    target_rs: tuple[float, ...] = (0.5, 0.65, 0.75, 1.0, 1.25, 1.5),
+) -> dict:
+    return {
+        "status": "RESEARCH_ONLY_NOT_LIVE",
+        "method": (
+            "Independent full-exit fixed-R target scenarios; next-bar entry uses the "
+            "recorded executable fill; stop-first OHLC handling; 6 bps fee and 3 bps "
+            "adverse exit slippage per side; no partial exits or portfolio concurrency."
+        ),
+        "scenarios": {
+            str(horizon): {
+                str(target_r): _fixed_r_target_metrics(
+                    trades, horizon=horizon, target_r=target_r,
+                )
+                for target_r in target_rs
+            }
+            for horizon in horizons
+        },
+    }
+
+
 def _adaptive_exit_research(trades: list[Trade]) -> dict:
     all_scenarios = [t.adaptive_exit_scenario for t in trades if t.adaptive_exit_scenario]
     censored = [item for item in all_scenarios if item.get("outcome") == "CENSORED"]
@@ -1151,6 +1231,7 @@ def metrics(trades: list[Trade]) -> dict:
         "timeout_diagnostics": _timeout_diagnostics(ordered),
         "holding_horizon_research": _holding_horizon_research(ordered),
         "adaptive_exit_research": _adaptive_exit_research(ordered),
+        "fixed_r_target_research": _fixed_r_target_research(ordered),
         "adaptive_exit_by_symbol": {key: _adaptive_exit_research(group) for key, group in _group_trades(ordered, "symbol").items()},
         "adaptive_exit_by_direction": {key: _adaptive_exit_research(group) for key, group in _group_trades(ordered, "side").items()},
         "adaptive_exit_by_timeframe": {key: _adaptive_exit_research(group) for key, group in _group_trades(ordered, "timeframe").items()},
@@ -1168,7 +1249,9 @@ def metrics(trades: list[Trade]) -> dict:
             "in_sample_holding_horizon_research": _holding_horizon_research(in_sample),
             "out_of_sample_holding_horizon_research": _holding_horizon_research(out_of_sample),
             "in_sample_adaptive_exit_research": _adaptive_exit_research(in_sample),
+            "in_sample_fixed_r_target_research": _fixed_r_target_research(in_sample),
             "out_of_sample_adaptive_exit_research": _adaptive_exit_research(out_of_sample),
+            "out_of_sample_fixed_r_target_research": _fixed_r_target_research(out_of_sample),
             "out_of_sample_adaptive_exit_by_symbol": {key: _adaptive_exit_research(group) for key, group in _group_trades(out_of_sample, "symbol").items()},
             "out_of_sample_adaptive_exit_by_direction": {key: _adaptive_exit_research(group) for key, group in _group_trades(out_of_sample, "side").items()},
             "out_of_sample_adaptive_exit_by_timeframe": {key: _adaptive_exit_research(group) for key, group in _group_trades(out_of_sample, "timeframe").items()},
