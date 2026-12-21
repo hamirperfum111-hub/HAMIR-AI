@@ -259,7 +259,7 @@ jobs:
           });
           if (response.status !== 204) {
             const details = await response.text();
-            throw new Error("GitHub read-only scan dispatch failed: " + response.status + " " + details.slice(0, 300));
+            throw new Error("GitHub dispatch smoke test failed: " + response.status + " " + details.slice(0, 300));
           }
           console.log("GitHub Actions accepted the no-side-effect dispatch smoke test.");
           NODE
