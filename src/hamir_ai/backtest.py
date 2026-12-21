@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc, evaluate_5m_impulse_research, evaluate_structure_pullback_research, _directional_bias, _valid_series
+from hamir_ai.strategy import evaluate_hsltc, evaluate_5m_impulse_research, evaluate_structure_pullback_research, _directional_bias, _structure_directional_bias, _valid_series
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 
@@ -675,7 +675,7 @@ def _trend_detection_metrics(candles: list[Candle], horizon_bars: int = 4) -> di
     # Predictions use only candles available at index i; future bars are labels only.
     if len(candles) < 205 + horizon_bars:
         return {"samples": 0, "message": "Insufficient 1h history for trend validation."}
-    predictions = {"EMA": [], "STRUCTURE": [], "CONSENSUS": []}
+    predictions = {"EMA": [], "STRUCTURE": [], "CONSENSUS": [], "EMA_STRUCTURE_FALLBACK": []}
     labels: list[str] = []
     for i in range(200, len(candles) - horizon_bars):
         history = [c.close for c in candles[max(0, i - 499):i + 1]]
@@ -685,6 +685,11 @@ def _trend_detection_metrics(candles: list[Candle], horizon_bars: int = 4) -> di
         )
         structure_bias = _confirmed_structure_bias(candles, i)
         consensus = ema_bias if ema_bias == structure_bias else "NEUTRAL"
+        adaptive_bias = ema_bias if ema_bias != "NEUTRAL" else (
+            "UP" if _structure_directional_bias(candles[:i + 1]) == "LONG" else (
+                "DOWN" if _structure_directional_bias(candles[:i + 1]) == "SHORT" else "NEUTRAL"
+            )
+        )
         future_return = (candles[i + horizon_bars].close / close - 1) * 100
         actual = "UP" if future_return > 0.15 else (
             "DOWN" if future_return < -0.15 else "NEUTRAL"
@@ -692,6 +697,7 @@ def _trend_detection_metrics(candles: list[Candle], horizon_bars: int = 4) -> di
         predictions["EMA"].append(ema_bias)
         predictions["STRUCTURE"].append(structure_bias)
         predictions["CONSENSUS"].append(consensus)
+        predictions["EMA_STRUCTURE_FALLBACK"].append(adaptive_bias)
         labels.append(actual)
     classifiers = {
         name: _score_trend_predictions(values, labels)
@@ -731,7 +737,7 @@ def _trend_report_by_group(items: dict[str, list[Candle]]) -> dict:
             * (r["directional_accuracy_pct"] or 0) / 100
         ) for r in valid)
         classifier_groups = {}
-        for classifier in ("EMA", "STRUCTURE", "CONSENSUS"):
+        for classifier in ("EMA", "STRUCTURE", "CONSENSUS", "EMA_STRUCTURE_FALLBACK"):
             classifier_groups[classifier] = {}
             for period in ("all", "in_sample", "out_of_sample"):
                 reports_with = [
