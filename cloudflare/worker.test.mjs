@@ -501,7 +501,7 @@ test("internal paper ledger sync stores stop reason and R excursion metrics", as
   assert.deepEqual(await response.json(), { ok: true, synced: 1 });
   assert.match(e.UPDATES.sql[0], /bars_held,last_processed_time,stop_gap/);
   assert.match(e.UPDATES.sql[0], /max_favorable_r,max_adverse_r,stop_reason/);
-  assert.equal(e.UPDATES.bindings[0][14], 456);
+  assert.equal(e.UPDATES.bindings[0][15], 456);
   assert.equal(e.UPDATES.bindings[0][18], 0.3);
   assert.equal(e.UPDATES.bindings[0][19], 1.1);
   assert.equal(e.UPDATES.bindings[0][20], "ORDINARY_STOP_TOUCH");
