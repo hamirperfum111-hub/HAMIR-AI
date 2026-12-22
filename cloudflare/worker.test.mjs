@@ -4,12 +4,12 @@ import { createHmac } from "node:crypto";
 import worker from "./worker.js";
 
 class FakeD1 {
-  constructor() { this.values = new Map(); this.sql = []; this.bindings = []; this.scanLimits = new Map(); }
+  constructor() { this.values = new Map(); this.sql = []; this.bindings = []; this.scanLimits = new Map(); this.paperSignals = []; }
   prepare(sql) {
     const db = this;
     db.sql.push(sql);
     return {
-      async all() { return { results: [] }; },
+      async all() { return { results: sql.includes("FROM paper_signals") ? db.paperSignals : [] }; },
       async first() { return {}; },
       bind(...values) {
         db.bindings.push(values);
@@ -380,11 +380,31 @@ test("internal panel ledger sync accepts validated paper records", async () => {
       setup_type: "SWEEP_FVG", signal_time: 900, entry: 100, stop: 99,
       tp1: 101, tp2: 102, tp3: 103, status: "OPEN",
       exit_time: null, exit_price: null, net_return_pct: null,
-      bars_held: 0, stop_gap: 0, same_bar_collision: 0,
+      bars_held: 0, last_processed_time: 899, stop_gap: 0, same_bar_collision: 0,
     }] }),
   }), e);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true, synced: 1 });
+});
+
+test("internal paper ledger restore requires the internal token and returns durable records", async () => {
+  const e = env();
+  e.UPDATES.paperSignals = [{
+    signal_id: "BTCUSDT:LONG:900", symbol: "BTCUSDT", side: "LONG",
+    setup_type: "SWEEP_FVG", signal_time: 900, entry: 100, stop: 99,
+    tp1: 101, tp2: 102, tp3: 103, status: "OPEN", bars_held: 2,
+    last_processed_time: 1800, stop_gap: 0, same_bar_collision: 0,
+    max_favorable_r: 0.4, max_adverse_r: 0.2,
+  }];
+  const denied = await worker.fetch(new Request("https://worker.example/internal/paper-ledger"), e);
+  assert.equal(denied.status, 401);
+  const response = await worker.fetch(new Request("https://worker.example/internal/paper-ledger", {
+    headers: { "X-Hamir-Internal-Token": "test-webhook-secret" },
+  }), e);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.ok, true);
+  assert.equal(result.signals[0].last_processed_time, 1800);
 });
 
 test("internal panel ledger sync rejects malformed signal records", async () => {
@@ -471,7 +491,7 @@ test("internal paper ledger sync stores stop reason and R excursion metrics", as
         symbol: "BTCUSDT", side: "SHORT", setup_type: "SWEEP_FVG",
         signal_time: 123, entry: 100, stop: 101, tp1: 99, tp2: 98, tp3: 97,
         status: "SL", exit_time: 456, exit_price: 101, net_return_pct: -1.2,
-        bars_held: 2, stop_gap: 0, same_bar_collision: 0,
+        bars_held: 2, last_processed_time: 456, stop_gap: 0, same_bar_collision: 0,
         max_favorable_r: 0.3, max_adverse_r: 1.1,
         stop_reason: "ORDINARY_STOP_TOUCH",
       }],
@@ -479,10 +499,12 @@ test("internal paper ledger sync stores stop reason and R excursion metrics", as
   }), e);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true, synced: 1 });
+  assert.match(e.UPDATES.sql[0], /bars_held,last_processed_time,stop_gap/);
   assert.match(e.UPDATES.sql[0], /max_favorable_r,max_adverse_r,stop_reason/);
-  assert.equal(e.UPDATES.bindings[0][17], 0.3);
-  assert.equal(e.UPDATES.bindings[0][18], 1.1);
-  assert.equal(e.UPDATES.bindings[0][19], "ORDINARY_STOP_TOUCH");
+  assert.equal(e.UPDATES.bindings[0][14], 456);
+  assert.equal(e.UPDATES.bindings[0][18], 0.3);
+  assert.equal(e.UPDATES.bindings[0][19], 1.1);
+  assert.equal(e.UPDATES.bindings[0][20], "ORDINARY_STOP_TOUCH");
 });
 
 
