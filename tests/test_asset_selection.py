@@ -31,12 +31,12 @@ def test_rank_contracts_does_not_drop_contracts_with_missing_optional_features()
 
 def test_basis_is_separate_alpha_rank_not_mixed_into_quality_score():
     contracts = [
-        Contract(ticker_id="PREMIUM", last_price=101, mark_price=101, index_price=100,
-                 bid=101 * 0.9999, ask=101 * 1.0001, target_volume=1000),
-        Contract(ticker_id="DISCOUNT", last_price=99, mark_price=99, index_price=100,
-                 bid=99 * 0.9999, ask=99 * 1.0001, target_volume=1000),
+        Contract(ticker_id="PREMIUM", last_price=100, mark_price=101, index_price=100,
+                 bid=99.99, ask=100.01, target_volume=1000),
+        Contract(ticker_id="DISCOUNT", last_price=100, mark_price=99, index_price=100,
+                 bid=99.99, ask=100.01, target_volume=1000),
         Contract(ticker_id="PAR", last_price=100, mark_price=100, index_price=100,
-                 bid=100 * 0.9999, ask=100 * 1.0001, target_volume=1000),
+                 bid=99.99, ask=100.01, target_volume=1000),
     ]
     ranked = {item.contract.ticker_id: item for item in rank_contracts(contracts)}
     assert ranked["PREMIUM"].basis_pct == 1.0
