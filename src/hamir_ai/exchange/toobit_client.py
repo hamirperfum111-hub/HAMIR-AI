@@ -129,10 +129,21 @@ class ToobitClient:
                     return rows
         raise ValueError("Toobit response does not contain a recognized row list")
 
+    async def get_market_stats(self) -> list[dict[str, Any]]:
+        """Return Toobit's 24h contract ticker rows, including quote volume."""
+        return self._rows(await self._get("/quote/v1/contract/ticker/24hr"))
+
     async def get_contracts(self) -> list[Contract]:
-        payload = await self._get("/api/v1/exchangeInfo")
+        payload, stats = await asyncio.gather(
+            self._get("/api/v1/exchangeInfo"),
+            self.get_market_stats(),
+        )
         if not isinstance(payload, dict) or not isinstance(payload.get("contracts"), list):
             raise ValueError("Toobit exchangeInfo has no contracts list")
+        stats_by_symbol = {
+            str(row.get("s") or row.get("symbol") or "").upper(): row
+            for row in stats
+        }
         contracts: list[Contract] = []
         for row in payload["contracts"]:
             if not isinstance(row, dict):
@@ -148,12 +159,20 @@ class ToobitClient:
             try:
                 canonical = self.canonical_symbol(symbol)
                 base = str(row.get("underlying") or symbol.split("-", 1)[0]).upper()
+                ticker = stats_by_symbol.get(symbol, {})
                 contracts.append(Contract(
                     ticker_id=canonical,
                     symbol=symbol,
                     base_currency=base,
                     target_currency="USDT",
                     product_type="USDT-M",
+                    last_price=ticker.get("c"),
+                    base_volume=ticker.get("v"),
+                    target_volume=ticker.get("qv"),
+                    bid=ticker.get("b"),
+                    ask=ticker.get("a"),
+                    high=ticker.get("h"),
+                    low=ticker.get("l"),
                 ))
             except (TypeError, ValueError):
                 continue
