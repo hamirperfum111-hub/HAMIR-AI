@@ -270,6 +270,15 @@ async function verifyTelegramInitData(initData, botToken) {
 
 async function handlePanelApi(request, env, url) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: panelHeaders() });
+  if (url.pathname === "/internal/paper-ledger" && request.method === "GET") {
+    const expected = String(env.WEBHOOK_SECRET || "");
+    const supplied = request.headers.get("X-Hamir-Internal-Token") || "";
+    if (!expected || supplied !== expected) return panelJson({ ok: false, error: "unauthorized" }, 401);
+    const result = await env.UPDATES.prepare(
+      "SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,last_processed_time,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason FROM paper_signals ORDER BY signal_time DESC LIMIT 10000"
+    ).all();
+    return panelJson({ ok: true, signals: result.results || [] });
+  }
   if (url.pathname === "/internal/paper-ledger" && request.method === "POST") {
     const expected = String(env.WEBHOOK_SECRET || "");
     const supplied = request.headers.get("X-Hamir-Internal-Token") || "";
@@ -291,6 +300,7 @@ async function handlePanelApi(request, env, url) {
         && ["LONG", "SHORT"].includes(item.side)
         && ["OPEN", "TP", "SL", "TIME"].includes(item.status)
         && [item.signal_time, item.entry, item.stop, item.tp1, item.tp2, item.tp3].every(Number.isFinite)
+        && Number.isFinite(item.last_processed_time)
         && (item.exit_time == null || Number.isFinite(item.exit_time))
         && (item.exit_price == null || Number.isFinite(item.exit_price))
         && (item.net_return_pct == null || Number.isFinite(item.net_return_pct))
@@ -298,12 +308,13 @@ async function handlePanelApi(request, env, url) {
         && (item.max_adverse_r == null || Number.isFinite(item.max_adverse_r))
         && (item.stop_reason == null || typeof item.stop_reason === "string");
       if (!valid) return panelJson({ ok: false, error: "invalid_signal_record" }, 400);
-      const sql = "INSERT INTO paper_signals (signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(signal_id) DO UPDATE SET status=excluded.status,exit_time=excluded.exit_time,exit_price=excluded.exit_price,net_return_pct=excluded.net_return_pct,bars_held=excluded.bars_held,stop_gap=excluded.stop_gap,same_bar_collision=excluded.same_bar_collision,max_favorable_r=excluded.max_favorable_r,max_adverse_r=excluded.max_adverse_r,stop_reason=excluded.stop_reason,updated_at=excluded.updated_at";
+      const sql = "INSERT INTO paper_signals (signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,last_processed_time,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(signal_id) DO UPDATE SET status=excluded.status,exit_time=excluded.exit_time,exit_price=excluded.exit_price,net_return_pct=excluded.net_return_pct,bars_held=excluded.bars_held,stop_gap=excluded.stop_gap,same_bar_collision=excluded.same_bar_collision,max_favorable_r=excluded.max_favorable_r,max_adverse_r=excluded.max_adverse_r,stop_reason=excluded.stop_reason,updated_at=excluded.updated_at";
       await env.UPDATES.prepare(sql).bind(
         item.signal_id, item.symbol, item.side, String(item.setup_type || "UNKNOWN"),
         Math.trunc(item.signal_time), item.entry, item.stop, item.tp1, item.tp2, item.tp3,
         item.status, item.exit_time ?? null, item.exit_price ?? null, item.net_return_pct ?? null,
-        Math.max(0, Math.trunc(item.bars_held || 0)), item.stop_gap ? 1 : 0,
+        Math.max(0, Math.trunc(item.bars_held || 0)), Math.trunc(item.last_processed_time),
+        item.stop_gap ? 1 : 0,
         item.same_bar_collision ? 1 : 0, Number(item.max_favorable_r || 0),
         Number(item.max_adverse_r || 0), item.stop_reason ?? null, Date.now()
       ).run();
