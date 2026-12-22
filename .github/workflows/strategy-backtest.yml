@@ -63,6 +63,7 @@ jobs:
           SCANNER_MAX_SPREAD_PCT: "0.15"
           SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
           HAMIR_BACKTEST_DAYS: ${{ inputs.history_days || '120' }}
+          HAMIR_BACKTEST_5M_RESEARCH: "true"
         run: |
           mkdir -p reports
           python -m hamir_ai.backtest > reports/strategy-backtest.json
