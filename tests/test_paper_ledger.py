@@ -188,6 +188,50 @@ def test_stop_audit_classifies_immediate_and_favorable_then_reversal(tmp_path):
     assert reversal.export_records()[0]["stop_reason"] == "FAVORABLE_THEN_REVERSAL"
 
 
+def test_d1_restore_is_idempotent_and_resumes_after_last_processed_bar(tmp_path):
+    db = ledger(tmp_path)
+    record = {
+        "signal_id": "BTCUSDT:LONG:900",
+        "symbol": "BTCUSDT", "side": "LONG", "setup_type": "SWEEP_FVG",
+        "signal_time": 900, "entry": 100, "stop": 99,
+        "tp1": 101, "tp2": 102, "tp3": 103, "status": "OPEN",
+        "exit_time": None, "exit_price": None, "net_return_pct": None,
+        "bars_held": 2, "last_processed_time": 1800,
+        "stop_gap": 0, "same_bar_collision": 0,
+        "max_favorable_r": 0.4, "max_adverse_r": 0.2, "stop_reason": None,
+    }
+    assert db.import_records([record]) == 1
+    assert db.import_records([record]) == 0
+    exported = db.export_records()[0]
+    assert exported["last_processed_time"] == 1800
+    # The previously processed candle is ignored; two new 15m candles close
+    # the existing four-bar paper position without replaying old history.
+    changed = db.process_candles("BTCUSDT", [
+        candle(1800, 100, 100.2, 99.8, 100.1),
+        candle(2700, 100.1, 100.3, 99.9, 100.2),
+        candle(3600, 100.2, 100.4, 100.0, 100.3),
+    ])
+    assert changed == 1
+    assert db.report()["time"] == 1
+
+
+def test_d1_restore_does_not_downgrade_a_newer_local_closed_record(tmp_path):
+    db = ledger(tmp_path)
+    db.record_signal(
+        symbol="ETHUSDT", side="LONG", setup_type="SWEEP_FVG",
+        signal_time=900, entry=100, stop=99, targets=(101, 102, 103),
+    )
+    db.process_candles("ETHUSDT", [candle(1800, 100, 101.2, 99.8, 101.1)])
+    stale_d1 = {
+        "symbol": "ETHUSDT", "side": "LONG", "setup_type": "SWEEP_FVG",
+        "signal_time": 900, "entry": 100, "stop": 99,
+        "tp1": 101, "tp2": 102, "tp3": 103, "status": "OPEN",
+        "bars_held": 0, "last_processed_time": 899,
+    }
+    assert db.import_records([stale_d1]) == 0
+    assert db.export_records()[0]["status"] == "TP"
+
+
 def test_forward_paper_report_keeps_scan_diagnostics(tmp_path, monkeypatch):
     import asyncio
     import json
