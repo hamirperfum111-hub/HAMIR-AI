@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS paper_signals (
   exit_price REAL,
   net_return_pct REAL,
   bars_held INTEGER NOT NULL DEFAULT 0,
+  last_processed_time INTEGER NOT NULL DEFAULT 0,
   stop_gap INTEGER NOT NULL DEFAULT 0,
   same_bar_collision INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
