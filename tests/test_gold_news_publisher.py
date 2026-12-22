@@ -87,3 +87,11 @@ def test_first_enablement_limits_rss_burst_to_newest_four_items():
     selected = _limit_rss_notifications(items)
     assert len(selected) == 4
     assert {item["id"] for item in selected} == {"0", "1", "2", "3"}
+
+
+def test_official_news_feeds_include_bea_gdp_and_pce_rss():
+    from hamir_ai.gold_news_publisher import OFFICIAL_FEEDS
+    bea = next(feed for feed in OFFICIAL_FEEDS if feed[0] == "Bureau of Economic Analysis")
+    assert bea[1] == "https://apps.bea.gov/rss/rss.xml"
+    assert "gdp" in bea[2]
+    assert "personal income and outlays" in bea[2]

@@ -262,15 +262,13 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     gold_calendar_events: list[dict] = []
     gold_calendar_failed = False
     if gold_symbols:
-        if not os.getenv("TRADING_ECONOMICS_API_KEY", "").strip():
-            log.error("Gold macro calendar API key missing; gold entries fail closed this scan")
+        try:
+            gold_calendar_events = await fetch_gold_calendar()
+            if not os.getenv("TRADING_ECONOMICS_API_KEY", "").strip():
+                log.info("Using free official BLS/BEA/Federal Reserve calendar schedule for gold blackout checks")
+        except Exception:
+            log.exception("Gold macro calendar and official fallback unavailable; gold entries fail closed this scan")
             gold_calendar_failed = True
-        else:
-            try:
-                gold_calendar_events = await fetch_gold_calendar()
-            except Exception:
-                log.exception("Gold macro calendar unavailable; gold entries fail closed this scan")
-                gold_calendar_failed = True
 
     rejection_counts: dict[str, int] = {}
 
@@ -317,7 +315,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
                 rejection_counts["GOLD_MACRO_CALENDAR_UNAVAILABLE"] = rejection_counts.get("GOLD_MACRO_CALENDAR_UNAVAILABLE", 0) + 1
                 return None
             macro = assess_gold_macro(gold_calendar_events, c15, c60)
-            if macro.status not in {"NO_FRESH_HIGH_IMPACT_RELEASE", "NEWS_AND_PRICE_CONFIRMED"}:
+            if macro.status not in {"NO_FRESH_HIGH_IMPACT_RELEASE", "NEWS_AND_PRICE_CONFIRMED", "NO_MEASURABLE_SURPRISE"}:
                 rejection_counts[f"GOLD_{macro.status}"] = rejection_counts.get(f"GOLD_{macro.status}", 0) + 1
                 return None
         candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
