@@ -100,3 +100,24 @@ def test_candle_series_accepts_aligned_contiguous_history():
         Candle(timestamp=1800, open=2, high=3, low=2, close=3, volume=10),
     ]
     TheTrueTradeClient.validate_candle_series(candles, "15", minimum=2)
+
+
+
+def test_market_alias_normalization_includes_mark_and_funding_schedule():
+    from hamir_ai.exchange.client import TheTrueTradeClient
+    from hamir_ai.exchange.models import Contract
+
+    row = TheTrueTradeClient._normalize_market_row({
+        "symbol": "XRPUSDT",
+        "lastPrice": "0.7484",
+        "markPrice": "0.7481",
+        "indexPrice": "0.7481",
+        "fundingRate": "0.00006",
+        "fundingIntervalHours": 8,
+        "nextFundingTime": "2026-12-22T16:00:00Z",
+    })
+    market = Contract.model_validate(row)
+    assert market.mark_price == 0.7481
+    assert market.index_price == 0.7481
+    assert market.funding_interval_hours == 8
+    assert market.next_funding_time == "2026-12-22T16:00:00Z"

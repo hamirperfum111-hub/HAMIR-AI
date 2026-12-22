@@ -49,3 +49,16 @@ def test_rank_contracts_empty_and_singleton():
     one = rank_contracts([Contract(ticker_id="ONE", last_price=1, bid=.999, ask=1.001, target_volume=10)])
     assert len(one) == 1
     assert one[0].score == 50.0
+
+
+
+def test_basis_uses_exchange_mark_price_instead_of_last_trade_when_available():
+    contracts = [
+        Contract(ticker_id="MARK", last_price=101, mark_price=100, index_price=100,
+                 bid=100.99, ask=101.01, target_volume=1000),
+        Contract(ticker_id="LAST", last_price=99, index_price=100,
+                 bid=98.99, ask=99.01, target_volume=1000),
+    ]
+    ranked = {item.contract.ticker_id: item for item in rank_contracts(contracts)}
+    assert ranked["MARK"].basis_pct == 0.0
+    assert ranked["LAST"].basis_pct == -1.0
