@@ -17,11 +17,10 @@ order. Missing optional data is neutral, never a zero-quality veto.
 | absolute funding rate | 15% | Carry cost / crowding risk |
 | absolute perp-index basis | 10% | Contract dislocation / basis risk |
 
-The engine exposes signed basis and funding separately. It does not convert
-them into a LONG/SHORT decision. The academic literature finds basis can carry
-cross-sectional predictive information, but the sign and effect must be
-validated on the same venue, period and execution assumptions before becoming
-directional alpha.
+The engine exposes signed mark/index basis and its cross-sectional rank separately from market quality. Basis is not a liquidity or execution-cost measure, so it is excluded from the quality score. It is not converted into a 15m/30m LONG/SHORT decision until its predictive effect is validated on the same venue, period and execution assumptions.
+
+Cao et al. (2026), *PERP3: Funding-anchored asset pricing for cryptocurrency perpetual futures*, find basis is a dominant negative pricing characteristic in fixed-design out-of-sample cross-sectional tests. This is a strong reason to test signed basis as a separate alpha factor, not to penalize large absolute basis in the quality score. Their result is a cross-sectional asset-pricing result, not proof of an intraday entry edge.
+https://doi.org/10.1016/j.iref.2026.105967
 
 ## Research implications
 
