@@ -82,7 +82,7 @@ jobs:
           )
           statements.append(
               "INSERT OR IGNORE INTO schema_migrations(version, applied_at) "
-              "VALUES (2, CAST(strftime('%s','now') AS INTEGER) * 1000)"
+              "VALUES (3, CAST(strftime('%s','now') AS INTEGER) * 1000)"
           )
           if statements:
               subprocess.run(
@@ -90,7 +90,7 @@ jobs:
                    "--remote", "--yes", "--command", "; ".join(statements)],
                   check=True,
               )
-          print("D1 stop diagnostics columns verified and migration version 2 recorded.")
+          print("D1 paper ledger resume columns verified and migration version 3 recorded.")
           PY
 
       - name: Deploy Worker
