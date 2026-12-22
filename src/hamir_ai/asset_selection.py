@@ -1,0 +1,123 @@
+"""Transparent cross-sectional quality ranking for the futures universe.
+
+This is a prioritization layer, not a directional alpha model and not a hard
+eligibility filter. It never removes a contract: execution safety remains the
+responsibility of the existing spread/order-book gates. Missing optional
+features receive a neutral score rather than being treated as zero quality.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from hamir_ai.exchange.models import Contract
+from hamir_ai.scanner import spread_pct
+
+
+@dataclass(frozen=True)
+class RankedContract:
+    contract: Contract
+    score: float
+    components: dict[str, float]
+    basis_pct: float | None
+    funding_rate: float | None
+    spread_pct: float | None
+
+
+_WEIGHTS = {
+    "liquidity": 0.30,
+    "spread": 0.25,
+    "open_interest": 0.20,
+    "funding_cost": 0.15,
+    "basis_dislocation": 0.10,
+}
+
+
+def _percentile(values: list[float | None], *, higher_is_better: bool) -> list[float]:
+    """Cross-sectional mid-rank percentile; unavailable observations stay neutral."""
+    observed = [value for value in values if value is not None]
+    if not observed:
+        return [50.0] * len(values)
+    result: list[float] = []
+    n = len(observed)
+    for value in values:
+        if value is None:
+            result.append(50.0)
+            continue
+        less = sum(item < value for item in observed)
+        equal = sum(item == value for item in observed)
+        pct = 100.0 * (less + 0.5 * equal) / n
+        result.append(pct if higher_is_better else 100.0 - pct)
+    return result
+
+
+def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
+    """Rank contracts by observable market quality without suppressing candidates.
+
+    Components are deliberately non-overlapping:
+    - liquidity: 24h quote turnover;
+    - spread: executable top-of-book spread;
+    - open_interest: USD open interest, when supplied by the venue;
+    - funding_cost: lower absolute current funding burden;
+    - basis_dislocation: lower absolute perp/index deviation.
+
+    Basis and funding are exposed separately on each result. They are not used
+    as standalone LONG/SHORT votes; their predictive direction must be tested
+    in a dedicated cross-sectional model and on the same exchange.
+    """
+    if not contracts:
+        return []
+
+    liquidity_raw = [
+        None if c.target_volume is None or c.target_volume <= 0 else float(c.target_volume)
+        for c in contracts
+    ]
+    spread_raw = [spread_pct(c) for c in contracts]
+    oi_raw = [
+        None if c.open_interest_usd is None or c.open_interest_usd <= 0
+        else float(c.open_interest_usd)
+        for c in contracts
+    ]
+    funding_raw = [
+        None if c.funding_rate is None else abs(float(c.funding_rate))
+        for c in contracts
+    ]
+    basis_raw = [
+        None if c.index_price is None or c.index_price <= 0 or c.last_price is None
+        else abs((float(c.last_price) - float(c.index_price)) / float(c.index_price)) * 100
+        for c in contracts
+    ]
+
+    columns = {
+        "liquidity": _percentile(liquidity_raw, higher_is_better=True),
+        "spread": _percentile(spread_raw, higher_is_better=False),
+        "open_interest": _percentile(oi_raw, higher_is_better=True),
+        "funding_cost": _percentile(funding_raw, higher_is_better=False),
+        "basis_dislocation": _percentile(basis_raw, higher_is_better=False),
+    }
+
+    ranked: list[RankedContract] = []
+    for index, contract in enumerate(contracts):
+        components = {name: values[index] for name, values in columns.items()}
+        score = sum(components[name] * weight for name, weight in _WEIGHTS.items())
+        basis = None if basis_raw[index] is None else (
+            (float(contract.last_price) - float(contract.index_price))
+            / float(contract.index_price) * 100
+        )
+        ranked.append(RankedContract(
+            contract=contract,
+            score=round(score, 2),
+            components={name: round(value, 2) for name, value in components.items()},
+            basis_pct=None if basis is None else round(basis, 5),
+            funding_rate=contract.funding_rate,
+            spread_pct=spread_raw[index],
+        ))
+
+    # Stable deterministic tie-breaks: score, quote turnover, then symbol.
+    ranked.sort(
+        key=lambda item: (
+            -item.score,
+            -(item.contract.target_volume or 0.0),
+            item.contract.market_symbol,
+        )
+    )
+    return ranked

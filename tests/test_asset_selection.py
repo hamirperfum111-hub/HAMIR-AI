@@ -1,0 +1,51 @@
+from hamir_ai.asset_selection import rank_contracts
+from hamir_ai.exchange.models import Contract
+
+
+def test_rank_contracts_prefers_liquid_tight_low_carry_contracts():
+    contracts = [
+        Contract(ticker_id="LOW", last_price=100, index_price=99, bid=99, ask=101,
+                 target_volume=100, open_interest_usd=1000, funding_rate=0.01),
+        Contract(ticker_id="HIGH", last_price=100, index_price=100, bid=99.99, ask=100.01,
+                 target_volume=1_000_000, open_interest_usd=5_000_000, funding_rate=0.0001),
+        Contract(ticker_id="MID", last_price=100, index_price=100, bid=99.9, ask=100.1,
+                 target_volume=10_000, open_interest_usd=100_000, funding_rate=0.001),
+    ]
+    ranked = rank_contracts(contracts)
+    assert [item.contract.ticker_id for item in ranked] == ["HIGH", "MID", "LOW"]
+    assert ranked[0].score > ranked[-1].score
+
+
+def test_rank_contracts_does_not_drop_contracts_with_missing_optional_features():
+    contracts = [
+        Contract(ticker_id="A", last_price=10, bid=9.99, ask=10.01, target_volume=100),
+        Contract(ticker_id="B", last_price=20, bid=19.99, ask=20.01, target_volume=200),
+    ]
+    ranked = rank_contracts(contracts)
+    assert len(ranked) == len(contracts)
+    assert all(item.components["open_interest"] == 50 for item in ranked)
+    assert all(item.components["funding_cost"] == 50 for item in ranked)
+    assert all(item.basis_pct is None for item in ranked)
+
+
+def test_rank_contracts_exposes_signed_basis_but_scores_dislocation_symmetrically():
+    contracts = [
+        Contract(ticker_id="PREMIUM", last_price=101, index_price=100, bid=100.99, ask=101.01,
+                 target_volume=1000),
+        Contract(ticker_id="DISCOUNT", last_price=99, index_price=100, bid=98.99, ask=99.01,
+                 target_volume=1000),
+        Contract(ticker_id="PAR", last_price=100, index_price=100, bid=99.99, ask=100.01,
+                 target_volume=1000),
+    ]
+    ranked = {item.contract.ticker_id: item for item in rank_contracts(contracts)}
+    assert ranked["PREMIUM"].basis_pct == 1.0
+    assert ranked["DISCOUNT"].basis_pct == -1.0
+    assert ranked["PREMIUM"].components["basis_dislocation"] == ranked["DISCOUNT"].components["basis_dislocation"]
+    assert ranked["PAR"].components["basis_dislocation"] > ranked["PREMIUM"].components["basis_dislocation"]
+
+
+def test_rank_contracts_empty_and_singleton():
+    assert rank_contracts([]) == []
+    one = rank_contracts([Contract(ticker_id="ONE", last_price=1, bid=.999, ask=1.001, target_volume=10)])
+    assert len(one) == 1
+    assert one[0].score == 50.0
