@@ -5,6 +5,7 @@ ephemeral CI filesystems are not a forward-test store.
 """
 from __future__ import annotations
 
+import math
 import sqlite3
 from pathlib import Path
 from typing import Iterable
@@ -170,7 +171,7 @@ class PaperLedger:
             rows = db.execute(
                 """SELECT id, symbol, side, setup_type, signal_time, entry, stop,
                    tp1, tp2, tp3, status, exit_time, exit_price, net_return_pct,
-                   bars_held, stop_gap, same_bar_collision, max_favorable_r,
+                   bars_held, last_processed_time, stop_gap, same_bar_collision, max_favorable_r,
                    max_adverse_r, stop_reason
                    FROM paper_trades ORDER BY signal_time DESC LIMIT ?""",
                 (limit,),
@@ -186,7 +187,9 @@ class PaperLedger:
                 "exit_time": int(row["exit_time"]) if row["exit_time"] is not None else None,
                 "exit_price": float(row["exit_price"]) if row["exit_price"] is not None else None,
                 "net_return_pct": float(row["net_return_pct"]) if row["net_return_pct"] is not None else None,
-                "bars_held": int(row["bars_held"]), "stop_gap": int(row["stop_gap"]),
+                "bars_held": int(row["bars_held"]),
+                "last_processed_time": int(row["last_processed_time"]),
+                "stop_gap": int(row["stop_gap"]),
                 "same_bar_collision": int(row["same_bar_collision"]),
                 "max_favorable_r": float(row["max_favorable_r"]),
                 "max_adverse_r": float(row["max_adverse_r"]),
@@ -194,6 +197,75 @@ class PaperLedger:
             }
             for row in rows
         ]
+
+    def import_records(self, records: Iterable[dict]) -> int:
+        """Restore records from the authenticated durable panel ledger, idempotently."""
+        imported = 0
+        with self._connect() as db:
+            for item in records:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    symbol = str(item["symbol"]).strip()
+                    side = str(item["side"]).upper()
+                    setup_type = str(item.get("setup_type") or "UNKNOWN")
+                    signal_time = int(item["signal_time"])
+                    entry = float(item["entry"])
+                    stop = float(item["stop"])
+                    targets = (float(item["tp1"]), float(item["tp2"]), float(item["tp3"]))
+                    status = str(item["status"]).upper()
+                    bars_held = max(0, int(item.get("bars_held") or 0))
+                    last_processed_time = int(item.get("last_processed_time") or 0)
+                    exit_time = item.get("exit_time")
+                    exit_time = int(exit_time) if exit_time is not None else None
+                    exit_price = item.get("exit_price")
+                    exit_price = float(exit_price) if exit_price is not None else None
+                    net_return = item.get("net_return_pct")
+                    net_return = float(net_return) if net_return is not None else None
+                    stop_gap = int(bool(item.get("stop_gap")))
+                    collision = int(bool(item.get("same_bar_collision")))
+                    max_favorable_r = float(item.get("max_favorable_r") or 0)
+                    max_adverse_r = float(item.get("max_adverse_r") or 0)
+                    stop_reason = item.get("stop_reason")
+                    if stop_reason is not None:
+                        stop_reason = str(stop_reason)
+                    numbers = (entry, stop, *targets, max_favorable_r, max_adverse_r)
+                    if any(not math.isfinite(value) for value in numbers):
+                        continue
+                    if net_return is not None and not math.isfinite(net_return):
+                        continue
+                    if exit_price is not None and not math.isfinite(exit_price):
+                        continue
+                    if not symbol or len(symbol) > 32 or side not in {"LONG", "SHORT"}:
+                        continue
+                    if status not in {"OPEN", "TP", "SL", "TIME"} or signal_time <= 0:
+                        continue
+                    if entry <= 0 or stop <= 0:
+                        continue
+                    if side == "LONG" and not stop < entry < targets[0] < targets[1] < targets[2]:
+                        continue
+                    if side == "SHORT" and not stop > entry > targets[0] > targets[1] > targets[2]:
+                        continue
+                    # Legacy D1 rows predate this column. Reconstruct their last
+                    # processed 15m bar from the persisted bars_held counter.
+                    if last_processed_time <= 0:
+                        last_processed_time = (
+                            signal_time + (bars_held - 1) * 900 if bars_held else signal_time - 1
+                        )
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
+                cur = db.execute(
+                    """INSERT OR IGNORE INTO paper_trades
+                    (symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,
+                     exit_time,exit_price,net_return_pct,bars_held,last_processed_time,
+                     stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (symbol, side, setup_type, signal_time, entry, stop, *targets, status,
+                     exit_time, exit_price, net_return, bars_held, last_processed_time,
+                     stop_gap, collision, max_favorable_r, max_adverse_r, stop_reason),
+                )
+                imported += int(cur.rowcount == 1)
+        return imported
 
     def report(self) -> dict:
         with self._connect() as db:
