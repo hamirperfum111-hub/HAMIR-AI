@@ -7,6 +7,7 @@ on:
       - 'src/hamir_ai/backtest.py'
       - 'tests/test_backtest.py'
       - '.github/workflows/strategy-backtest.yml'
+      - 'docs/STRATEGY_VALIDATION_2026-12-22.md'
   workflow_dispatch:
     inputs:
       universe:
