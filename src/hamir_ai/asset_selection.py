@@ -82,8 +82,15 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
         for c in contracts
     ]
     basis_raw = [
-        None if c.index_price is None or c.index_price <= 0 or c.last_price is None
-        else abs((float(c.last_price) - float(c.index_price)) / float(c.index_price)) * 100
+        None
+        if c.index_price is None or c.index_price <= 0
+        or (c.mark_price is None and c.last_price is None)
+        else abs(
+            (
+                float(c.mark_price if c.mark_price is not None else c.last_price)
+                - float(c.index_price)
+            ) / float(c.index_price)
+        ) * 100
         for c in contracts
     ]
 
@@ -99,8 +106,12 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
     for index, contract in enumerate(contracts):
         components = {name: values[index] for name, values in columns.items()}
         score = sum(components[name] * weight for name, weight in _WEIGHTS.items())
+        basis_reference = (
+            contract.mark_price if contract.mark_price is not None
+            else contract.last_price
+        )
         basis = None if basis_raw[index] is None else (
-            (float(contract.last_price) - float(contract.index_price))
+            (float(basis_reference) - float(contract.index_price))
             / float(contract.index_price) * 100
         )
         ranked.append(RankedContract(
