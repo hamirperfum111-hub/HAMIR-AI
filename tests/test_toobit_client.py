@@ -35,8 +35,14 @@ def test_toobit_contracts_include_only_live_usdt_linear_perpetuals():
     }
 
     async def handler(request):
-        assert request.url.path == "/api/v1/exchangeInfo"
-        return httpx.Response(200, json=payload)
+        if request.url.path == "/api/v1/exchangeInfo":
+            return httpx.Response(200, json=payload)
+        assert request.url.path == "/quote/v1/contract/ticker/24hr"
+        return httpx.Response(200, json=[{
+            "s": "BTC-SWAP-USDT", "c": "45435.1", "v": "146303416.2",
+            "qv": "6595525008.58017", "b": "45435", "a": "45435.1",
+            "h": "45886.9", "l": "44436.4",
+        }])
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as transport:
@@ -48,6 +54,10 @@ def test_toobit_contracts_include_only_live_usdt_linear_perpetuals():
     assert contracts[0].ticker_id == "BTCUSDT"
     assert contracts[0].market_symbol == "BTC-SWAP-USDT"
     assert contracts[0].target_currency == "USDT"
+    assert contracts[0].last_price == 45435.1
+    assert contracts[0].target_volume == 6595525008.58017
+    assert contracts[0].bid == 45435
+    assert contracts[0].ask == 45435.1
 
 
 def test_toobit_orderbook_normalizes_public_depth_response():
