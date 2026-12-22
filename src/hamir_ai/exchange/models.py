@@ -33,13 +33,16 @@ class Contract(BaseModel):
     open_interest: float | None = None
     open_interest_usd: float | None = None
     index_price: float | None = None
+    mark_price: float | None = None
+    funding_interval_hours: float | None = None
+    next_funding_time: str | None = None
     funding_rate: float | None = None
     next_funding_rate: float | None = None
 
     @field_validator(
         "last_price", "base_volume", "target_volume", "bid", "ask", "high",
-        "low", "open_interest", "open_interest_usd", "index_price",
-        "funding_rate", "next_funding_rate", mode="before"
+        "low", "open_interest", "open_interest_usd", "index_price", "mark_price",
+        "funding_interval_hours", "funding_rate", "next_funding_rate", mode="before"
     )
     @classmethod
     def parse_numeric(cls, value):
