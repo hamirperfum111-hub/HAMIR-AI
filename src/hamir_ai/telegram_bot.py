@@ -19,6 +19,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
+from hamir_ai.asset_selection import rank_contracts
 from hamir_ai.strategy import evaluate_hsltc
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
@@ -247,6 +248,17 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
             require_two_sided_book=True,
         ),
     )[:MAX_SCAN_SYMBOLS]
+    # Cross-sectional quality score changes evaluation priority only. It never
+    # removes an otherwise eligible contract or alters signal-generation gates.
+    ranked_priority = rank_contracts(selected)
+    selected = [item.contract for item in ranked_priority]
+    log.info(
+        "Universe priority (shadow ranking, no exclusions): %s",
+        ", ".join(
+            f"{item.contract.market_symbol}:{item.score:.1f}"
+            for item in ranked_priority[:10]
+        ),
+    )
     selected_by_symbol = {c.market_symbol: c for c in selected}
     for gold in valid:
         if gold.market_symbol in {"XAUUSDT", "PAXGUSDT"}:
