@@ -58,7 +58,7 @@ These are exploratory cells from a small 36-trade sample and multiple tested com
 
 ## 5. Five-minute branch and market-structure research
 
-- The 5m impulse branch returned zero historical bars in this run and remains disabled. No 5m performance claim is valid until TheTrueTrade 5m history is actually available and validated.
+- The 5m impulse branch was disabled by the workflow flag in this run, so zero bars were requested; this was not evidence of an exchange data gap. A direct read-only TheTrueTrade UDF request for XRPUSDT at resolution=5 returned 400 five-minute candle timestamps successfully. The next backtest run enables the 5m research branch over its configured 60-day window; it remains research-only and will not publish signals.
 - Trend detection and structural context must be evaluated separately from trade profitability. A trend classifier's directional accuracy is not a substitute for net expectancy after costs.
 - The research evidence emphasizes point-in-time availability, no unfinished bars, no backward filling, realistic costs, one-time holdouts, and reporting negative results. Relevant reference: [Point-in-Time Audit Before Alpha: Public-Archive Availability and a Negative Matched-Budget Study on BTC Perpetual Futures](https://arxiv.org/abs/2608.25348). Its Binance-specific numerical results are not transferred to TheTrueTrade; only its validation methodology is relevant.
 
