@@ -9,12 +9,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from hamir_ai.paper_ledger import PaperLedger
+from hamir_ai.panel_sync import restore_panel
 from hamir_ai.telegram_bot import _scan_market
 
 log = logging.getLogger("hamir_ai.paper_monitor")
 
 
 async def run_once() -> dict:
+    if os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip():
+        restored = await restore_panel()
+        log.info("Restored %s durable paper records from Cloudflare D1", restored)
+    else:
+        log.warning("Cloudflare D1 restore skipped: TELEGRAM_WEBHOOK_SECRET is not configured")
     signals, summary = await _scan_market()
     ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
     report = ledger.report()
