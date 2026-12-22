@@ -1,0 +1,77 @@
+# Hamir Sniper — TheTrueTrade strategy validation checkpoint
+
+Date: 22 December 2026  
+Exchange policy: TheTrueTrade only. Toobit is not an allowed primary, secondary, fallback, or historical data venue.  
+Execution policy: read-only market data and paper tracking only; no exchange orders.
+
+## 1. Data-source and runtime audit
+
+- The exchange adapter is `TheTrueTradeClient`, defaulting to `https://apiv2.thetruetrade.io`.
+- The live GitHub Actions smoke run on 22 December successfully queried TheTrueTrade market statistics, order books, and 15m/30m/1h/4h UDF candle history.
+- The XRPUSDT live probe successfully received closed candles and current bid/ask data from TheTrueTrade. The result was `NO SIGNAL` with the explicit reasons `15M_SWEEP_WITHOUT_QUALIFYING_DISPLACEMENT` and `30M_FVG_WITHOUT_CURRENT_MIDPOINT_REJECTION`; this is a valid strategy rejection, not an API failure.
+- GitHub code search for `Toobit` in this repository returned zero matches. Continue to reject any future non-TheTrueTrade source in code review.
+- A Replit search for an existing Hamir Sniper app returned no matching app. The maintained implementation remains the GitHub repository and Cloudflare Worker.
+
+## 2. Latest 120-day historical backtest
+
+Source: GitHub Actions run [50866604511](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/50866604511), report generated 2026-12-21 18:14:41 UTC. The workflow completed successfully and its artifact was inspected.
+
+| Measure | Result |
+|---|---:|
+| Requested history | 120 days |
+| Eligible symbols after order-book/spread filters | 57 |
+| Eligible symbols not backtested | 0 |
+| Baseline signals/trades | 36 |
+| Net expectancy per trade | -0.1318% |
+| Profit factor | 0.622 |
+| Win rate (profitable time exits included) | 38.89% |
+| TP1 / TP2 / TP3 hits | 0 / 0 / 0 |
+| Stop exits | 1 |
+| Time exits | 35 |
+
+The 15m subset had 35 trades (34 time exits, one stop) and the 30m subset had one trade. All three structural target scenarios were identical because no structural target was reached. The baseline is therefore not approved for profitable live-style signal publication.
+
+### Cost and data limitations
+
+The report models 6 bps fees per side and 3 bps adverse slippage per side. Returns are unleveraged price-return approximations. Historical funding is excluded because TheTrueTrade's observed funding-history response did not establish complete 120-day settlement coverage. Cross-symbol portfolio concurrency, capital allocation, and liquidation are not modeled. These limitations must remain visible in every performance claim.
+
+## 3. Candidate strategy comparison
+
+| Candidate | Trades | Net expectancy / trade | Profit factor | OOS finding | Decision |
+|---|---:|---:|---:|---|---|
+| Baseline sweep + displacement + FVG retest | 36 | -0.1318% | 0.622 | 11 OOS trades, +0.0569%, PF 1.209 | Retain as research baseline only |
+| Relaxed HSLTC | 38 | -0.1388% | 0.596 | 12 OOS trades, -0.0607%, PF 0.833 | Reject |
+| Structure pullback | 1,459 | -0.2239% | 0.578 | OOS expectancy -0.2165%, PF 0.517 | Reject |
+| Range-edge rejection | 1,976 | -0.1702% | 0.595 | OOS expectancy -0.2165%, PF 0.517 | Reject |
+
+The two higher-frequency research branches create many more trades but materially worse net performance. They must not be enabled to solve low signal frequency.
+
+## 4. Exit research — promising but not promoted
+
+The baseline's four-bar holding cap is too short to give the structural targets much opportunity: it produced 35 time exits and zero target hits. A parameter sweep found some positive full-sample and holdout cells:
+
+- 16 bars / 0.75R: 36 trades, +0.1042% net expectancy per trade, PF 1.246 overall; the 12-trade OOS segment was +0.3120%, PF 1.773, while the 25-trade in-sample segment was -0.0764%, PF 0.845.
+- 8 bars / 0.75R: +0.0730%, PF 1.185 overall; OOS +0.1022%, PF 1.205; in-sample -0.0206%, PF 0.949.
+- 12 bars / 0.75R: +0.0377%, PF 1.087 overall; OOS +0.3411%, PF 1.964; in-sample -0.0958%, PF 0.796.
+
+These are exploratory cells from a small 36-trade sample and multiple tested combinations. The in-sample losses, small OOS count, incomplete funding, and absence of prospective confirmation prevent promotion. Do not select the best OOS cell and present it as validated alpha. Freeze candidates and test them on a new, later TheTrueTrade-only window.
+
+## 5. Five-minute branch and market-structure research
+
+- The 5m impulse branch returned zero historical bars in this run and remains disabled. No 5m performance claim is valid until TheTrueTrade 5m history is actually available and validated.
+- Trend detection and structural context must be evaluated separately from trade profitability. A trend classifier's directional accuracy is not a substitute for net expectancy after costs.
+- The research evidence emphasizes point-in-time availability, no unfinished bars, no backward filling, realistic costs, one-time holdouts, and reporting negative results. Relevant reference: [Point-in-Time Audit Before Alpha: Public-Archive Availability and a Negative Matched-Budget Study on BTC Perpetual Futures](https://arxiv.org/abs/2608.25348). Its Binance-specific numerical results are not transferred to TheTrueTrade; only its validation methodology is relevant.
+
+## 6. Required next validation
+
+1. Re-run the 120-day TheTrueTrade historical backtest against the latest main commit.
+2. Keep the 16-bar / 0.75R and 8-bar / 0.75R exits research-only; evaluate them in a predeclared later holdout and across multiple market regimes.
+3. Obtain complete TheTrueTrade funding coverage or keep results explicitly funding-excluded.
+4. Add a true 5m historical coverage test before enabling the 5m branch.
+5. Keep live entries anchored to current TheTrueTrade bid/ask and reject stale or unexecutable entries.
+6. Continue the scheduled forward paper test and reconcile its D1 ledger after each cycle.
+7. Do not enable automatic channel posting until the Telegram bot's admin/posting permission is confirmed. The latest workflow's permission check returned `Bad Request: member list is inaccessible`; this is not proof of posting permission.
+
+## Release gate
+
+The strategy remains research/paper-only. The latest 120-day baseline is net negative and the promising exit cells are too small and unstable to promote. No order execution is enabled. No non-TheTrueTrade exchange may be used as a fallback.
