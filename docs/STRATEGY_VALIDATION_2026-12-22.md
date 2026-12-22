@@ -1,7 +1,7 @@
 # Hamir Sniper — TheTrueTrade strategy validation checkpoint
 
 Date: 22 December 2026  
-Exchange policy: TheTrueTrade only. Toobit is not an allowed primary, secondary, fallback, or historical data venue.  
+Exchange policy: TheTrueTrade is primary; Toobit is the designated secondary/fallback exchange. Each venue must use its own data, fills, costs, and separately labelled results.  
 Execution policy: read-only market data and paper tracking only; no exchange orders.
 
 ## 1. Data-source and runtime audit
@@ -9,7 +9,7 @@ Execution policy: read-only market data and paper tracking only; no exchange ord
 - The exchange adapter is `TheTrueTradeClient`, defaulting to `https://apiv2.thetruetrade.io`.
 - The live GitHub Actions smoke run on 22 December successfully queried TheTrueTrade market statistics, order books, and 15m/30m/1h/4h UDF candle history.
 - The XRPUSDT live probe successfully received closed candles and current bid/ask data from TheTrueTrade. The result was `NO SIGNAL` with the explicit reasons `15M_SWEEP_WITHOUT_QUALIFYING_DISPLACEMENT` and `30M_FVG_WITHOUT_CURRENT_MIDPOINT_REJECTION`; this is a valid strategy rejection, not an API failure.
-- GitHub code search for `Toobit` in this repository returned zero matches. Continue to reject any future non-TheTrueTrade source in code review.
+- At this checkpoint, the production scanner is wired to TheTrueTrade. Toobit runtime integration is not yet merged; its official public market-data endpoints were researched and live-probed separately.
 - A Replit search for an existing Hamir Sniper app returned no matching app. The maintained implementation remains the GitHub repository and Cloudflare Worker.
 
 ## 2. Latest 120-day historical backtest
@@ -70,8 +70,9 @@ These are exploratory cells from a small 36-trade sample and multiple tested com
 4. Add a true 5m historical coverage test before enabling the 5m branch.
 5. Keep live entries anchored to current TheTrueTrade bid/ask and reject stale or unexecutable entries.
 6. Continue the scheduled forward paper test and reconcile its D1 ledger after each cycle.
-7. Do not enable automatic channel posting until the Telegram bot's admin/posting permission is confirmed. The latest workflow's permission check returned `Bad Request: member list is inaccessible`; this is not proof of posting permission.
+7. Do not mix Toobit candles or funding into a TheTrueTrade backtest. Enable Toobit failover only through a separately tagged adapter with its own quote checks and venue-specific validation.
+8. Do not enable automatic channel posting until the Telegram bot's admin/posting permission is confirmed. The latest workflow's permission check returned `Bad Request: member list is inaccessible`; this is not proof of posting permission.
 
 ## Release gate
 
-The strategy remains research/paper-only. The latest 120-day baseline is net negative and the promising exit cells are too small and unstable to promote. No order execution is enabled. No non-TheTrueTrade exchange may be used as a fallback.
+The strategy remains research/paper-only. The latest 120-day baseline is net negative and the promising exit cells are too small and unstable to promote. No order execution is enabled. Toobit is the designated secondary exchange, but fallback routing and Toobit-specific signal publication remain gated on a separately validated adapter. TheTrueTrade results must never be silently combined with Toobit data.
