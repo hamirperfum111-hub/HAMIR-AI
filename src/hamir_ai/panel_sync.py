@@ -26,7 +26,7 @@ async def restore_panel() -> int:
         )
         response.raise_for_status()
         payload = response.json()
-    if not payload.get("ok") or not isinstance(payload.get("signals"), list):
+    if not isinstance(payload, dict) or not payload.get("ok") or not isinstance(payload.get("signals"), list):
         raise RuntimeError("Cloudflare durable paper ledger returned an invalid snapshot")
     return PaperLedger(db_path).import_records(payload["signals"])
 
