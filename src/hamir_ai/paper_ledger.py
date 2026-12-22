@@ -255,11 +255,22 @@ class PaperLedger:
                 except (KeyError, TypeError, ValueError, OverflowError):
                     continue
                 cur = db.execute(
-                    """INSERT OR IGNORE INTO paper_trades
+                    """INSERT INTO paper_trades
                     (symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,
                      exit_time,exit_price,net_return_pct,bars_held,last_processed_time,
                      stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(symbol,side,signal_time) DO UPDATE SET
+                      setup_type=excluded.setup_type, entry=excluded.entry, stop=excluded.stop,
+                      tp1=excluded.tp1, tp2=excluded.tp2, tp3=excluded.tp3,
+                      status=excluded.status, exit_time=excluded.exit_time,
+                      exit_price=excluded.exit_price, net_return_pct=excluded.net_return_pct,
+                      bars_held=excluded.bars_held, last_processed_time=excluded.last_processed_time,
+                      stop_gap=excluded.stop_gap, same_bar_collision=excluded.same_bar_collision,
+                      max_favorable_r=excluded.max_favorable_r, max_adverse_r=excluded.max_adverse_r,
+                      stop_reason=excluded.stop_reason
+                    WHERE excluded.last_processed_time > paper_trades.last_processed_time
+                       OR (excluded.status != 'OPEN' AND paper_trades.status = 'OPEN')""",
                     (symbol, side, setup_type, signal_time, entry, stop, *targets, status,
                      exit_time, exit_price, net_return, bars_held, last_processed_time,
                      stop_gap, collision, max_favorable_r, max_adverse_r, stop_reason),
