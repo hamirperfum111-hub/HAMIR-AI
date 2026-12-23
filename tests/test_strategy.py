@@ -438,3 +438,37 @@ def test_prevalidated_range_router_candidate_keeps_efficiency_for_explanation(mo
     assert candidate.side == "LONG"
     assert candidate.setup_type == "RANGE_EDGE_REJECTION_RESEARCH"
     assert any("range efficiency 0.000" in reason for reason in candidate.reasons)
+
+
+def test_liquidity_sweep_detector_includes_freshest_valid_long_sequence():
+    rows = [(100, 100.3, 99.7, 100.05) for _ in range(30)]
+    rows += [
+        (99.9, 100.0, 99.2, 99.85),       # sweep
+        (99.9, 101.9, 99.8, 101.8),       # displacement
+        (101.6, 101.9, 101.1, 101.7),     # FVG completion
+        (100.5, 100.95, 100.4, 100.8),   # current-bar FVG retest/reclaim
+    ]
+
+    setup = _find_liquidity_setup(make_candles(rows), 0.5)
+
+    assert setup is not None
+    assert setup.side == "LONG"
+    assert setup.sweep_index == len(rows) - 4
+    assert setup.displacement_index == len(rows) - 3
+
+
+def test_liquidity_sweep_detector_includes_freshest_valid_short_sequence():
+    rows = [(100, 100.3, 99.7, 100.05) for _ in range(30)]
+    rows += [
+        (100.1, 100.8, 100.0, 100.2),     # sweep
+        (100.1, 100.2, 98.1, 98.2),       # displacement
+        (98.3, 98.7, 98.1, 98.5),         # FVG completion
+        (99.5, 99.7, 98.9, 99.1),         # current-bar FVG retest/rejection
+    ]
+
+    setup = _find_liquidity_setup(make_candles(rows), 0.5)
+
+    assert setup is not None
+    assert setup.side == "SHORT"
+    assert setup.sweep_index == len(rows) - 4
+    assert setup.displacement_index == len(rows) - 3

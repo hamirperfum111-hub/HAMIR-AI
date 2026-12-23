@@ -86,7 +86,8 @@ def _find_liquidity_setup(candles: list[Candle], atr_value: float,
     saw_fvg = False
     saw_invalidated_fvg = False
     # Prefer the freshest sweep, then the freshest qualifying displacement.
-    for sweep_i in range(last_index - 4, max(sweep_lookback, last_index - max_age - 4) - 1, -1):
+    # The newest possible complete sequence is sweep, displacement, FVG completion, then current-bar retest.
+    for sweep_i in range(last_index - 3, max(sweep_lookback, last_index - max_age - 3) - 1, -1):
         sweep = candles[sweep_i]
         prior = candles[sweep_i - sweep_lookback:sweep_i]
         if len(prior) != sweep_lookback:
