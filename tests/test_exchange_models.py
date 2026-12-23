@@ -121,3 +121,55 @@ def test_market_alias_normalization_includes_mark_and_funding_schedule():
     assert market.index_price == 0.7481
     assert market.funding_interval_hours == 8
     assert market.next_funding_time == "2026-12-22T16:00:00Z"
+
+
+@pytest.mark.asyncio
+async def test_get_orderbook_uses_documented_timestamped_public_route():
+    import httpx
+
+    requests = []
+
+    async def handler(request):
+        requests.append(request.url.path)
+        return httpx.Response(200, json={
+            "ticker_id": "BTCUSDT-PERP",
+            "timestamp": 1_798_044_292_100,
+            "bids": [[99.0, 2.0]],
+            "asks": [[101.0, 3.0]],
+        })
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        client = TheTrueTradeClient(http_client=http, request_interval=0)
+        book = await client.get_orderbook("BTCUSDT")
+
+    assert requests == ["/futures/coinmarketcap/orderbook/BTCUSDT-PERP"]
+    assert book.timestamp == 1_798_044_292_100
+    assert book.bids == [[99.0, 2.0]]
+    assert book.asks == [[101.0, 3.0]]
+
+
+@pytest.mark.asyncio
+async def test_get_orderbook_falls_back_only_on_unknown_ticker_and_keeps_missing_timestamp():
+    import httpx
+
+    requests = []
+
+    async def handler(request):
+        requests.append(request.url.path)
+        if request.url.path.startswith("/futures/coinmarketcap/orderbook/"):
+            return httpx.Response(404, json={"message": "unknown ticker"})
+        return httpx.Response(200, json={
+            "symbol": "OLDUSDT",
+            "bids": [{"price": "99.0", "size": "2.0"}],
+            "asks": [{"price": "101.0", "size": "3.0"}],
+        })
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        client = TheTrueTradeClient(http_client=http, request_interval=0)
+        book = await client.get_orderbook("OLDUSDT")
+
+    assert requests == [
+        "/futures/coinmarketcap/orderbook/OLDUSDT-PERP",
+        "/futures/markets/orderbook",
+    ]
+    assert book.timestamp is None
