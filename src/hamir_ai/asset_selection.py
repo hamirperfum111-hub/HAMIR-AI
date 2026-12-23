@@ -58,7 +58,7 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
     - liquidity: 24h quote turnover;
     - spread: executable top-of-book spread;
     - open_interest: USD open interest, when supplied by the venue;
-    - funding_cost: lower absolute current funding burden;
+    - funding_cost: lower absolute funding burden normalized to 24h using the contract interval;
     - basis: separate signed alpha feature; excluded from quality score.
 
     Signed basis is exposed as a separate cross-sectional rank, not a quality
