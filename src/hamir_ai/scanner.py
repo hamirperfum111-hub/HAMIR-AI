@@ -71,7 +71,13 @@ class OrderBookPressure:
     ask_notional_5: float | None
 
 
-def orderbook_pressure(book: OrderBook, depth: int = 5) -> OrderBookPressure:
+def orderbook_pressure(
+    book: OrderBook,
+    depth: int = 5,
+    *,
+    now: float | None = None,
+    max_age_seconds: float | None = None,
+) -> OrderBookPressure:
     """Compute depth-notional imbalance and microprice from one venue's live book.
 
     Positive imbalance means more displayed bid notional than ask notional in
@@ -81,6 +87,18 @@ def orderbook_pressure(book: OrderBook, depth: int = 5) -> OrderBookPressure:
     """
     if depth < 1:
         raise ValueError("depth must be positive")
+    if max_age_seconds is not None and max_age_seconds < 0:
+        raise ValueError("maximum order-book age cannot be negative")
+    if now is not None and max_age_seconds is not None:
+        if book.timestamp is None:
+            return OrderBookPressure(None, None, None, None)
+        timestamp = float(book.timestamp)
+        # TheTrueTrade order-book timestamps are milliseconds; accept seconds
+        # as well for normalized fixtures and future adapters.
+        timestamp_seconds = timestamp / 1000 if timestamp > 10_000_000_000 else timestamp
+        age = now - timestamp_seconds
+        if age < 0 or age > max_age_seconds:
+            return OrderBookPressure(None, None, None, None)
 
     bids = sorted(
         ((float(p), float(q)) for p, q in book.bids if p > 0 and q > 0),
