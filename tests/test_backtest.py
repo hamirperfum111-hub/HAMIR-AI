@@ -955,3 +955,39 @@ def test_fixed_r_research_excludes_overlapping_same_symbol_positions():
     assert report["trades"] == 2
     assert report["overlap_skipped_count"] == 1
     assert report["overlap_policy"].startswith("non-overlapping per symbol")
+
+
+def test_block_bootstrap_expectancy_ci_is_deterministic_and_reports_net_interval():
+    from hamir_ai.backtest import _block_bootstrap_expectancy_ci
+
+    trades = []
+    for index in range(60):
+        day = index // 3
+        value = 0.2 if day % 2 == 0 else -0.05
+        trades.append(Trade(
+            symbol=f"COIN{index % 3}USDT", side="LONG", score=80,
+            setup_type="TEST", reasons=(),
+            signal_time=1_700_000_000 + day * 86400 + (index % 3) * 900,
+            entry_time=1_700_000_900 + day * 86400 + (index % 3) * 900,
+            entry=100, stop=99, tp1=101, tp2=102, tp3=103,
+            tp1_outcome="TIME", tp1_net_return_pct=value,
+            tp2_outcome="TIME", tp2_net_return_pct=value,
+            tp3_outcome="TIME", tp3_net_return_pct=value,
+        ))
+
+    first = _block_bootstrap_expectancy_ci(trades, replicates=200)
+    second = _block_bootstrap_expectancy_ci(trades, replicates=200)
+
+    assert first == second
+    assert first["status"] == "OK"
+    assert first["trades"] == 60
+    assert first["block_days"] == 7
+    assert len(first["net_expectancy_ci_95_pct"]) == 2
+    lower, upper = first["net_expectancy_ci_95_pct"]
+    assert lower <= first["point_estimate_pct"] <= upper
+
+
+def test_block_bootstrap_expectancy_ci_refuses_small_samples():
+    from hamir_ai.backtest import _block_bootstrap_expectancy_ci
+
+    assert _block_bootstrap_expectancy_ci([])["status"] == "INSUFFICIENT_SAMPLE"
