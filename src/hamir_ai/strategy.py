@@ -405,6 +405,7 @@ def evaluate_structure_pullback_research(
 def evaluate_range_edge_rejection_research(
     candles: list[Candle], *, timeframe: str = "15m",
     diagnostics: list[str] | None = None, _prevalidated: bool = False,
+    _regime_validated: bool = False,
 ) -> SignalCandidate | None:
     """Research-only fade of a confirmed range-edge sweep; never used in production.
 
@@ -436,16 +437,17 @@ def evaluate_range_edge_rejection_research(
     range_high = max(bar.high for bar in prior)
     range_low = min(bar.low for bar in prior)
     range_width = range_high - range_low
-    if not (2.0 * atr_value <= range_width <= 8.0 * atr_value):
+    if not _regime_validated and not (2.0 * atr_value <= range_width <= 8.0 * atr_value):
         reject("RANGE_REJECTION_RANGE_WIDTH_OUTSIDE_VOLATILITY_BAND")
         return None
 
-    closes = [bar.close for bar in prior]
-    path = sum(abs(right - left) for left, right in zip(closes, closes[1:]))
-    efficiency = abs(closes[-1] - closes[0]) / path if path > 0 else 0.0
-    if efficiency >= 0.28:
-        reject("RANGE_REJECTION_DIRECTIONAL_EFFICIENCY_TOO_HIGH")
-        return None
+    if not _regime_validated:
+        closes = [bar.close for bar in prior]
+        path = sum(abs(right - left) for left, right in zip(closes, closes[1:]))
+        efficiency = abs(closes[-1] - closes[0]) / path if path > 0 else 0.0
+        if efficiency >= 0.28:
+            reject("RANGE_REJECTION_DIRECTIONAL_EFFICIENCY_TOO_HIGH")
+            return None
 
     candle_range = last.high - last.low
     if candle_range <= 0:
@@ -965,6 +967,7 @@ def evaluate_regime_router_research(
             candidate = evaluate_range_edge_rejection_research(
                 bars, timeframe=timeframe, diagnostics=diagnostics,
                 _prevalidated=_prevalidated,
+                _regime_validated=(timeframe == preferred),
             )
             if candidate is not None:
                 break
