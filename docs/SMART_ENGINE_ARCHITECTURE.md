@@ -25,7 +25,7 @@ Order-book imbalance and microprice remain shadow diagnostics. They may be promo
 The analysis engine has separate responsibilities:
 
 - Data validation: chronological timestamps, aligned intervals, no gaps, valid OHLCV and fully closed candles.
-- Regime classification: identify TREND, RANGE or TRANSITION; use 1h direction first, then 30m and 15m fallback. When all directional contexts are neutral, use a simple 32-bar efficiency ratio and ATR-normalized range-width test to distinguish a quiet range from an unresolved transition.
+- Regime classification: keep higher-timeframe directional context (1h, then 30m, then 15m fallback) separate from the local 15m/30m execution regime. A local range must not be hidden by an aligned 1h EMA bias. If a range-edge candidate exists while higher-timeframe direction is known, require the edge setup to agree with that direction. When no local range or directional context exists, abstain as TRANSITION.
 - Setup detection: each setup family has its own detector and risk map. No universal indicator vote stack.
 - Execution validation: refresh same-venue bid/ask after analysis; reject crossed/stale books, excessive spread, entry drift, invalid stop distance and inadequate net reward/risk.
 - Explanation: retain setup name, timeframe, direction source, entry/stop/targets and deterministic rejection reasons.
