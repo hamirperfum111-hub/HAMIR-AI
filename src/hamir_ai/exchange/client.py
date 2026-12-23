@@ -173,7 +173,20 @@ class TheTrueTradeClient:
         return self._rows(await self._get("/futures/markets/stats"))
 
     async def get_orderbook(self, symbol: str) -> OrderBook:
-        payload = await self._get("/futures/markets/orderbook", {"symbol": symbol})
+        # Prefer the documented public CoinMarketCap-compatible order-book
+        # route: unlike the legacy market route, it supplies an exchange-side
+        # millisecond timestamp required by the 15-second freshness guard.
+        ticker_id = f"{symbol}-PERP"
+        path = f"/futures/coinmarketcap/orderbook/{quote(ticker_id, safe='')}"
+        try:
+            payload = await self._get(path)
+        except httpx.HTTPStatusError as exc:
+            # Keep compatibility with contracts not exposed on the public
+            # ticker_id route. The legacy response may lack a source timestamp;
+            # downstream freshness checks must then fail closed.
+            if exc.response.status_code != 404:
+                raise
+            payload = await self._get("/futures/markets/orderbook", {"symbol": symbol})
         if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
             payload = payload["data"]
         return OrderBook.model_validate(payload)
