@@ -276,7 +276,8 @@ def evaluate_5m_impulse_research(
 
 
 def evaluate_structure_pullback_research(
-    candles: list[Candle], higher_timeframe_bias: str, *, timeframe: str = "15m"
+    candles: list[Candle], higher_timeframe_bias: str, *, timeframe: str = "15m",
+    _prevalidated: bool = False,
 ) -> SignalCandidate | None:
     """Research-only BOS/retest continuation setup, independent of liquidity sweeps/FVG.
 
@@ -756,7 +757,7 @@ def evaluate_trend_pullback_research(
     """
     if higher_timeframe_bias not in {"LONG", "SHORT"}:
         return None
-    if timeframe not in {"15m", "30m"} or len(candles) < 220 or not _valid_series(candles):
+    if timeframe not in {"15m", "30m"} or len(candles) < 220 or (not _prevalidated and not _valid_series(candles)):
         return None
 
     closes = [bar.close for bar in candles[-100:]]
@@ -838,9 +839,9 @@ def evaluate_modular_research(
             diagnostics.append("TREND_PULLBACK_NEUTRAL_REGIME")
         return None
 
-    candidate = evaluate_trend_pullback_research(candles_15m, bias, timeframe="15m")
+    candidate = evaluate_trend_pullback_research(candles_15m, bias, timeframe="15m", _prevalidated=_prevalidated)
     if candidate is None and candles_30m:
-        candidate = evaluate_trend_pullback_research(candles_30m, bias, timeframe="30m")
+        candidate = evaluate_trend_pullback_research(candles_30m, bias, timeframe="30m", _prevalidated=_prevalidated)
     if candidate is None and diagnostics is not None:
         diagnostics.append("TREND_PULLBACK_NO_RECLAIM")
     return candidate
