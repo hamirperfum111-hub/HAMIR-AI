@@ -441,13 +441,12 @@ def evaluate_range_edge_rejection_research(
         reject("RANGE_REJECTION_RANGE_WIDTH_OUTSIDE_VOLATILITY_BAND")
         return None
 
-    if not _regime_validated:
-        closes = [bar.close for bar in prior]
-        path = sum(abs(right - left) for left, right in zip(closes, closes[1:]))
-        efficiency = abs(closes[-1] - closes[0]) / path if path > 0 else 0.0
-        if efficiency >= 0.28:
-            reject("RANGE_REJECTION_DIRECTIONAL_EFFICIENCY_TOO_HIGH")
-            return None
+    closes = [bar.close for bar in prior]
+    path = sum(abs(right - left) for left, right in zip(closes, closes[1:]))
+    efficiency = abs(closes[-1] - closes[0]) / path if path > 0 else 0.0
+    if not _regime_validated and efficiency >= 0.28:
+        reject("RANGE_REJECTION_DIRECTIONAL_EFFICIENCY_TOO_HIGH")
+        return None
 
     candle_range = last.high - last.low
     if candle_range <= 0:
