@@ -945,10 +945,18 @@ def evaluate_regime_router_research(
         return candidate
 
     if regime.label == "RANGE":
+        # Try the active 15m execution window first, then the valid 30m setup
+        # timeframe. Each detector validates its own range/sweep on its own
+        # candle series; never mix the two timeframes' price levels.
         candidate = evaluate_range_edge_rejection_research(
             candles_15m, timeframe="15m", diagnostics=diagnostics,
             _prevalidated=_prevalidated,
         )
+        if candidate is None and candles_30m:
+            candidate = evaluate_range_edge_rejection_research(
+                candles_30m, timeframe="30m", diagnostics=diagnostics,
+                _prevalidated=_prevalidated,
+            )
         if candidate is None and diagnostics is not None:
             diagnostics.append("RANGE_REGIME_NO_EDGE_REJECTION")
         return candidate
