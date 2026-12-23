@@ -47,6 +47,18 @@ def eligible_contracts(
 
 
 
+def orderbook_is_fresh(
+    book: OrderBook, *, now: float, max_age_seconds: float = 15.0
+) -> bool:
+    """Require a timestamped, non-future order book within the allowed age."""
+    if max_age_seconds < 0 or book.timestamp is None:
+        return False
+    timestamp = float(book.timestamp)
+    timestamp_seconds = timestamp / 1000 if timestamp > 10_000_000_000 else timestamp
+    age = now - timestamp_seconds
+    return 0 <= age <= max_age_seconds
+
+
 def best_executable_quotes(book: OrderBook) -> tuple[float | None, float | None]:
     """Return best bid/ask only from positive-size levels; reject locked/crossed books."""
     bids = [(price, quantity) for price, quantity in book.bids if quantity > 0]
@@ -90,14 +102,7 @@ def orderbook_pressure(
     if max_age_seconds is not None and max_age_seconds < 0:
         raise ValueError("maximum order-book age cannot be negative")
     if now is not None and max_age_seconds is not None:
-        if book.timestamp is None:
-            return OrderBookPressure(None, None, None, None)
-        timestamp = float(book.timestamp)
-        # TheTrueTrade order-book timestamps are milliseconds; accept seconds
-        # as well for normalized fixtures and future adapters.
-        timestamp_seconds = timestamp / 1000 if timestamp > 10_000_000_000 else timestamp
-        age = now - timestamp_seconds
-        if age < 0 or age > max_age_seconds:
+        if not orderbook_is_fresh(book, now=now, max_age_seconds=max_age_seconds):
             return OrderBookPressure(None, None, None, None)
 
     bids = sorted(
