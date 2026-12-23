@@ -813,3 +813,34 @@ def evaluate_trend_pullback_research(
         ),
         timeframe=timeframe,
     )
+
+
+def evaluate_modular_research(
+    candles_15m: list[Candle],
+    candles_30m: list[Candle],
+    candles_1h: list[Candle],
+    *,
+    diagnostics: list[str] | None = None,
+    _prevalidated: bool = False,
+) -> SignalCandidate | None:
+    """Research-only router for the simple trend-pullback engine.
+
+    The regime selector supplies direction; the setup detector itself uses only
+    the pullback reference and a micro-range reclaim. This is not a live path.
+    """
+    bias = _directional_bias(candles_1h, prevalidated=_prevalidated)
+    if bias == "NEUTRAL" and candles_30m:
+        bias = _directional_bias(candles_30m, prevalidated=_prevalidated)
+    if bias == "NEUTRAL":
+        bias = _directional_bias(candles_15m, prevalidated=_prevalidated)
+    if bias == "NEUTRAL":
+        if diagnostics is not None:
+            diagnostics.append("TREND_PULLBACK_NEUTRAL_REGIME")
+        return None
+
+    candidate = evaluate_trend_pullback_research(candles_15m, bias, timeframe="15m")
+    if candidate is None and candles_30m:
+        candidate = evaluate_trend_pullback_research(candles_30m, bias, timeframe="30m")
+    if candidate is None and diagnostics is not None:
+        diagnostics.append("TREND_PULLBACK_NO_RECLAIM")
+    return candidate
