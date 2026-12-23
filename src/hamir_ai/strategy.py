@@ -877,20 +877,21 @@ def classify_market_regime(
     efficiency/range-width test used to distinguish a range from transition.
     This classifier routes research engines; it is not itself a trade signal.
     """
+    # Directional context and local execution regime are separate facts.
+    # A higher-timeframe bias must not hide a 15m/30m range.
+    context_direction = "NEUTRAL"
+    context_timeframe: str | None = None
     for timeframe, bars in (("1h", candles_1h), ("30m", candles_30m), ("15m", candles_15m)):
         if not bars:
             continue
         bias = _directional_bias(bars, prevalidated=_prevalidated)
         if bias in {"LONG", "SHORT"}:
-            return MarketRegime(
-                label="TREND",
-                direction=bias,
-                source_timeframe=timeframe,
-            )
+            context_direction = bias
+            context_timeframe = timeframe
+            break
 
-    # If no timeframe has a directional bias, classify a range on either
-    # supported execution timeframe. Prefer 15m, then 30m; never borrow one
-    # timeframe's price levels or ATR for the other.
+    # Classify a local range on either supported execution timeframe. Prefer
+    # 15m, then 30m; never borrow one timeframe's price levels or ATR for the other.
     last_metrics: tuple[float | None, float | None, str | None] = (None, None, None)
     for timeframe, bars in (("15m", candles_15m), ("30m", candles_30m)):
         if len(bars) < 220 or (not _prevalidated and not _valid_series(bars)):
@@ -906,10 +907,18 @@ def classify_market_regime(
         if atr_value > 0 and range_atr is not None and 2.0 <= range_atr <= 8.0 and efficiency < 0.28:
             return MarketRegime(
                 label="RANGE",
+                direction=context_direction,
                 source_timeframe=timeframe,
                 efficiency_ratio=round(efficiency, 4),
                 range_atr=round(range_atr, 3),
             )
+
+    if context_direction in {"LONG", "SHORT"}:
+        return MarketRegime(
+            label="TREND",
+            direction=context_direction,
+            source_timeframe=context_timeframe,
+        )
 
     efficiency, range_atr, _ = last_metrics
     return MarketRegime(
@@ -969,6 +978,11 @@ def evaluate_regime_router_research(
                 _prevalidated=_prevalidated,
                 _regime_validated=(timeframe == preferred),
             )
+            if candidate is not None and regime.direction in {"LONG", "SHORT"} and candidate.side != regime.direction:
+                if diagnostics is not None:
+                    diagnostics.append("RANGE_REJECTION_COUNTERTREND_TO_HIGHER_TIMEFRAME_CONTEXT")
+                candidate = None
+                continue
             if candidate is not None:
                 break
         if candidate is None and diagnostics is not None:
