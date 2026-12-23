@@ -192,7 +192,7 @@ def _scan_funnel_line(funnel: dict[str, int]) -> str:
     order = (
         "contracts", "orderbooks_ok", "orderbook_errors", "spread_eligible",
         "symbols_evaluated", "strategy_candidates", "strategy_rejections",
-        "stale_candles", "quote_refresh_failures", "quote_invalid",
+        "stale_candles", "stale_final_orderbooks", "quote_refresh_failures", "quote_invalid",
         "wide_final_spread", "entry_rejections", "paper_records",
     )
     return " | ".join(f"{key}={funnel.get(key, 0)}" for key in order)
