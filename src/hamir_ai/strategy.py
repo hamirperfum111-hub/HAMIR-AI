@@ -747,7 +747,8 @@ def evaluate_hsltc_relaxed_research(
 
 
 def evaluate_trend_pullback_research(
-    candles: list[Candle], higher_timeframe_bias: str, *, timeframe: str = "15m"
+    candles: list[Candle], higher_timeframe_bias: str, *, timeframe: str = "15m",
+    _prevalidated: bool = False,
 ) -> SignalCandidate | None:
     """Research-only, minimal trend-pullback continuation setup.
 
@@ -757,7 +758,9 @@ def evaluate_trend_pullback_research(
     """
     if higher_timeframe_bias not in {"LONG", "SHORT"}:
         return None
-    if timeframe not in {"15m", "30m"} or len(candles) < 220 or (not _prevalidated and not _valid_series(candles)):
+    if timeframe not in {"15m", "30m"} or len(candles) < 220:
+        return None
+    if not _prevalidated and not _valid_series(candles):
         return None
 
     closes = [bar.close for bar in candles[-100:]]
