@@ -809,13 +809,32 @@ def _chronological_segments(trades: list[Trade], folds: int = 3) -> dict:
 
 
 def _asset_group(symbol: str) -> str:
-    base = symbol.upper().replace('USDT', '').replace('USD', '')
-    memes = {'PEPE','1000PEPE','DOGE','SHIB','BONK','WIF','FLOKI','NOT','BOME','MEME','BRETT','POPCAT','NEIRO','TURBO','1000SATS','1000BONK','1000FLOKI','1000SHIB'}
-    if base in {'XAU', 'PAXG'}: return 'GOLD'
-    if base == 'XAG': return 'SILVER'
-    if base in {'BTC','ETH'}: return 'MAJOR'
-    if base in memes: return 'MEMECOIN'
-    return 'ALTCOIN'
+    """Classify a venue symbol after removing common contract and quote suffixes."""
+    base = symbol.upper().strip()
+    for suffix in ("-PERP", "_PERP", "/PERP", "-SWAP", "_SWAP", "/SWAP"):
+        if base.endswith(suffix):
+            base = base[:-len(suffix)]
+            break
+    base = base.replace("/", "").replace("-", "").replace("_", "")
+    for quote in ("USDT", "USDC", "USD"):
+        if base.endswith(quote):
+            base = base[:-len(quote)]
+            break
+
+    memes = {
+        "PEPE", "1000PEPE", "DOGE", "SHIB", "BONK", "WIF", "FLOKI",
+        "NOT", "BOME", "MEME", "BRETT", "POPCAT", "NEIRO", "TURBO",
+        "1000SATS", "1000BONK", "1000FLOKI", "1000SHIB",
+    }
+    if base in {"XAU", "XAUT", "PAXG"}:
+        return "GOLD"
+    if base == "XAG":
+        return "SILVER"
+    if base in {"BTC", "ETH"}:
+        return "MAJOR"
+    if base in memes:
+        return "MEMECOIN"
+    return "ALTCOIN"
 
 def _confirmed_structure_bias(
     candles: list[Candle], index: int, *, left: int = 2, right: int = 2, lookback: int = 160
@@ -1353,10 +1372,33 @@ def _backtest_history_targets(days: int) -> dict[str, int]:
 
 
 def _select_backtest_universe(liquid_contracts, limit: int = 60):
-    """Keep the full eligible top-volume universe; do not stratify down to 12 assets."""
+    """Keep top-volume coverage while reserving room for every eligible gold contract."""
     if limit < 1:
         raise ValueError("backtest universe limit must be positive")
-    return list(liquid_contracts[:limit])
+    ordered = list(liquid_contracts)
+    selected = ordered[:limit]
+    selected_ids = {id(contract) for contract in selected}
+    gold_contracts = [
+        contract for contract in ordered
+        if _asset_group(contract.market_symbol) == "GOLD"
+    ]
+    for gold in gold_contracts:
+        if id(gold) in selected_ids:
+            continue
+        replace_index = next(
+            (
+                index for index in range(len(selected) - 1, -1, -1)
+                if _asset_group(selected[index].market_symbol) != "GOLD"
+            ),
+            None,
+        )
+        if replace_index is None:
+            break
+        selected_ids.discard(id(selected[replace_index]))
+        selected[replace_index] = gold
+        selected_ids.add(id(gold))
+    order_index = {id(contract): index for index, contract in enumerate(ordered)}
+    return sorted(selected, key=lambda contract: order_index[id(contract)])
 
 
 async def run_live_historical_backtest() -> dict:
@@ -1368,10 +1410,13 @@ async def run_live_historical_backtest() -> dict:
         api_key=settings.t3_api_key, api_secret=settings.t3_api_secret,
     )
     contracts = await client.get_contracts()
-    top_volume = sorted(
-        (c for c in contracts if c.target_volume and c.target_volume > 0),
-        key=lambda c: c.target_volume or 0, reverse=True
-    )[:60]
+    top_volume = _select_backtest_universe(
+        sorted(
+            (c for c in contracts if c.target_volume and c.target_volume > 0),
+            key=lambda c: c.target_volume or 0, reverse=True,
+        ),
+        limit=60,
+    )
     semaphore = asyncio.Semaphore(3)
 
     async def enrich(contract):
