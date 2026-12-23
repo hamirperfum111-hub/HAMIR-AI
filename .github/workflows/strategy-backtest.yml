@@ -5,8 +5,16 @@ on:
     branches: [main]
     paths:
       - 'src/hamir_ai/backtest.py'
+      - 'src/hamir_ai/strategy.py'
+      - 'src/hamir_ai/indicators.py'
+      - 'src/hamir_ai/scanner.py'
+      - 'src/hamir_ai/asset_selection.py'
+      - 'src/hamir_ai/exchange/client.py'
+      - 'src/hamir_ai/exchange/models.py'
       - 'tests/test_backtest.py'
+      - 'tests/test_strategy.py'
       - '.github/workflows/strategy-backtest.yml'
+      - 'docs/STRATEGY_SPEC.md'
       - 'docs/STRATEGY_VALIDATION_2026-12-22.md'
   workflow_dispatch:
     inputs:
@@ -31,8 +39,6 @@ permissions:
 
 concurrency:
   group: hamir-strategy-backtest-v3
-  # A newer source snapshot supersedes an older historical run; prevent a stalled
-  # request batch from blocking validation of the current strategy.
   cancel-in-progress: true
 
 jobs:

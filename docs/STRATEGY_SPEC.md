@@ -1,89 +1,90 @@
-# HAMIR Smart Liquidity & Trend Confluence (HSLTC)
+# Hamir Sniper — Frozen strategy specification
 
-Status: **design specification only — not connected to signal publishing or live execution**.
+Version: HSLTC-1.0  
+Decision date: 23 December 2026  
+Primary venue: TheTrueTrade perpetual futures  
+Mode: read-only analysis and paper validation; no order execution
 
-## Verified data constraints
+## Release decision
 
-- Live market catalogue, 24h statistics, and two-sided order books have been read successfully.
-- In the latest successful smoke test, the 20 highest quote-volume markets passed the configured initial spread/order-book screen.
-- BTCUSDT returned 499 bars each for 15m, 30m, and 1h history. Closed-candle, interval alignment, and continuity checks passed; indicator snapshots calculated successfully.
-- The exchange returned HTTP 400 for the 10m UDF resolution probe. Do not request or assume 10m bars until a documented, tested aggregation route is available.
-- The 15m/30m/1h sample proves endpoint connectivity, not that every symbol has complete history or that the strategy is profitable.
+**The strategy definition is frozen for the next validation cycle, but it is not approved as a profitable live-publishing strategy.** The current baseline has negative 120-day net expectancy and a low profit factor. A specification freeze prevents moving thresholds after seeing each test result; it does not turn weak evidence into approval.
 
-## Intended timeframes
+Telegram signal publication remains locked behind the existing `TELEGRAM_STRATEGY_APPROVED` gate. Do not enable that secret until the acceptance criteria below are met on a new, prospective TheTrueTrade-only sample.
 
-- 1h: directional regime filter.
-- 30m: trend and structure confirmation.
-- 15m: setup and entry evaluation using closed candles only.
-- 10m: excluded until its data source is verified.
+## Strategy architecture
 
-## Candidate LONG setup
+The engine is price-action-first. Each tool has one job; no indicator voting stack is used.
 
-All conditions are evaluated on closed candles:
+| Layer | Sole responsibility | Rule |
+|---|---|---|
+| Regime | Directional context | EMA50/EMA200 and price location on fully closed candles; hierarchy 1h, then 30m, then 15m if the higher interval is neutral |
+| Liquidity event | Identify a meaningful stop run | Sweep of the prior 20-bar high/low followed by a close back inside |
+| Displacement | Confirm directional repricing | Body at least 0.8 × ATR(14), calculated using data available at that candle |
+| Imbalance | Define a retracement area | Canonical three-candle fair value gap created by the displacement |
+| Entry trigger | Avoid entering merely because a gap exists | Current closed candle retests the FVG midpoint area and reclaims in the setup direction |
+| Structure confirmation | Confirm that the sweep led to a break | Displacement closes beyond pre-sweep local structure; a 30m setup additionally needs a 15m execution-structure break |
+| Risk | Define invalidation | Stop beyond the sweep extreme / signal swing with ATR and price buffer |
+| Exit map | Define realistic objectives | Confirmed swing-liquidity targets; 1.5R, 2.5R, 3.5R fallback only when structure is sparse |
+| Execution | Reject untradeable prices | Refresh same-venue bid/ask; reject stale, crossed, wide-spread or >0.20R entry drift; enforce net reward/risk after friction |
 
-1. 1h regime is bullish: close above EMA200 and EMA50 is above EMA200.
-2. 30m confirmation is bullish: close above EMA50; EMA20 is not falling.
-3. 15m momentum is constructive: close above EMA20 and VWAP; MACD histogram is positive; RSI is within a non-extreme band.
-4. ADX is used as a trend-strength filter, not as a direction signal.
-5. The entry must not be directly below a nearby confirmed resistance level; there must be room for the planned reward after estimated fees and slippage.
-6. A valid structural stop must exist. If the stop distance is too wide, too close to normal noise, or violates the configured risk/reward floor, reject the setup.
+### Timeframe policy
 
-## Candidate SHORT setup
+- 15m and 30m are both valid setup timeframes.
+- 1h supplies broader directional context when it has a clear regime.
+- A neutral 1h is not by itself a veto: 30m and then 15m may supply the local directional regime.
+- 5m impulse is research-only. It may be evaluated as an execution-timing hypothesis, but it cannot create or publish a live signal until a complete, separate historical and forward validation passes.
+- Only fully closed candles may inform a decision. A signal's entry is refreshed against the current TheTrueTrade quote immediately before publication/paper acceptance.
 
-Mirror the LONG rules:
+## Explicitly excluded from the production decision
 
-1. 1h close below EMA200 and EMA50 below EMA200.
-2. 30m close below EMA50; EMA20 is not rising.
-3. 15m close below EMA20 and VWAP; MACD histogram is negative; RSI is not excessively oversold.
-4. ADX confirms trend strength, never direction by itself.
-5. Avoid entering immediately above nearby confirmed support.
-6. Require a structurally valid stop and positive net reward after costs.
+- RSI, MACD, ADX, VWAP, Bollinger and multiple moving-average votes: redundant or not demonstrated to add net edge to this setup.
+- Blind previous-candle reversal: detectable statistical effect does not establish net tradability after costs.
+- Relaxed sweep/FVG thresholds, BOS/retest continuation, range-edge rejection, and adaptive exits: remain separate research variants because prior results were negative or too small/unstable.
+- Order-book five-level imbalance and microprice displacement: shadow diagnostics only. They do not determine direction, candidate eligibility, entry, stop, target or publication.
+- Cross-venue data blending: prohibited. TheTrueTrade candles, quotes, fees and funding are the source of truth for this strategy. Toobit remains separately tagged and independently validated; no silent failover.
 
-## Hard rejection gates
+## Cost and backtest conventions
 
-Reject rather than lower the threshold when:
-- required timeframe data is stale, incomplete, misaligned, duplicated, or contains gaps;
-- any required candle is still forming;
-- 1h and 30m direction conflict;
-- bid/ask is missing, crossed, stale, or spread exceeds the configured limit;
-- expected reward after fees, slippage, and funding is below the minimum;
-- price is too close to the next major support/resistance barrier;
-- a valid stop cannot be placed;
-- exchange data or indicator calculations raise validation errors.
+- Default historical assumptions currently used by the backtester: 6 bps fee per side and 3 bps adverse slippage per side.
+- Include spread and actual funding settlements when verified historical coverage is available. If funding is incomplete, report the omission prominently and do not claim fully cost-complete profitability.
+- Entry is the next executable bar/quote after the signal, not the signal candle close.
+- Stop takes priority when stop and target are both touched in one OHLC bar.
+- Incomplete forward windows are censored, not counted as wins or losses.
+- TP1, TP2 and TP3 full-exit scenarios are reported separately; do not describe them as a partial-exit portfolio unless a partial allocation model is actually implemented.
+- Report by timeframe, symbol, direction, market regime and chronological fold. A pooled average must not hide concentrated losses or a single-asset result.
 
-## Initial score framework (not calibrated)
+## Acceptance criteria for strategy approval
 
-| Component | Weight |
-|---|---:|
-| Trend and market structure | 25 |
-| Momentum | 15 |
-| Liquidity and order flow | 20 |
-| Volume and open interest | 15 |
-| Support/resistance and entry quality | 15 |
-| Risk and execution quality | 10 |
-| **Total** | **100** |
+All criteria are mandatory. Unit tests and API smoke tests are necessary but do not prove profitability.
 
-The score is a confluence quality score, **not a probability of winning**. Liquidity/order-flow and OI components must remain unavailable or neutral until their live data definitions, units, and freshness are verified. Never fabricate missing values.
+1. At least 100 completed, non-overlapping out-of-sample trades across a frozen, point-in-time eligible universe; report each symbol's coverage and missing history.
+2. At least three chronological evaluation folds, with at least 25 OOS trades in each fold; no random shuffling.
+3. Positive net expectancy after venue-specific fees, spread, slippage and funding. If funding cannot be reconstructed, approval remains blocked.
+4. Profit factor above 1.20 overall and positive net expectancy in at least two of three folds.
+5. A block-bootstrap 95% confidence interval for mean net trade return whose lower bound is above zero.
+6. No single symbol contributes more than 25% of total net profit; publish symbol and regime breakdowns.
+7. Positive results survive a disclosed 25% increase in estimated friction and reasonable one-parameter sensitivity checks; thresholds are not selected from the best holdout cell.
+8. No lookahead, unfinished candles, survivorship-only universe, future-filled missing data, cross-exchange mixing or unverified fill assumptions.
+9. Prospective paper-forward validation on TheTrueTrade confirms the same frozen rules and records signal-time quote, spread, entry drift, fees, funding, exit and reason.
+10. Stop audit and signal deduplication pass; only then may a separate release review unlock Telegram publication. Exchange order execution remains disabled.
 
-## Risk and exit policy requiring backtest
+## Current evidence and status
 
-- No automatic orders in this project version.
-- Proposed unleveraged price-move targets for evaluation: TP1 0.5–0.7%, TP2 about 0.9%, TP3 about 1.0%.
-- Stops must be structure/volatility based and validated against fees, spread, slippage, and funding.
-- Leverage must not be used to disguise a poor underlying setup. No 50x default.
-- TP allocation percentages are intentionally unspecified until explicitly selected and tested.
-- If TP and SL occur inside the same candle and order cannot be determined, use conservative stop-first accounting.
-- After TP1, if neither TP2 nor SL occurs within two hours, evaluate the documented TP1 exit rule; after TP2, apply the corresponding TP2 rule. These rules require event-driven tests before use.
+The 120-day baseline checkpoint recorded 36 trades, -0.1318% net expectancy per trade, profit factor 0.622, zero TP1 hits, one stop and 35 time exits. This is a **failed profitability gate**, not an approval result. Relaxed HSLTC, structure pullback and range-edge rejection also failed prior net/OOS comparisons. The small positive fixed-R exit cells are exploratory and not promoted.
 
-## Activation gates
+The next full TheTrueTrade run includes 5m research but does not change the production evaluator. Its report must be inspected before any conclusion. Historical funding coverage remains incomplete; all results must state this limitation.
 
-1. Verify all market-data fields and timestamp freshness across a broad symbol sample.
-2. Verify trade, funding, and open-interest semantics and units.
-3. Add deterministic strategy tests for both directions and every rejection gate.
-4. Build a no-lookahead backtester using only closed candles.
-5. Include maker/taker fees, spread, slippage, funding, stop/target collisions, and realistic fill assumptions.
-6. Run out-of-sample and walk-forward tests; report trade count, win rate by TP definition, expectancy, profit factor, max drawdown, and performance by symbol/regime.
-7. Run paper-only forward validation.
-8. Only after review may a separate Telegram publishing feature be enabled.
+## Research basis
 
-Passing unit tests or a successful API smoke test is not evidence of profitability. This specification must not be interpreted as a live signal rule until all activation gates pass.
+- Wang & Pang (2026), *The Cryptocurrency Trend Factor Revisited*: https://arxiv.org/abs/2611.01951 — point-in-time, indicator, forecast-coverage and portfolio-accounting corrections materially weakened originally reported performance.
+- Bieganowski & Ślepaczuk (2026), *Explainable Patterns in Cryptocurrency Microstructure*: https://arxiv.org/abs/2602.00776 — order-book and trade features warrant time-series and execution-cost evaluation; Binance high-frequency results are not transferable as a TheTrueTrade trading edge.
+- Kitron & Wengrowicz (2026), *Short-horizon mean reversion in cryptocurrency markets*: https://arxiv.org/abs/2608.21888 — 15m reversal was statistically detectable but the reported gross edge was below benchmark round-trip costs.
+- Zeng et al. (2026), *Point-in-Time Audit Before Alpha*: https://arxiv.org/abs/2608.25348 — supports point-in-time data availability audits, frozen rules and historical holdout discipline; its venue-specific numerical findings are not transferred to TheTrueTrade.
+
+## Operational invariants
+
+- Read-only API credentials only. Never call order, transfer or withdrawal endpoints.
+- TheTrueTrade is primary. A Toobit result, if separately enabled in the future, must use Toobit-only data and be clearly venue-labelled.
+- No signal is preferable to a stale or structurally invalid signal.
+- A signal score is a rule-quality label, not a probability of profit.
+- Do not relax filters merely to increase the count of published signals.
