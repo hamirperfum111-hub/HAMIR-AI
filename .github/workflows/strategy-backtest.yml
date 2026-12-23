@@ -36,6 +36,14 @@ on:
         options:
           - "90"
           - "120"
+      research_5m:
+        description: "Run the separate, slower 5m impulse research branch"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 permissions:
   contents: read
@@ -72,7 +80,7 @@ jobs:
           SCANNER_MAX_SPREAD_PCT: "0.15"
           SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
           HAMIR_BACKTEST_DAYS: ${{ inputs.history_days || '120' }}
-          HAMIR_BACKTEST_5M_RESEARCH: "true"
+          HAMIR_BACKTEST_5M_RESEARCH: ${{ inputs.research_5m || 'false' }}
         run: |
           mkdir -p reports
           python -m hamir_ai.backtest > reports/strategy-backtest.json
