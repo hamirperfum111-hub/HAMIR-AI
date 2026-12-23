@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, evaluate_modular_research, _directional_bias, _valid_series
+from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, evaluate_modular_research, evaluate_regime_router_research, _directional_bias, _valid_series
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 
@@ -759,6 +759,55 @@ def _core_metrics(trades: list[Trade]) -> dict:
     }
 
 
+
+def _chronological_segments(trades: list[Trade], folds: int = 3) -> dict:
+    """Describe performance in equal-duration chronological slices.
+
+    These are stability diagnostics for a frozen rule, not train/test OOS folds:
+    no parameters are fitted on any segment. Empty and low-count slices remain
+    visible rather than being silently dropped.
+    """
+    if folds < 2:
+        raise ValueError("at least two chronological segments are required")
+    if not trades:
+        return {
+            "method": "equal_duration_calendar_slices_frozen_parameters",
+            "trade_count": 0,
+            "segments": [
+                {"segment": index + 1, "signals": 0, "tp1": _target_metrics([], 1),
+                 "tp2": _target_metrics([], 2), "tp3": _target_metrics([], 3)}
+                for index in range(folds)
+            ],
+        }
+
+    ordered = sorted(trades, key=lambda trade: (trade.signal_time, trade.symbol))
+    first_time = min(trade.signal_time for trade in ordered)
+    last_time = max(trade.signal_time for trade in ordered)
+    span = max(1, last_time - first_time + 1)
+    buckets: list[list[Trade]] = [[] for _ in range(folds)]
+    for trade in ordered:
+        index = min(folds - 1, int((trade.signal_time - first_time) * folds / span))
+        buckets[index].append(trade)
+
+    segments = []
+    for index, bucket in enumerate(buckets):
+        segments.append({
+            "segment": index + 1,
+            "start_signal_time": min((trade.signal_time for trade in bucket), default=None),
+            "end_signal_time": max((trade.signal_time for trade in bucket), default=None),
+            "signals": len(bucket),
+            "censored_tp1": sum(trade.tp1_outcome == "CENSORED" for trade in bucket),
+            "tp1": _target_metrics(bucket, 1),
+            "tp2": _target_metrics(bucket, 2),
+            "tp3": _target_metrics(bucket, 3),
+        })
+    return {
+        "method": "equal_duration_calendar_slices_frozen_parameters",
+        "trade_count": len(ordered),
+        "segments": segments,
+    }
+
+
 def _asset_group(symbol: str) -> str:
     base = symbol.upper().replace('USDT', '').replace('USD', '')
     memes = {'PEPE','1000PEPE','DOGE','SHIB','BONK','WIF','FLOKI','NOT','BOME','MEME','BRETT','POPCAT','NEIRO','TURBO','1000SATS','1000BONK','1000FLOKI','1000SHIB'}
@@ -1357,6 +1406,7 @@ async def run_live_historical_backtest() -> dict:
     research_range_rejection_trades: list[Trade] = []
     research_hsltc_relaxed_trades: list[Trade] = []
     research_modular_trend_trades: list[Trade] = []
+    research_regime_router_trades: list[Trade] = []
     relaxed_hsltc_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     range_rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
@@ -1426,6 +1476,10 @@ async def run_live_historical_backtest() -> dict:
             symbol, histories["15"], histories["30"], histories["60"],
             strategy_evaluator=evaluate_modular_research,
         ))
+        research_regime_router_trades.extend(simulate_symbol(
+            symbol, histories["15"], histories["30"], histories["60"],
+            strategy_evaluator=evaluate_regime_router_research,
+        ))
         research_structure_trades.extend(simulate_structure_pullback_research(
             symbol, histories["15"], histories["30"], histories["60"]
         ))
@@ -1494,6 +1548,16 @@ async def run_live_historical_backtest() -> dict:
             "returns": "unleveraged net price-return approximation; funding excluded; drawdown is a sequential trade-return proxy, not a portfolio estimate",
         },
         "metrics": metrics(all_trades),
+        "chronological_stability": {
+            "interpretation": "Equal-duration chronological slices of frozen rules; descriptive stability only, NOT walk-forward out-of-sample validation.",
+            "required_minimum_signals_per_segment_for_review": 25,
+            "hsltc": _chronological_segments(all_trades),
+            "modular_trend_pullback": _chronological_segments(research_modular_trend_trades),
+            "regime_router": _chronological_segments(research_regime_router_trades),
+            "structure_pullback": _chronological_segments(research_structure_trades),
+            "range_rejection": _chronological_segments(research_range_rejection_trades),
+            "five_minute_impulse": _chronological_segments(research_5m_trades),
+        },
         "trades": [asdict(t) for t in all_trades],
         "research_hsltc_relaxed": {
             "enabled": True,
@@ -1523,6 +1587,13 @@ async def run_live_historical_backtest() -> dict:
             "max_holding_bars": 4,
             "metrics": metrics(research_modular_trend_trades),
             "trades": [asdict(t) for t in research_modular_trend_trades],
+        },
+        "research_regime_router": {
+            "enabled": True,
+            "status": "research_only_not_used_for_live_signals",
+            "routing": "TREND -> EMA20 pullback/reclaim; RANGE -> range-edge rejection; TRANSITION -> abstain",
+            "metrics": metrics(research_regime_router_trades),
+            "trades": [asdict(t) for t in research_regime_router_trades],
         },
         "research_structure_pullback": {
             "enabled": True,

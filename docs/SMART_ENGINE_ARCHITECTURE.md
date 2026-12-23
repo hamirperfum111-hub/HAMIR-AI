@@ -1,0 +1,74 @@
+# Hamir Sniper — Strategy, Search and Analysis Engine Architecture
+
+Date: 23 December 2026
+
+## Release boundary
+
+This document describes a research architecture. The new regime router and all strategy-family selection remain research-only until the same-venue historical and prospective paper gates pass. No exchange order endpoints are permitted. Telegram publication remains separately locked.
+
+## 1. Market discovery / search engine
+
+The search engine answers **which markets deserve analysis first**, not which direction to trade.
+
+1. Read the TheTrueTrade perpetual contract catalogue and 24-hour market statistics.
+2. Keep the requested universe bounded to the highest-turnover eligible contracts (currently up to 60), with gold instruments explicitly retained when eligible.
+3. Enrich each market with its own TheTrueTrade order book. Reject missing, crossed, stale, or unexecutable top-of-book data.
+4. Apply the spread safety ceiling. A wide spread is an execution-quality failure, not a directional opinion.
+5. Rank the surviving universe by distinct quality fields: quote turnover, spread, open interest where supplied, and current funding burden normalized to a 24-hour equivalent using each contract's settlement interval; unknown intervals remain neutral. Keep signed mark/index basis separate from the quality score.
+6. Treat the ranking as evaluation priority, not an alpha signal and not an additional exclusion gate.
+7. Fetch closed 15m/30m/1h candles for the selected symbols. Preserve per-symbol history failures and missing-timeframe reasons rather than substituting data from another exchange.
+
+Order-book imbalance and microprice remain shadow diagnostics. They may be promoted only after timestamp-aligned TheTrueTrade forward tests show incremental net value beyond spread and price-action inputs.
+
+## 2. Analysis engine
+
+The analysis engine has separate responsibilities:
+
+- Data validation: chronological timestamps, aligned intervals, no gaps, valid OHLCV and fully closed candles.
+- Regime classification: keep higher-timeframe directional context (1h, then 30m, then 15m fallback) separate from the local 15m/30m execution regime. A local range must not be hidden by an aligned 1h EMA bias. If a range-edge candidate exists while higher-timeframe direction is known, require the edge setup to agree with that direction. When no local range or directional context exists, abstain as TRANSITION.
+- Setup detection: each setup family has its own detector and risk map. No universal indicator vote stack.
+- Execution validation: refresh same-venue bid/ask after analysis; reject crossed/stale books, excessive spread, entry drift, invalid stop distance and inadequate net reward/risk.
+- Explanation: retain setup name, timeframe, direction source, entry/stop/targets and deterministic rejection reasons.
+
+The regime label is a router, not a trade signal. It does not predict profitability.
+
+## 3. Setup families and routing
+
+| Market regime | Research setup family | Entry idea | Status |
+|---|---|---|---|
+| Trend | EMA20 pullback + two-bar reclaim | Pullback toward EMA20 followed by reclaim of the prior micro-range in the higher-timeframe direction | Research-only; new |
+| Trend / continuation | Structure break + retest | Confirmed range break, controlled retest and micro-structure reclaim | Research-only; prior results weak |
+| Trend / expansion | Momentum range breakout | 20-bar range break with ATR expansion and relative-volume confirmation | Not eligible for production; historical stop rate was poor |
+| Range | Range-edge rejection | Bounded sweep of a range edge and close back inside | Research-only; prior pooled results negative |
+| Reversal / transition | Liquidity sweep + displacement + FVG retest | Sweep, displacement, imbalance and reclaim | Frozen HSLTC baseline; failed profitability gate so far |
+| Very short-term | 5m impulse timing | 5m expansion aligned to higher timeframe | Research-only; prior sample negative |
+
+The research router currently routes:
+- TREND -> simple trend-pullback detector.
+- RANGE -> range-edge rejection detector.
+- TRANSITION -> abstain. A separate transition/reversal engine must be validated before this regime can create a candidate.
+
+It deliberately does not choose between strategies using hard-coded score values. Scores are labels, not probabilities. No engine is enabled for Telegram publication by this change.
+
+## 4. Validation and reporting
+
+Every variant must be compared on the same symbol universe, time window, candle-close rules, entry convention and cost assumptions. Reports must include:
+
+- trade count, win rate, TP/SL/time/censored outcomes, net expectancy and profit factor;
+- symbol, direction, timeframe and regime breakdowns;
+- MAE/MFE, stop gaps, same-bar collisions and reason-specific rejection counts;
+- entry spread, drift, fees and funding coverage;
+- equal-duration chronological stability slices for frozen rules;
+- genuinely untouched walk-forward/out-of-sample folds, with no tuning on the holdout;
+- friction stress and parameter sensitivity;
+- prospective TheTrueTrade paper records.
+
+The new chronological slices are descriptive stability checks only. They are **not** out-of-sample folds because no model is trained or reselected between them. They make weak or empty periods visible and prevent pooled metrics from concealing time concentration.
+
+Historical backtests currently omit verified historical spread and funding coverage. Consequently, a positive fee/slippage-only result is not sufficient for release approval.
+
+## 5. Release policy
+
+A setup remains research-only until it has enough completed, non-overlapping out-of-sample trades, multiple chronological folds, positive net expectancy after all venue-specific costs including funding, acceptable profit factor and confidence interval, stable symbol/regime performance, friction robustness, and prospective forward-paper confirmation. No thresholds are loosened solely to increase signal count.
+
+TheTrueTrade remains the primary venue. Toobit data may not be blended with TheTrueTrade prices, order books, fees or funding. Toobit signals, if ever enabled, require a separately labelled and independently validated pipeline.

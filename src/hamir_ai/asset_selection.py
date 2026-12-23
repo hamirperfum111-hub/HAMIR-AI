@@ -21,6 +21,7 @@ class RankedContract:
     basis_pct: float | None
     basis_rank_score: float | None
     funding_rate: float | None
+    funding_cost_24h: float | None
     spread_pct: float | None
 
 
@@ -57,7 +58,7 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
     - liquidity: 24h quote turnover;
     - spread: executable top-of-book spread;
     - open_interest: USD open interest, when supplied by the venue;
-    - funding_cost: lower absolute current funding burden;
+    - funding_cost: lower absolute funding burden normalized to 24h using the contract interval;
     - basis: separate signed alpha feature; excluded from quality score.
 
     Signed basis is exposed as a separate cross-sectional rank, not a quality
@@ -77,10 +78,17 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
         else float(c.open_interest_usd)
         for c in contracts
     ]
-    funding_raw = [
-        None if c.funding_rate is None else abs(float(c.funding_rate))
+    # Normalize funding by each contract's actual settlement interval.
+    # Unknown intervals stay neutral; assuming a universal 8h schedule can
+    # materially mis-rank contracts and must not be used as a hidden gate.
+    funding_24h_raw = [
+        None
+        if c.funding_rate is None or c.funding_interval_hours is None
+        or c.funding_interval_hours <= 0
+        else abs(float(c.funding_rate)) * 24.0 / float(c.funding_interval_hours)
         for c in contracts
     ]
+    funding_raw = funding_24h_raw
     basis_raw = [
         None
         if c.index_price is None or c.index_price <= 0
@@ -122,6 +130,10 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
             basis_pct=None if basis is None else round(basis, 5),
             basis_rank_score=None if basis is None else round(basis_rank_scores[index], 2),
             funding_rate=contract.funding_rate,
+            funding_cost_24h=(
+                None if funding_24h_raw[index] is None
+                else round(funding_24h_raw[index], 10)
+            ),
             spread_pct=spread_raw[index],
         ))
 

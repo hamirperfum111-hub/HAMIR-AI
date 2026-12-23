@@ -30,6 +30,17 @@ class SignalCandidate:
 
 
 @dataclass(frozen=True)
+class MarketRegime:
+    """Compact regime label used to route research setup families."""
+
+    label: str
+    direction: str = "NEUTRAL"
+    source_timeframe: str | None = None
+    efficiency_ratio: float | None = None
+    range_atr: float | None = None
+
+
+@dataclass(frozen=True)
 class _Setup:
     side: str
     sweep_index: int
@@ -393,7 +404,8 @@ def evaluate_structure_pullback_research(
 
 def evaluate_range_edge_rejection_research(
     candles: list[Candle], *, timeframe: str = "15m",
-    diagnostics: list[str] | None = None,
+    diagnostics: list[str] | None = None, _prevalidated: bool = False,
+    _regime_validated: bool = False,
 ) -> SignalCandidate | None:
     """Research-only fade of a confirmed range-edge sweep; never used in production.
 
@@ -408,7 +420,7 @@ def evaluate_range_edge_rejection_research(
     if timeframe not in {"15m", "30m"}:
         reject("RANGE_REJECTION_UNSUPPORTED_TIMEFRAME")
         return None
-    if len(candles) < 220 or not _valid_series(candles):
+    if len(candles) < 220 or (not _prevalidated and not _valid_series(candles)):
         reject("RANGE_REJECTION_INSUFFICIENT_OR_INVALID_HISTORY")
         return None
 
@@ -425,16 +437,17 @@ def evaluate_range_edge_rejection_research(
     range_high = max(bar.high for bar in prior)
     range_low = min(bar.low for bar in prior)
     range_width = range_high - range_low
-    if not (2.0 * atr_value <= range_width <= 8.0 * atr_value):
+    if not _regime_validated and not (2.0 * atr_value <= range_width <= 8.0 * atr_value):
         reject("RANGE_REJECTION_RANGE_WIDTH_OUTSIDE_VOLATILITY_BAND")
         return None
 
-    closes = [bar.close for bar in prior]
-    path = sum(abs(right - left) for left, right in zip(closes, closes[1:]))
-    efficiency = abs(closes[-1] - closes[0]) / path if path > 0 else 0.0
-    if efficiency >= 0.28:
-        reject("RANGE_REJECTION_DIRECTIONAL_EFFICIENCY_TOO_HIGH")
-        return None
+    if not _regime_validated:
+        closes = [bar.close for bar in prior]
+        path = sum(abs(right - left) for left, right in zip(closes, closes[1:]))
+        efficiency = abs(closes[-1] - closes[0]) / path if path > 0 else 0.0
+        if efficiency >= 0.28:
+            reject("RANGE_REJECTION_DIRECTIONAL_EFFICIENCY_TOO_HIGH")
+            return None
 
     candle_range = last.high - last.low
     if candle_range <= 0:
@@ -848,3 +861,137 @@ def evaluate_modular_research(
     if candidate is None and diagnostics is not None:
         diagnostics.append("TREND_PULLBACK_NO_RECLAIM")
     return candidate
+
+
+def classify_market_regime(
+    candles_15m: list[Candle],
+    candles_30m: list[Candle],
+    candles_1h: list[Candle],
+    *,
+    _prevalidated: bool = False,
+) -> MarketRegime:
+    """Classify local execution regime separately from higher-timeframe direction.
+
+    Direction comes from the first non-neutral closed timeframe in the 1h ->
+    30m -> 15m hierarchy. Independently, 15m then 30m are checked for a
+    low-efficiency, ATR-bounded range. A local range can coexist with higher-
+    timeframe direction; the router then requires range-edge signals to align
+    with that context. If neither direction nor range is present, abstain as
+    TRANSITION. This is a research router, not a trade signal.
+    """
+    # Directional context and local execution regime are separate facts.
+    # A higher-timeframe bias must not hide a 15m/30m range.
+    context_direction = "NEUTRAL"
+    context_timeframe: str | None = None
+    for timeframe, bars in (("1h", candles_1h), ("30m", candles_30m), ("15m", candles_15m)):
+        if not bars:
+            continue
+        bias = _directional_bias(bars, prevalidated=_prevalidated)
+        if bias in {"LONG", "SHORT"}:
+            context_direction = bias
+            context_timeframe = timeframe
+            break
+
+    # Classify a local range on either supported execution timeframe. Prefer
+    # 15m, then 30m; never borrow one timeframe's price levels or ATR for the other.
+    last_metrics: tuple[float | None, float | None, str | None] = (None, None, None)
+    for timeframe, bars in (("15m", candles_15m), ("30m", candles_30m)):
+        if len(bars) < 220 or (not _prevalidated and not _valid_series(bars)):
+            continue
+        window = bars[-33:-1]
+        closes = [bar.close for bar in window]
+        path = sum(abs(right - left) for left, right in zip(closes, closes[1:]))
+        efficiency = abs(closes[-1] - closes[0]) / path if path > 0 else 0.0
+        atr_value = atr(bars[-100:], 14)
+        width = max(bar.high for bar in window) - min(bar.low for bar in window)
+        range_atr = width / atr_value if atr_value > 0 else None
+        last_metrics = (efficiency, range_atr, timeframe)
+        if atr_value > 0 and range_atr is not None and 2.0 <= range_atr <= 8.0 and efficiency < 0.28:
+            return MarketRegime(
+                label="RANGE",
+                direction=context_direction,
+                source_timeframe=timeframe,
+                efficiency_ratio=round(efficiency, 4),
+                range_atr=round(range_atr, 3),
+            )
+
+    if context_direction in {"LONG", "SHORT"}:
+        return MarketRegime(
+            label="TREND",
+            direction=context_direction,
+            source_timeframe=context_timeframe,
+        )
+
+    efficiency, range_atr, _ = last_metrics
+    return MarketRegime(
+        label="TRANSITION",
+        efficiency_ratio=None if efficiency is None else round(efficiency, 4),
+        range_atr=None if range_atr is None else round(range_atr, 3),
+    )
+
+
+def evaluate_regime_router_research(
+    candles_15m: list[Candle],
+    candles_30m: list[Candle],
+    candles_1h: list[Candle],
+    *,
+    diagnostics: list[str] | None = None,
+    _prevalidated: bool = False,
+) -> SignalCandidate | None:
+    """Route to one matching research setup family; never used by live publishing.
+
+    TREND -> simple EMA20 pullback/reclaim.
+    RANGE -> bounded range-edge rejection.
+    TRANSITION -> abstain until a separately validated transition/reversal
+    detector exists. A regime label is never converted into a directional vote.
+    """
+    regime = classify_market_regime(
+        candles_15m, candles_30m, candles_1h, _prevalidated=_prevalidated,
+    )
+    if regime.label == "TREND":
+        candidate = evaluate_trend_pullback_research(
+            candles_15m, regime.direction, timeframe="15m",
+            _prevalidated=_prevalidated,
+        )
+        if candidate is None and candles_30m:
+            candidate = evaluate_trend_pullback_research(
+                candles_30m, regime.direction, timeframe="30m",
+                _prevalidated=_prevalidated,
+            )
+        if candidate is None and diagnostics is not None:
+            diagnostics.append("TREND_REGIME_NO_PULLBACK_RECLAIM")
+        return candidate
+
+    if regime.label == "RANGE":
+        # Try the timeframe that actually established the range first, then
+        # the other supported execution timeframe. Never mix price levels.
+        preferred = regime.source_timeframe or "15m"
+        ordered = (
+            ((candles_15m, "15m"), (candles_30m, "30m"))
+            if preferred == "15m"
+            else ((candles_30m, "30m"), (candles_15m, "15m"))
+        )
+        candidate = None
+        for bars, timeframe in ordered:
+            if not bars:
+                continue
+            candidate = evaluate_range_edge_rejection_research(
+                bars, timeframe=timeframe, diagnostics=diagnostics,
+                _prevalidated=_prevalidated,
+                _regime_validated=(timeframe == preferred),
+            )
+            if candidate is not None and regime.direction in {"LONG", "SHORT"} and candidate.side != regime.direction:
+                if diagnostics is not None:
+                    diagnostics.append("RANGE_REJECTION_COUNTERTREND_TO_HIGHER_TIMEFRAME_CONTEXT")
+                candidate = None
+                continue
+            if candidate is not None:
+                break
+        if candidate is None and diagnostics is not None:
+            diagnostics.append("RANGE_REGIME_NO_EDGE_REJECTION")
+        return candidate
+
+    if diagnostics is not None:
+        diagnostics.append("TRANSITION_REGIME_ABSTAIN")
+    return None
+
