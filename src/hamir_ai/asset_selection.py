@@ -21,6 +21,7 @@ class RankedContract:
     basis_pct: float | None
     basis_rank_score: float | None
     funding_rate: float | None
+    funding_cost_24h_pct: float | None
     spread_pct: float | None
 
 
@@ -77,10 +78,17 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
         else float(c.open_interest_usd)
         for c in contracts
     ]
-    funding_raw = [
-        None if c.funding_rate is None else abs(float(c.funding_rate))
+    # Normalize funding by each contract's actual settlement interval.
+    # Unknown intervals stay neutral; assuming a universal 8h schedule can
+    # materially mis-rank contracts and must not be used as a hidden gate.
+    funding_24h_raw = [
+        None
+        if c.funding_rate is None or c.funding_interval_hours is None
+        or c.funding_interval_hours <= 0
+        else abs(float(c.funding_rate)) * 24.0 / float(c.funding_interval_hours)
         for c in contracts
     ]
+    funding_raw = funding_24h_raw
     basis_raw = [
         None
         if c.index_price is None or c.index_price <= 0
@@ -122,6 +130,10 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
             basis_pct=None if basis is None else round(basis, 5),
             basis_rank_score=None if basis is None else round(basis_rank_scores[index], 2),
             funding_rate=contract.funding_rate,
+            funding_cost_24h_pct=(
+                None if funding_24h_raw[index] is None
+                else round(funding_24h_raw[index] * 100.0, 6)
+            ),
             spread_pct=spread_raw[index],
         ))
 
