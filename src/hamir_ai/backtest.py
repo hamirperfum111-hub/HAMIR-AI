@@ -1111,13 +1111,31 @@ def _timeout_diagnostics(trades: list[Trade]) -> dict:
 
 
 def _horizon_target_metrics(trades: list[Trade], horizon: str, target: int) -> dict:
-    scenarios = [
-        trade.horizon_scenarios.get(horizon, {}).get(f"tp{target}")
+    candidates = [
+        (trade, trade.horizon_scenarios.get(horizon, {}).get(f"tp{target}"))
         for trade in trades
     ]
-    scenarios = [item for item in scenarios if item is not None]
-    if not scenarios:
-        return {"trades": 0, "message": "No holding-horizon research observations."}
+    candidates = [(trade, item) for trade, item in candidates if item is not None]
+    if not candidates:
+        return {"trades": 0, "candidate_trades": 0, "message": "No holding-horizon research observations."}
+
+    # A longer holding scenario must not count overlapping positions in the
+    # same symbol as independent sequential trades. Filter each target/horizon
+    # independently using its actual simulated exit time. All these scenarios
+    # use the 15m execution candles from simulate_symbol.
+    selected = []
+    last_exit_by_symbol: dict[str, int] = {}
+    overlap_skipped = 0
+    for trade, item in sorted(candidates, key=lambda pair: (pair[0].entry_time, pair[0].symbol)):
+        previous_exit = last_exit_by_symbol.get(trade.symbol)
+        if previous_exit is not None and trade.entry_time < previous_exit:
+            overlap_skipped += 1
+            continue
+        selected.append(item)
+        bars_held = max(1, int(item.get("bars_to_exit", int(horizon))))
+        last_exit_by_symbol[trade.symbol] = trade.entry_time + bars_held * 900
+
+    scenarios = selected
     outcomes = [item["outcome"] for item in scenarios]
     returns = [item["net_return_pct"] for item in scenarios]
     winners = [value for value in returns if value > 0]
@@ -1131,6 +1149,9 @@ def _horizon_target_metrics(trades: list[Trade], horizon: str, target: int) -> d
             max_dd = max(max_dd, (peak - equity) / peak * 100.0)
     return {
         "trades": len(scenarios),
+        "candidate_trades": len(candidates),
+        "overlap_skipped_count": overlap_skipped,
+        "overlap_policy": "non-overlapping per symbol; each target/horizon is filtered independently",
         "tp_hit_count": outcomes.count("TP"),
         "stop_count": outcomes.count("SL"),
         "timeout_count": outcomes.count("TIME"),
@@ -1159,8 +1180,8 @@ def _fixed_r_target_metrics(
     trades: list[Trade], *, horizon: int, target_r: float,
     fee_bps: float = 6.0, slippage_bps: float = 3.0,
 ) -> dict:
-    scenarios = []
-    for trade in trades:
+    candidates = []
+    for trade in sorted(trades, key=lambda item: (item.entry_time, item.symbol)):
         risk = abs(trade.entry - trade.stop)
         if risk <= 0 or trade.side not in {"LONG", "SHORT"}:
             continue
@@ -1182,14 +1203,33 @@ def _fixed_r_target_metrics(
         ]
         if not bars:
             continue
-        scenarios.append(_simulate_target_details(
+        details = _simulate_target_details(
             bars, 0, trade.side, trade.entry, trade.stop, target,
             fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=horizon,
-        ))
+        )
+        candidates.append((trade, details))
+
+    # As with TP horizon comparisons, do not treat same-symbol overlapping
+    # fixed-R outcomes as independent sequential positions.
+    selected = []
+    last_exit_by_symbol: dict[str, int] = {}
+    overlap_skipped = 0
+    for trade, item in candidates:
+        previous_exit = last_exit_by_symbol.get(trade.symbol)
+        if previous_exit is not None and trade.entry_time < previous_exit:
+            overlap_skipped += 1
+            continue
+        selected.append(item)
+        bars_held = max(1, int(item.get("bars_to_exit", horizon)))
+        last_exit_by_symbol[trade.symbol] = trade.entry_time + bars_held * 900
+
+    scenarios = selected
     complete = [item for item in scenarios if item["outcome"] != "CENSORED"]
     if not complete:
         return {
-            "trades": 0, "censored_count": len(scenarios),
+            "trades": 0, "candidate_trades": len(candidates),
+            "overlap_skipped_count": overlap_skipped,
+            "censored_count": len(scenarios),
             "message": "No complete fixed-R target observations.",
         }
     returns = [float(item["net_return_pct"]) for item in complete]
@@ -1205,6 +1245,9 @@ def _fixed_r_target_metrics(
     outcomes = [item["outcome"] for item in complete]
     return {
         "trades": len(complete),
+        "candidate_trades": len(candidates),
+        "overlap_skipped_count": overlap_skipped,
+        "overlap_policy": "non-overlapping per symbol; fixed-R target scenarios filtered independently",
         "censored_count": len(scenarios) - len(complete),
         "tp_hit_count": outcomes.count("TP"),
         "stop_count": outcomes.count("SL"),

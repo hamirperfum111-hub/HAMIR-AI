@@ -889,3 +889,69 @@ def test_backtest_universe_keeps_top_volume_order_when_no_gold_is_present():
         for i in range(75)
     ]
     assert _select_backtest_universe(contracts, limit=60) == contracts[:60]
+
+
+def test_horizon_research_excludes_overlapping_same_symbol_positions():
+    from hamir_ai.backtest import _horizon_target_metrics
+
+    def trade(entry_time, outcome, net, bars):
+        return Trade(
+            symbol="BTCUSDT", side="LONG", score=80, setup_type="TEST", reasons=(),
+            signal_time=entry_time - 900, entry_time=entry_time,
+            entry=100, stop=99, tp1=101, tp2=102, tp3=103,
+            tp1_outcome="TIME", tp1_net_return_pct=net,
+            tp2_outcome="TIME", tp2_net_return_pct=net,
+            tp3_outcome="TIME", tp3_net_return_pct=net,
+            horizon_scenarios={
+                "8": {"tp1": {
+                    "outcome": outcome, "net_return_pct": net,
+                    "bars_to_exit": bars,
+                }}
+            },
+        )
+
+    report = _horizon_target_metrics([
+        trade(1000, "TIME", -0.5, 8),
+        trade(1000 + 5 * 900, "SL", -1.0, 1),
+        trade(1000 + 9 * 900, "TP", 1.0, 2),
+    ], "8", 1)
+
+    assert report["candidate_trades"] == 3
+    assert report["trades"] == 2
+    assert report["overlap_skipped_count"] == 1
+    assert report["overlap_policy"].startswith("non-overlapping per symbol")
+
+
+def test_fixed_r_research_excludes_overlapping_same_symbol_positions():
+    from hamir_ai.backtest import _fixed_r_target_metrics
+
+    def trade(entry_time):
+        rows = [
+            {
+                "timestamp": entry_time + index * 900,
+                "role": "post_entry",
+                "open": 100.0, "high": 100.2, "low": 99.8,
+                "close": 100.0, "volume": 10.0,
+            }
+            for index in range(8)
+        ]
+        return Trade(
+            symbol="ETHUSDT", side="LONG", score=80, setup_type="TEST", reasons=(),
+            signal_time=entry_time - 900, entry_time=entry_time,
+            entry=100, stop=99, tp1=101, tp2=102, tp3=103,
+            tp1_outcome="TIME", tp1_net_return_pct=0.0,
+            tp2_outcome="TIME", tp2_net_return_pct=0.0,
+            tp3_outcome="TIME", tp3_net_return_pct=0.0,
+            candle_context=rows,
+        )
+
+    report = _fixed_r_target_metrics([
+        trade(2000),
+        trade(2000 + 5 * 900),
+        trade(2000 + 9 * 900),
+    ], horizon=8, target_r=1.0, fee_bps=0, slippage_bps=0)
+
+    assert report["candidate_trades"] == 3
+    assert report["trades"] == 2
+    assert report["overlap_skipped_count"] == 1
+    assert report["overlap_policy"].startswith("non-overlapping per symbol")
