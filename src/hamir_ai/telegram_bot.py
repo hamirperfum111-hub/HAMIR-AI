@@ -415,8 +415,8 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         )
         if inserted:
             funnel["paper_records"] = funnel.get("paper_records", 0) + 1
-        return (candidate.score, (
-            f"{contract.market_symbol} | {candidate.side} | Score: {candidate.score}\n"
+        return (
+            f"{contract.market_symbol} | {candidate.side}\n"
             f"Entry (order book): {entry:.8g}\n"
             f"SL: {stop:.8g}\n"
             f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in targets) + "\n"
@@ -424,14 +424,18 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
             + (f"Gold session (Tehran): {session_context(now)['active_label']}\n" if is_gold else "")
             + (f"Gold macro: {macro.bias} | {macro.status} | {macro.event_name}\n" if macro is not None else "")
             + f"Signal candle: {signal_candle_time}"
-        ))
+        )
 
     results = await asyncio.gather(*(evaluate(c) for c in selected), return_exceptions=True)
-    ranked_signals = [item for item in results if isinstance(item, tuple) and len(item) == 2]
-    ranked_signals.sort(key=lambda item: item[0], reverse=True)
+    # Candidate.score is a legacy constant, not a calibrated or discriminating
+    # measure. Preserve the already-ranked market-quality order instead of
+    # pretending every setup has a distinct 90/100 signal-strength score.
+    signals = [
+        item for item in results
+        if isinstance(item, str)
+    ]
     if smart:
-        ranked_signals = ranked_signals[:5]
-    signals = [message for _, message in ranked_signals]
+        signals = signals[:5]
     evaluation_failures = [
         (contract.market_symbol, str(result)[:180])
         for contract, result in zip(selected, results)
@@ -441,7 +445,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     for symbol, error in evaluation_failures:
         log.error("Market analysis failed for %s: %s", symbol, error)
     if smart and ranked_signals:
-        summary = "بهترین فرصت‌های تأییدشده بر اساس امتیاز موتور (حداکثر ۵ نماد):\n\n" + "\n\n".join(signals)
+        summary = "ستاپ‌های تأییدشده از میان نمادهای دارای کیفیت بازار بالاتر (حداکثر ۵ نماد؛ ترتیب بازار به معنی احتمال برد نیست):\n\n" + "\n\n".join(signals)
     elif not signals:
         summary = (
             f"اسکن {len(selected)} نماد واجد شرایط انجام شد؛ ستاپ تأییدشده‌ای وجود ندارد.\n"
