@@ -130,7 +130,7 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
             basis_pct=None if basis is None else round(basis, 5),
             basis_rank_score=None if basis is None else round(basis_rank_scores[index], 2),
             funding_rate=contract.funding_rate,
-            funding_cost_24h_pct=(
+            funding_cost_24h=(
                 None if funding_24h_raw[index] is None
                 else round(funding_24h_raw[index], 10)
             ),
