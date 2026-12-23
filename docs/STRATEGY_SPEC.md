@@ -88,3 +88,16 @@ The next full TheTrueTrade run includes 5m research but does not change the prod
 - No signal is preferable to a stale or structurally invalid signal.
 - A signal score is a rule-quality label, not a probability of profit.
 - Do not relax filters merely to increase the count of published signals.
+
+
+## Modular research extension — 23 December 2026
+
+A minimal trend-continuation hypothesis is being evaluated separately from HSLTC-1.0:
+
+- Direction: use the latest fully closed 1h regime, falling back to 30m and then 15m only when the higher interval is neutral.
+- Pullback: EMA20 is used only as a price-area reference; it is not a directional vote.
+- Trigger: after a three-candle pullback near EMA20, the latest closed candle must reclaim the preceding two-candle micro range in the regime direction.
+- Risk: stop beyond the pullback swing with a small ATR/price buffer; targets use confirmed swing liquidity with the existing R fallback.
+- Entry: next 15m executable bar in historical simulation, with the same fee, slippage, stop-first and censoring conventions.
+
+This is deliberately a one-setup hypothesis, not a live replacement and not a profitability claim. It is included as its own backtest section so its trade count, net expectancy, profit factor, time exits and symbol/regime concentration can be judged independently. It must not be merged into HSLTC or enabled for Telegram publication unless it independently clears the same chronological OOS, friction, funding and forward-paper approval gates. The 4-bar holding baseline is reported as-is; longer holding horizons must be compared separately rather than silently tuned to the best cell.

@@ -382,3 +382,36 @@ def test_relaxed_hsltc_profile_uses_research_only_thresholds(monkeypatch):
     assert captured["min_displacement_atr"] == 0.65
     assert captured["fvg_reclaim_fraction"] == 0.40
     assert captured["setup_type"] == "HSLTC_RELAXED_RESEARCH"
+
+
+def test_trend_pullback_research_detects_simple_reclaim(monkeypatch):
+    import hamir_ai.strategy as strategy
+
+    rows = [(100.0, 100.2, 99.8, 100.0) for _ in range(226)]
+    rows += [
+        (100.05, 100.10, 99.95, 100.00),
+        (100.04, 100.10, 99.94, 100.01),
+        (100.03, 100.10, 99.95, 100.02),
+        (100.00, 100.40, 99.98, 100.30),
+    ]
+    bars = make_candles(rows)
+    monkeypatch.setattr(strategy, "ema", lambda _values, _period: 100.0)
+    monkeypatch.setattr(
+        strategy, "_structure_targets",
+        lambda _bars, _side, _entry, _risk: (100.9, 101.3, 101.7),
+    )
+
+    candidate = strategy.evaluate_trend_pullback_research(bars, "LONG")
+    assert candidate is not None
+    assert candidate.side == "LONG"
+    assert candidate.setup_type == "TREND_EMA20_PULLBACK_RECLAIM_RESEARCH"
+    assert candidate.stop < candidate.entry_reference < candidate.targets[0]
+
+
+def test_trend_pullback_research_rejects_neutral_bias_and_wrong_timeframe():
+    from hamir_ai.strategy import evaluate_trend_pullback_research
+
+    rows = [(100, 100.2, 99.8, 100.0) for _ in range(230)]
+    bars = make_candles(rows)
+    assert evaluate_trend_pullback_research(bars, "NEUTRAL") is None
+    assert evaluate_trend_pullback_research(bars, "LONG", timeframe="5m") is None

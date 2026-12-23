@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, _directional_bias, _valid_series
+from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, evaluate_modular_research, _directional_bias, _valid_series
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 
@@ -1356,6 +1356,7 @@ async def run_live_historical_backtest() -> dict:
     research_structure_trades: list[Trade] = []
     research_range_rejection_trades: list[Trade] = []
     research_hsltc_relaxed_trades: list[Trade] = []
+    research_modular_trend_trades: list[Trade] = []
     relaxed_hsltc_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     range_rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
@@ -1421,6 +1422,10 @@ async def run_live_historical_backtest() -> dict:
             strategy_evaluator=evaluate_hsltc_relaxed_research,
         ))
         relaxed_hsltc_diagnostics_by_symbol[symbol] = relaxed_rejections
+        research_modular_trend_trades.extend(simulate_symbol(
+            symbol, histories["15"], histories["30"], histories["60"],
+            strategy_evaluator=evaluate_modular_research,
+        ))
         research_structure_trades.extend(simulate_structure_pullback_research(
             symbol, histories["15"], histories["30"], histories["60"]
         ))
@@ -1509,6 +1514,15 @@ async def run_live_historical_backtest() -> dict:
             },
             "metrics": metrics(research_hsltc_relaxed_trades),
             "trades": [asdict(t) for t in research_hsltc_relaxed_trades],
+        },
+        "research_modular_trend_pullback": {
+            "enabled": True,
+            "status": "research_only_not_used_for_live_signals",
+            "context": "fully closed 1h bias, fallback to 30m then 15m; EMA20 pullback reference and two-bar reclaim",
+            "entry": "next 15m candle open with adverse slippage; same cost and stop-first conventions",
+            "max_holding_bars": 4,
+            "metrics": metrics(research_modular_trend_trades),
+            "trades": [asdict(t) for t in research_modular_trend_trades],
         },
         "research_structure_pullback": {
             "enabled": True,
