@@ -255,7 +255,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     log.info(
         "Universe priority (shadow ranking, no exclusions): %s",
         ", ".join(
-            f"{item.contract.market_symbol}:{item.score:.1f}"
+            f"{item.contract.market_symbol}:{item.score:.1f}/B{item.basis_rank_score if item.basis_rank_score is not None else 'NA'}"
             for item in ranked_priority[:10]
         ),
     )

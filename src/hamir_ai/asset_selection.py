@@ -19,16 +19,16 @@ class RankedContract:
     score: float
     components: dict[str, float]
     basis_pct: float | None
+    basis_rank_score: float | None
     funding_rate: float | None
     spread_pct: float | None
 
 
 _WEIGHTS = {
-    "liquidity": 0.30,
-    "spread": 0.25,
+    "liquidity": 0.35,
+    "spread": 0.30,
     "open_interest": 0.20,
     "funding_cost": 0.15,
-    "basis_dislocation": 0.10,
 }
 
 
@@ -58,11 +58,11 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
     - spread: executable top-of-book spread;
     - open_interest: USD open interest, when supplied by the venue;
     - funding_cost: lower absolute current funding burden;
-    - basis_dislocation: lower absolute perp/index deviation.
+    - basis: separate signed alpha feature; excluded from quality score.
 
-    Basis and funding are exposed separately on each result. They are not used
-    as standalone LONG/SHORT votes; their predictive direction must be tested
-    in a dedicated cross-sectional model and on the same exchange.
+    Signed basis is exposed as a separate cross-sectional rank, not a quality
+    score component. Neither basis nor funding is a standalone LONG/SHORT vote;
+    their predictive direction must be tested on the same exchange and horizon.
     """
     if not contracts:
         return []
@@ -85,12 +85,10 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
         None
         if c.index_price is None or c.index_price <= 0
         or (c.mark_price is None and c.last_price is None)
-        else abs(
-            (
-                float(c.mark_price if c.mark_price is not None else c.last_price)
-                - float(c.index_price)
-            ) / float(c.index_price)
-        ) * 100
+        else (
+            float(c.mark_price if c.mark_price is not None else c.last_price)
+            - float(c.index_price)
+        ) / float(c.index_price) * 100
         for c in contracts
     ]
 
@@ -99,8 +97,11 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
         "spread": _percentile(spread_raw, higher_is_better=False),
         "open_interest": _percentile(oi_raw, higher_is_better=True),
         "funding_cost": _percentile(funding_raw, higher_is_better=False),
-        "basis_dislocation": _percentile(basis_raw, higher_is_better=False),
     }
+    # Basis is an alpha characteristic, not an execution-quality cost. Keep it
+    # as a separate cross-sectional research rank and never blend it into the
+    # market-quality score.
+    basis_rank_scores = _percentile(basis_raw, higher_is_better=False)
 
     ranked: list[RankedContract] = []
     for index, contract in enumerate(contracts):
@@ -119,6 +120,7 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
             score=round(score, 2),
             components={name: round(value, 2) for name, value in components.items()},
             basis_pct=None if basis is None else round(basis, 5),
+            basis_rank_score=None if basis is None else round(basis_rank_scores[index], 2),
             funding_rate=contract.funding_rate,
             spread_pct=spread_raw[index],
         ))
