@@ -228,7 +228,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         async with semaphore:
             book = await client.get_orderbook(contract.market_symbol)
         bid, ask = best_executable_quotes(book)
-        pressure = orderbook_pressure(book, depth=5)
+        pressure = orderbook_pressure(book, depth=5, now=time.time(), max_age_seconds=15)
         return contract.model_copy(update={
             "bid": bid,
             "ask": ask,
