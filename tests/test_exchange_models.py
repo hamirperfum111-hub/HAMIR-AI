@@ -123,8 +123,9 @@ def test_market_alias_normalization_includes_mark_and_funding_schedule():
     assert market.next_funding_time == "2026-12-22T16:00:00Z"
 
 
-@pytest.mark.asyncio
-async def test_get_orderbook_uses_documented_timestamped_public_route():
+
+def test_get_orderbook_uses_documented_timestamped_public_route():
+    import asyncio
     import httpx
 
     requests = []
@@ -138,18 +139,20 @@ async def test_get_orderbook_uses_documented_timestamped_public_route():
             "asks": [[101.0, 3.0]],
         })
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-        client = TheTrueTradeClient(http_client=http, request_interval=0)
-        book = await client.get_orderbook("BTCUSDT")
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = TheTrueTradeClient(http_client=http, request_interval=0)
+            return await client.get_orderbook("BTCUSDT")
 
+    book = asyncio.run(run())
     assert requests == ["/futures/coinmarketcap/orderbook/BTCUSDT-PERP"]
     assert book.timestamp == 1_798_044_292_100
     assert book.bids == [[99.0, 2.0]]
     assert book.asks == [[101.0, 3.0]]
 
 
-@pytest.mark.asyncio
-async def test_get_orderbook_falls_back_only_on_unknown_ticker_and_keeps_missing_timestamp():
+def test_get_orderbook_falls_back_only_on_unknown_ticker_and_keeps_missing_timestamp():
+    import asyncio
     import httpx
 
     requests = []
@@ -164,10 +167,12 @@ async def test_get_orderbook_falls_back_only_on_unknown_ticker_and_keeps_missing
             "asks": [{"price": "101.0", "size": "3.0"}],
         })
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-        client = TheTrueTradeClient(http_client=http, request_interval=0)
-        book = await client.get_orderbook("OLDUSDT")
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = TheTrueTradeClient(http_client=http, request_interval=0)
+            return await client.get_orderbook("OLDUSDT")
 
+    book = asyncio.run(run())
     assert requests == [
         "/futures/coinmarketcap/orderbook/OLDUSDT-PERP",
         "/futures/markets/orderbook",
