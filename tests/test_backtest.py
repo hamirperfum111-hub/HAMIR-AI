@@ -849,3 +849,43 @@ def test_fixed_r_target_research_uses_stop_first_and_costs():
     assert second["1.0"]["stop_count"] == 1
     assert second["1.0"]["tp_hit_count"] == 0
     assert second["1.0"]["censored_count"] == 0
+
+
+def test_asset_group_normalizes_perpetual_and_delimited_symbols():
+    from hamir_ai.backtest import _asset_group
+
+    assert _asset_group("XAUUSDT-PERP") == "GOLD"
+    assert _asset_group("PAXG-USDT-SWAP") == "GOLD"
+    assert _asset_group("XAUTUSD") == "GOLD"
+    assert _asset_group("BTCUSDT-PERP") == "MAJOR"
+    assert _asset_group("1000PEPE-USDT-PERP") == "MEMECOIN"
+
+
+def test_backtest_universe_reserves_all_eligible_gold_contracts_within_limit():
+    from hamir_ai.backtest import _select_backtest_universe
+
+    contracts = [
+        type("Contract", (), {"market_symbol": f"COIN{i}USDT"})()
+        for i in range(65)
+    ]
+    gold_one = type("Contract", (), {"market_symbol": "XAUUSDT-PERP"})()
+    gold_two = type("Contract", (), {"market_symbol": "PAXG-USDT-SWAP"})()
+    contracts.extend([gold_one, gold_two])
+
+    selected = _select_backtest_universe(contracts, limit=60)
+
+    assert len(selected) == 60
+    assert gold_one in selected
+    assert gold_two in selected
+    assert selected[:58] == contracts[:58]
+    assert selected[-2:] == [gold_one, gold_two]
+
+
+def test_backtest_universe_keeps_top_volume_order_when_no_gold_is_present():
+    from hamir_ai.backtest import _select_backtest_universe
+
+    contracts = [
+        type("Contract", (), {"market_symbol": f"COIN{i}USDT"})()
+        for i in range(75)
+    ]
+    assert _select_backtest_universe(contracts, limit=60) == contracts[:60]
