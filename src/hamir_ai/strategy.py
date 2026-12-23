@@ -870,12 +870,14 @@ def classify_market_regime(
     *,
     _prevalidated: bool = False,
 ) -> MarketRegime:
-    """Classify trend/range/transition using one directional and one range test.
+    """Classify local execution regime separately from higher-timeframe direction.
 
-    Direction is sourced from the first non-neutral closed timeframe in the
-    1h -> 30m -> 15m hierarchy. Only when all are neutral is a simple 32-bar
-    efficiency/range-width test used to distinguish a range from transition.
-    This classifier routes research engines; it is not itself a trade signal.
+    Direction comes from the first non-neutral closed timeframe in the 1h ->
+    30m -> 15m hierarchy. Independently, 15m then 30m are checked for a
+    low-efficiency, ATR-bounded range. A local range can coexist with higher-
+    timeframe direction; the router then requires range-edge signals to align
+    with that context. If neither direction nor range is present, abstain as
+    TRANSITION. This is a research router, not a trade signal.
     """
     # Directional context and local execution regime are separate facts.
     # A higher-timeframe bias must not hide a 15m/30m range.
