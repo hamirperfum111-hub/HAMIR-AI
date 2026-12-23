@@ -85,3 +85,38 @@ def test_regime_router_sends_trend_only_to_trend_pullback_engine(monkeypatch):
 
     assert candidate is expected
     assert calls == [(bars15, "LONG")]
+
+
+
+def test_regime_classifier_can_detect_a_30m_range_when_15m_history_is_short(monkeypatch):
+    bars15, bars30 = candles(219), candles(230)
+    monkeypatch.setattr("hamir_ai.strategy._directional_bias", lambda *args, **kwargs: "NEUTRAL")
+    monkeypatch.setattr("hamir_ai.strategy.atr", lambda *args, **kwargs: 1.0)
+
+    regime = classify_market_regime(bars15, bars30, [], _prevalidated=True)
+
+    assert regime.label == "RANGE"
+    assert regime.source_timeframe == "30m"
+
+
+def test_regime_router_uses_the_timeframe_that_established_the_range(monkeypatch):
+    bars15, bars30, bars1h = candles(), candles(), candles()
+    expected = SignalCandidate(
+        side="SHORT", score=80, entry_reference=100.0, stop=101.0,
+        targets=(98.0, 97.0, 96.0), setup_type="TEST_RANGE",
+        reasons=("test",), timeframe="30m",
+    )
+    calls = []
+    monkeypatch.setattr(
+        "hamir_ai.strategy.classify_market_regime",
+        lambda *args, **kwargs: MarketRegime(label="RANGE", source_timeframe="30m"),
+    )
+    def fake_range(bars, *, timeframe, **kwargs):
+        calls.append(timeframe)
+        return expected if timeframe == "30m" else None
+    monkeypatch.setattr("hamir_ai.strategy.evaluate_range_edge_rejection_research", fake_range)
+
+    candidate = evaluate_regime_router_research(bars15, bars30, bars1h)
+
+    assert candidate is expected
+    assert calls == ["30m"]
