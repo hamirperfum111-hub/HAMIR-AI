@@ -50,3 +50,63 @@ def test_best_executable_quotes_ignores_zero_size_and_rejects_bad_books():
     crossed = OrderBook(bids=[[101.0, 2.0]], asks=[[100.0, 2.0]])
     assert best_executable_quotes(empty) == (None, None)
     assert best_executable_quotes(crossed) == (None, None)
+
+
+
+def test_orderbook_pressure_uses_notional_weighted_depth_and_microprice():
+    from hamir_ai.exchange.models import OrderBook
+    from hamir_ai.scanner import orderbook_pressure
+
+    book = OrderBook(
+        bids=[[99.0, 5.0], [98.0, 2.0], [97.0, 1.0]],
+        asks=[[101.0, 1.0], [102.0, 1.0], [103.0, 1.0]],
+    )
+    result = orderbook_pressure(book, depth=3)
+    expected_bid = 99 * 5 + 98 * 2 + 97
+    expected_ask = 101 + 102 + 103
+    assert result.bid_notional_5 == expected_bid
+    assert result.ask_notional_5 == expected_ask
+    assert result.imbalance_5 == (expected_bid - expected_ask) / (expected_bid + expected_ask)
+    assert result.microprice_delta_bps > 0
+
+
+def test_orderbook_pressure_is_neutral_for_balanced_best_queue_and_depth():
+    from hamir_ai.exchange.models import OrderBook
+    from hamir_ai.scanner import orderbook_pressure
+
+    book = OrderBook(
+        bids=[[99.0, 1.0], [98.0, 104.0 / 98.0]],
+        asks=[[101.0, 1.0], [102.0, 1.0]],
+    )
+    result = orderbook_pressure(book, depth=2)
+    assert result.imbalance_5 == 0
+    assert result.microprice_delta_bps == 0
+
+
+def test_orderbook_pressure_fails_closed_for_missing_or_crossed_book():
+    from hamir_ai.exchange.models import OrderBook
+    from hamir_ai.scanner import orderbook_pressure
+
+    assert orderbook_pressure(OrderBook(bids=[], asks=[])).imbalance_5 is None
+    crossed = OrderBook(bids=[[101, 2]], asks=[[100, 2]])
+    assert orderbook_pressure(crossed).microprice_delta_bps is None
+
+
+
+def test_orderbook_pressure_ignores_stale_or_future_timestamp():
+    from hamir_ai.exchange.models import OrderBook
+    from hamir_ai.scanner import orderbook_pressure
+
+    levels = dict(bids=[[99, 2]], asks=[[101, 1]])
+    stale = OrderBook(timestamp=1_700_000_000_000, **levels)
+    future = OrderBook(timestamp=1_700_000_020_000, **levels)
+    assert orderbook_pressure(stale, now=1_700_000_030, max_age_seconds=15).imbalance_5 is None
+    assert orderbook_pressure(future, now=1_700_000_000, max_age_seconds=15).imbalance_5 is None
+
+
+def test_orderbook_pressure_requires_timestamp_when_freshness_is_requested():
+    from hamir_ai.exchange.models import OrderBook
+    from hamir_ai.scanner import orderbook_pressure
+
+    book = OrderBook(bids=[[99, 2]], asks=[[101, 1]])
+    assert orderbook_pressure(book, now=1_700_000_000, max_age_seconds=15).imbalance_5 is None

@@ -36,6 +36,8 @@ class Contract(BaseModel):
     mark_price: float | None = None
     funding_interval_hours: float | None = None
     next_funding_time: str | None = None
+    book_imbalance_5: float | None = None
+    microprice_delta_bps: float | None = None
     funding_rate: float | None = None
     next_funding_rate: float | None = None
 
