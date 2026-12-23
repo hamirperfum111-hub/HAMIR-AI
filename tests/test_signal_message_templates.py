@@ -41,3 +41,18 @@ def test_gold_channel_template_includes_macro_context():
     message = _format_channel_signal(raw)
     assert "NEWS_AND_PRICE_CONFIRMED" in message
     assert "CPI" in message
+
+
+
+def test_signal_candidate_message_does_not_present_static_score_as_signal_quality():
+    from hamir_ai.telegram_bot import _format_channel_signal
+
+    raw = (
+        "BTCUSDT | LONG\n"
+        "Entry (order book): 100\nSL: 99\n"
+        "TP1/2/3: 102 / 103 / 104\n"
+        "Setup: LIQUIDITY_SWEEP | TF: 15m\n"
+        "Signal candle: 1800000000"
+    )
+    message = _format_channel_signal(raw)
+    assert "Score:" not in message
