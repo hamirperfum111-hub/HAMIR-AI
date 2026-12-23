@@ -90,3 +90,23 @@ def test_orderbook_pressure_fails_closed_for_missing_or_crossed_book():
     assert orderbook_pressure(OrderBook(bids=[], asks=[])).imbalance_5 is None
     crossed = OrderBook(bids=[[101, 2]], asks=[[100, 2]])
     assert orderbook_pressure(crossed).microprice_delta_bps is None
+
+
+
+def test_orderbook_pressure_ignores_stale_or_future_timestamp():
+    from hamir_ai.exchange.models import OrderBook
+    from hamir_ai.scanner import orderbook_pressure
+
+    levels = dict(bids=[[99, 2]], asks=[[101, 1]])
+    stale = OrderBook(timestamp=1_700_000_000_000, **levels)
+    future = OrderBook(timestamp=1_700_000_020_000, **levels)
+    assert orderbook_pressure(stale, now=1_700_000_030, max_age_seconds=15).imbalance_5 is None
+    assert orderbook_pressure(future, now=1_700_000_000, max_age_seconds=15).imbalance_5 is None
+
+
+def test_orderbook_pressure_requires_timestamp_when_freshness_is_requested():
+    from hamir_ai.exchange.models import OrderBook
+    from hamir_ai.scanner import orderbook_pressure
+
+    book = OrderBook(bids=[[99, 2]], asks=[[101, 1]])
+    assert orderbook_pressure(book, now=1_700_000_000, max_age_seconds=15).imbalance_5 is None
