@@ -743,3 +743,73 @@ def evaluate_hsltc_relaxed_research(
         min_displacement_atr=0.65, fvg_reclaim_fraction=0.40,
         setup_type="HSLTC_RELAXED_RESEARCH",
     )
+
+
+def evaluate_trend_pullback_research(
+    candles: list[Candle], higher_timeframe_bias: str, *, timeframe: str = "15m"
+) -> SignalCandidate | None:
+    """Research-only, minimal trend-pullback continuation setup.
+
+    Direction comes from a separately supplied, fully closed higher timeframe.
+    EMA20 has one job: define the pullback area. The last closed candle must
+    reclaim the preceding two-candle micro range. No RSI/MACD/ADX/volume vote.
+    """
+    if higher_timeframe_bias not in {"LONG", "SHORT"}:
+        return None
+    if timeframe not in {"15m", "30m"} or len(candles) < 220 or not _valid_series(candles):
+        return None
+
+    closes = [bar.close for bar in candles[-100:]]
+    pullback_reference = ema(closes, 20)
+    atr_value = atr(candles[-100:], 14)
+    if pullback_reference <= 0 or atr_value <= 0:
+        return None
+
+    last = candles[-1]
+    pullback = candles[-4:-1]
+    if len(pullback) != 3:
+        return None
+    swing_low = min(bar.low for bar in pullback)
+    swing_high = max(bar.high for bar in pullback)
+    buffer = max(0.15 * atr_value, last.close * 0.0003)
+
+    if higher_timeframe_bias == "LONG":
+        touched = swing_low <= pullback_reference + 0.15 * atr_value
+        reclaimed = last.close > max(bar.high for bar in pullback[-2:]) and last.close > last.open
+        not_extended = last.close - pullback_reference <= 1.0 * atr_value
+        stop = swing_low - buffer
+        risk = last.close - stop
+        side = "LONG"
+    else:
+        touched = swing_high >= pullback_reference - 0.15 * atr_value
+        reclaimed = last.close < min(bar.low for bar in pullback[-2:]) and last.close < last.open
+        not_extended = pullback_reference - last.close <= 1.0 * atr_value
+        stop = swing_high + buffer
+        risk = stop - last.close
+        side = "SHORT"
+
+    if not (touched and reclaimed and not_extended):
+        return None
+    if risk <= 0 or risk >= last.close * 0.02:
+        return None
+
+    targets = _structure_targets(candles, side, last.close, risk)
+    reward_r = [abs(target - last.close) / risk for target in targets]
+    if reward_r[0] < 1.2 or any(b <= a for a, b in zip(reward_r, reward_r[1:])):
+        return None
+
+    return SignalCandidate(
+        side=side,
+        score=82,
+        entry_reference=last.close,
+        stop=stop,
+        targets=targets,
+        setup_type="TREND_EMA20_PULLBACK_RECLAIM_RESEARCH",
+        reasons=(
+            f"research-only {timeframe} pullback continuation; higher-timeframe bias={side}",
+            "EMA20 used only as the pullback reference",
+            "three-bar pullback followed by a two-bar micro-range reclaim",
+            "stop beyond the pullback swing; targets mapped to confirmed swing liquidity",
+        ),
+        timeframe=timeframe,
+    )
