@@ -759,6 +759,55 @@ def _core_metrics(trades: list[Trade]) -> dict:
     }
 
 
+
+def _chronological_segments(trades: list[Trade], folds: int = 3) -> dict:
+    """Describe performance in equal-duration chronological slices.
+
+    These are stability diagnostics for a frozen rule, not train/test OOS folds:
+    no parameters are fitted on any segment. Empty and low-count slices remain
+    visible rather than being silently dropped.
+    """
+    if folds < 2:
+        raise ValueError("at least two chronological segments are required")
+    if not trades:
+        return {
+            "method": "equal_duration_calendar_slices_frozen_parameters",
+            "trade_count": 0,
+            "segments": [
+                {"segment": index + 1, "signals": 0, "tp1": _target_metrics([], 1),
+                 "tp2": _target_metrics([], 2), "tp3": _target_metrics([], 3)}
+                for index in range(folds)
+            ],
+        }
+
+    ordered = sorted(trades, key=lambda trade: (trade.signal_time, trade.symbol))
+    first_time = min(trade.signal_time for trade in ordered)
+    last_time = max(trade.signal_time for trade in ordered)
+    span = max(1, last_time - first_time + 1)
+    buckets: list[list[Trade]] = [[] for _ in range(folds)]
+    for trade in ordered:
+        index = min(folds - 1, int((trade.signal_time - first_time) * folds / span))
+        buckets[index].append(trade)
+
+    segments = []
+    for index, bucket in enumerate(buckets):
+        segments.append({
+            "segment": index + 1,
+            "start_signal_time": min((trade.signal_time for trade in bucket), default=None),
+            "end_signal_time": max((trade.signal_time for trade in bucket), default=None),
+            "signals": len(bucket),
+            "censored_tp1": sum(trade.tp1_outcome == "CENSORED" for trade in bucket),
+            "tp1": _target_metrics(bucket, 1),
+            "tp2": _target_metrics(bucket, 2),
+            "tp3": _target_metrics(bucket, 3),
+        })
+    return {
+        "method": "equal_duration_calendar_slices_frozen_parameters",
+        "trade_count": len(ordered),
+        "segments": segments,
+    }
+
+
 def _asset_group(symbol: str) -> str:
     base = symbol.upper().replace('USDT', '').replace('USD', '')
     memes = {'PEPE','1000PEPE','DOGE','SHIB','BONK','WIF','FLOKI','NOT','BOME','MEME','BRETT','POPCAT','NEIRO','TURBO','1000SATS','1000BONK','1000FLOKI','1000SHIB'}
@@ -1494,6 +1543,15 @@ async def run_live_historical_backtest() -> dict:
             "returns": "unleveraged net price-return approximation; funding excluded; drawdown is a sequential trade-return proxy, not a portfolio estimate",
         },
         "metrics": metrics(all_trades),
+        "chronological_stability": {
+            "interpretation": "Equal-duration chronological slices of frozen rules; descriptive stability only, NOT walk-forward out-of-sample validation.",
+            "required_minimum_signals_per_segment_for_review": 25,
+            "hsltc": _chronological_segments(all_trades),
+            "modular_trend_pullback": _chronological_segments(research_modular_trend_trades),
+            "structure_pullback": _chronological_segments(research_structure_trades),
+            "range_rejection": _chronological_segments(research_range_rejection_trades),
+            "five_minute_impulse": _chronological_segments(research_5m_trades),
+        },
         "trades": [asdict(t) for t in all_trades],
         "research_hsltc_relaxed": {
             "enabled": True,
