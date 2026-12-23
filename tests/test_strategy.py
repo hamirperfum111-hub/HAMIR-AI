@@ -415,3 +415,26 @@ def test_trend_pullback_research_rejects_neutral_bias_and_wrong_timeframe():
     bars = make_candles(rows)
     assert evaluate_trend_pullback_research(bars, "NEUTRAL") is None
     assert evaluate_trend_pullback_research(bars, "LONG", timeframe="5m") is None
+
+
+def test_prevalidated_range_router_candidate_keeps_efficiency_for_explanation(monkeypatch):
+    import hamir_ai.strategy as strategy
+
+    bars = make_candles([
+        (100.5, 107.0, 99.0, 100.5)
+        for _ in range(219)
+    ] + [
+        (99.5, 100.2, 98.5, 100.1)
+    ])
+    monkeypatch.setattr(strategy, "atr", lambda *_args, **_kwargs: 1.0)
+
+    candidate = strategy.evaluate_range_edge_rejection_research(
+        bars,
+        _prevalidated=True,
+        _regime_validated=True,
+    )
+
+    assert candidate is not None
+    assert candidate.side == "LONG"
+    assert candidate.setup_type == "RANGE_EDGE_REJECTION_RESEARCH"
+    assert any("range efficiency 0.000" in reason for reason in candidate.reasons)
