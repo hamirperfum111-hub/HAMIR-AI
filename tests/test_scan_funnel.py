@@ -30,3 +30,30 @@ def test_scan_funnel_line_defaults_missing_counts_to_zero():
         "stale_candles=0 | quote_refresh_failures=0 | quote_invalid=0 | "
         "wide_final_spread=0 | entry_rejections=0 | paper_records=0"
     )
+
+
+
+def test_universe_priority_line_persists_shadow_features_without_treating_them_as_signals():
+    from types import SimpleNamespace
+    from hamir_ai.telegram_bot import _universe_priority_line
+
+    ranked = [
+        SimpleNamespace(
+            contract=SimpleNamespace(
+                market_symbol="BTCUSDT",
+                book_imbalance_5=0.125,
+                microprice_delta_bps=0.75,
+            ),
+            score=88.25,
+            basis_rank_score=72.0,
+        ),
+    ]
+    line = _universe_priority_line(ranked)
+    assert "BTCUSDT:Q88.2/B72.0/OB0.125/MP0.75bp" in line
+    assert "اولویت بررسی" in line
+
+
+def test_universe_priority_line_is_empty_when_no_contracts():
+    from hamir_ai.telegram_bot import _universe_priority_line
+
+    assert _universe_priority_line([]) == ""
