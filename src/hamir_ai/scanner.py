@@ -58,3 +58,63 @@ def best_executable_quotes(book: OrderBook) -> tuple[float | None, float | None]
     if best_ask <= best_bid:
         return None, None
     return best_bid, best_ask
+
+
+
+@dataclass(frozen=True)
+class OrderBookPressure:
+    """Shadow-only top-of-book pressure metrics; never a signal by themselves."""
+
+    imbalance_5: float | None
+    microprice_delta_bps: float | None
+    bid_notional_5: float | None
+    ask_notional_5: float | None
+
+
+def orderbook_pressure(book: OrderBook, depth: int = 5) -> OrderBookPressure:
+    """Compute depth-notional imbalance and microprice from one venue's live book.
+
+    Positive imbalance means more displayed bid notional than ask notional in
+    the first N levels. Positive microprice delta means queue-weighted microprice
+    sits above the midpoint. These are diagnostic features only: displayed
+    liquidity can cancel, replenish, or spoof and is not executable depth.
+    """
+    if depth < 1:
+        raise ValueError("depth must be positive")
+
+    bids = sorted(
+        ((float(p), float(q)) for p, q in book.bids if p > 0 and q > 0),
+        key=lambda level: level[0],
+        reverse=True,
+    )[:depth]
+    asks = sorted(
+        ((float(p), float(q)) for p, q in book.asks if p > 0 and q > 0),
+        key=lambda level: level[0],
+    )[:depth]
+
+    if not bids or not asks or asks[0][0] <= bids[0][0]:
+        return OrderBookPressure(None, None, None, None)
+
+    bid_notional = sum(price * quantity for price, quantity in bids)
+    ask_notional = sum(price * quantity for price, quantity in asks)
+    total = bid_notional + ask_notional
+    imbalance = (bid_notional - ask_notional) / total if total > 0 else None
+
+    best_bid, bid_size = bids[0]
+    best_ask, ask_size = asks[0]
+    queue_total = bid_size + ask_size
+    midpoint = (best_bid + best_ask) / 2
+    microprice = (
+        (best_ask * bid_size + best_bid * ask_size) / queue_total
+        if queue_total > 0 else None
+    )
+    microprice_delta = (
+        (microprice - midpoint) / midpoint * 10000
+        if microprice is not None and midpoint > 0 else None
+    )
+    return OrderBookPressure(
+        imbalance_5=imbalance,
+        microprice_delta_bps=microprice_delta,
+        bid_notional_5=bid_notional,
+        ask_notional_5=ask_notional,
+    )
