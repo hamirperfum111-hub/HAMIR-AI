@@ -404,7 +404,7 @@ def evaluate_structure_pullback_research(
 
 def evaluate_range_edge_rejection_research(
     candles: list[Candle], *, timeframe: str = "15m",
-    diagnostics: list[str] | None = None,
+    diagnostics: list[str] | None = None, _prevalidated: bool = False,
 ) -> SignalCandidate | None:
     """Research-only fade of a confirmed range-edge sweep; never used in production.
 
@@ -419,7 +419,7 @@ def evaluate_range_edge_rejection_research(
     if timeframe not in {"15m", "30m"}:
         reject("RANGE_REJECTION_UNSUPPORTED_TIMEFRAME")
         return None
-    if len(candles) < 220 or not _valid_series(candles):
+    if len(candles) < 220 or (not _prevalidated and not _valid_series(candles)):
         reject("RANGE_REJECTION_INSUFFICIENT_OR_INVALID_HISTORY")
         return None
 
@@ -947,6 +947,7 @@ def evaluate_regime_router_research(
     if regime.label == "RANGE":
         candidate = evaluate_range_edge_rejection_research(
             candles_15m, timeframe="15m", diagnostics=diagnostics,
+            _prevalidated=_prevalidated,
         )
         if candidate is None and diagnostics is not None:
             diagnostics.append("RANGE_REGIME_NO_EDGE_REJECTION")
