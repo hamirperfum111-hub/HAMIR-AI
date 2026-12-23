@@ -18,7 +18,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
-from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes, orderbook_pressure
+from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes, orderbook_pressure, orderbook_is_fresh
 from hamir_ai.asset_selection import rank_contracts
 from hamir_ai.strategy import evaluate_hsltc
 from hamir_ai.paper_ledger import PaperLedger
@@ -61,7 +61,11 @@ def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | No
         return None
     # Conservative estimated round-trip friction: 6 bps fees + 3 bps slippage
     # on each side. Reject if TP1 no longer offers at least 1.2 net R.
-    friction_pct = 2 * (6.0 + 3.0) / 10000
+    # Include the full quoted spread for the round trip as well as
+    # conservative fees and slippage on both sides.
+    midpoint = (ask + bid) / 2
+    spread_fraction = (ask - bid) / midpoint
+    friction_pct = 2 * (6.0 + 3.0) / 10000 + spread_fraction
     risk_pct = risk / entry
     net_reward_pct = rewards[0] / entry - friction_pct
     # Round-trip fees and slippage apply to both profitable exits and stop-outs.
@@ -369,6 +373,12 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         # for universe screening and may be stale by signal-construction time.
         try:
             fresh_book = await client.get_orderbook(contract.market_symbol)
+            if not orderbook_is_fresh(fresh_book, now=time.time(), max_age_seconds=15):
+                funnel["stale_final_orderbooks"] = funnel.get("stale_final_orderbooks", 0) + 1
+                rejection_counts["FINAL_ORDERBOOK_STALE_OR_UNTIMESTAMPED"] = rejection_counts.get(
+                    "FINAL_ORDERBOOK_STALE_OR_UNTIMESTAMPED", 0
+                ) + 1
+                return None
             fresh_bid, fresh_ask = best_executable_quotes(fresh_book)
         except Exception:
             funnel["quote_refresh_failures"] = funnel.get("quote_refresh_failures", 0) + 1
