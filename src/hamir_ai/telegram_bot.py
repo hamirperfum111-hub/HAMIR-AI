@@ -18,7 +18,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
-from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
+from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes, orderbook_pressure
 from hamir_ai.asset_selection import rank_contracts
 from hamir_ai.strategy import evaluate_hsltc
 from hamir_ai.paper_ledger import PaperLedger
@@ -228,7 +228,13 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         async with semaphore:
             book = await client.get_orderbook(contract.market_symbol)
         bid, ask = best_executable_quotes(book)
-        return contract.model_copy(update={"bid": bid, "ask": ask})
+        pressure = orderbook_pressure(book, depth=5)
+        return contract.model_copy(update={
+            "bid": bid,
+            "ask": ask,
+            "book_imbalance_5": pressure.imbalance_5,
+            "microprice_delta_bps": pressure.microprice_delta_bps,
+        })
 
     enriched = await asyncio.gather(*(enrich(c) for c in liquid), return_exceptions=True)
     enrichment_failures = [
@@ -255,7 +261,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     log.info(
         "Universe priority (shadow ranking, no exclusions): %s",
         ", ".join(
-            f"{item.contract.market_symbol}:{item.score:.1f}/B{item.basis_rank_score if item.basis_rank_score is not None else 'NA'}"
+            f"{item.contract.market_symbol}:{item.score:.1f}/B{item.basis_rank_score if item.basis_rank_score is not None else 'NA'}/OB{item.contract.book_imbalance_5 if item.contract.book_imbalance_5 is not None else 'NA'}"
             for item in ranked_priority[:10]
         ),
     )
