@@ -14,7 +14,7 @@ The search engine answers **which markets deserve analysis first**, not which di
 2. Keep the requested universe bounded to the highest-turnover eligible contracts (currently up to 60), with gold instruments explicitly retained when eligible.
 3. Enrich each market with its own TheTrueTrade order book. Reject missing, crossed, stale, or unexecutable top-of-book data.
 4. Apply the spread safety ceiling. A wide spread is an execution-quality failure, not a directional opinion.
-5. Rank the surviving universe by distinct quality fields: quote turnover, spread, open interest where supplied, and current funding burden. Keep signed mark/index basis separate from the quality score.
+5. Rank the surviving universe by distinct quality fields: quote turnover, spread, open interest where supplied, and current funding burden normalized to a 24-hour equivalent using each contract's settlement interval; unknown intervals remain neutral. Keep signed mark/index basis separate from the quality score.
 6. Treat the ranking as evaluation priority, not an alpha signal and not an additional exclusion gate.
 7. Fetch closed 15m/30m/1h candles for the selected symbols. Preserve per-symbol history failures and missing-timeframe reasons rather than substituting data from another exchange.
 
