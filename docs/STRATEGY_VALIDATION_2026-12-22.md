@@ -94,3 +94,24 @@ Signed mark/index basis is now deliberately kept outside that quality score. It 
 The scan on 23 December evaluated 52 spread-eligible contracts with 0 order-book errors, 0 stale candles and 0 quote refresh failures. It found zero strategy candidates. Dominant rejection reasons were no liquidity sweep in lookback (35 on 30m, 25 on 15m), sweep without qualifying displacement (10), neutral available timeframe regimes (9), and displacement without valid FVG (4). This shows the current scanner's data path was healthy, but the setup model is still too restrictive or poorly matched to the observed sample. It is not evidence that the market had no tradable moves; missed-opportunity attribution and alternative setup tests are still required.
 
 The 5m historical research run that was expected to validate the lower-timeframe branch was cancelled before producing a report. Its artifact was empty. Therefore, no 5m performance claim is approved. A new complete 120-day run is required before any 5m branch can be promoted.
+
+
+## 8. Strategy research synthesis and frozen decision (23 December 2026)
+
+The strategy definition is now frozen as HSLTC-1.0 in [STRATEGY_SPEC.md](STRATEGY_SPEC.md). The decision is to keep the current liquidity-sweep → displacement → FVG retest → post-sweep structure confirmation engine as the sole production candidate, while retaining the publication approval lock. This is a freeze for honest validation, not a claim that the strategy is profitable.
+
+New research reviewed:
+- Wang & Pang (2026), [The Cryptocurrency Trend Factor Revisited](https://arxiv.org/abs/2611.01951): comprehensive point-in-time, indicator, forecast-coverage and portfolio-accounting corrections materially reduced the reported trend factor performance. This reinforces strict timing and accounting audits.
+- Bieganowski & Ślepaczuk (2026), [Explainable Patterns in Cryptocurrency Microstructure](https://arxiv.org/abs/2602.00776): order-book and trade features can carry short-horizon information, but the paper's Binance data and execution results do not prove a TheTrueTrade edge. Hamir's book imbalance and microprice stay shadow-only until venue-specific incremental net value is established.
+- Kitron & Wengrowicz (2026), [Short-horizon mean reversion in cryptocurrency markets](https://arxiv.org/abs/2608.21888): a 15m reversal effect is statistically detectable, but the reported gross edge (about 1.3 bp) is below the paper's benchmark 5 bp round-trip cost. A blind previous-candle fade is therefore excluded from production.
+- Zeng et al. (2026), [Point-in-Time Audit Before Alpha](https://arxiv.org/abs/2608.25348): the audit approach supports frozen rules, explicit data availability, chronological holdouts and conservative reporting. Its venue-specific numerical findings are not transferred to TheTrueTrade.
+
+### Frozen test and approval protocol
+
+The approval criteria are now explicit: at least 100 completed non-overlapping OOS trades; three chronological folds with at least 25 OOS trades each; positive net expectancy after fees, spread, slippage and funding; profit factor above 1.20; positive expectancy in at least two folds; positive lower bound of a block-bootstrap 95% interval; and no single symbol contributing over 25% of total net profit. Results must remain positive under a disclosed 25% friction stress. Missing funding history blocks a fully cost-complete approval claim. Prospective paper-forward validation is required before channel publication.
+
+### Current 120-day run
+
+GitHub Actions run [51295223720](https://github.com/hamirperfum111-hub/HAMIR-AI/actions/runs/51295223720) was checked on 23 December 2026. Unit tests and static checks had completed successfully, while the read-only TheTrueTrade historical backtest step was still running. No artifact/report was available at that check. Therefore, its 5m research results are **pending**, not successful or failed. The earlier cancelled 5m run remains non-evidence.
+
+The workflow trigger was also corrected so changes to the strategy evaluator, indicators, scanner, asset selection and exchange data adapter automatically request a fresh historical backtest. This closes a validation gap where changes to strategy logic alone could otherwise miss the backtest workflow.
