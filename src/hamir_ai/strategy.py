@@ -886,28 +886,33 @@ def classify_market_regime(
                 source_timeframe=timeframe,
             )
 
-    if len(candles_15m) < 220 or (
-        not _prevalidated and not _valid_series(candles_15m)
-    ):
-        return MarketRegime(label="TRANSITION")
+    # If no timeframe has a directional bias, classify a range on either
+    # supported execution timeframe. Prefer 15m, then 30m; never borrow one
+    # timeframe's price levels or ATR for the other.
+    last_metrics: tuple[float | None, float | None, str | None] = (None, None, None)
+    for timeframe, bars in (("15m", candles_15m), ("30m", candles_30m)):
+        if len(bars) < 220 or (not _prevalidated and not _valid_series(bars)):
+            continue
+        window = bars[-33:-1]
+        closes = [bar.close for bar in window]
+        path = sum(abs(right - left) for left, right in zip(closes, closes[1:]))
+        efficiency = abs(closes[-1] - closes[0]) / path if path > 0 else 0.0
+        atr_value = atr(bars[-100:], 14)
+        width = max(bar.high for bar in window) - min(bar.low for bar in window)
+        range_atr = width / atr_value if atr_value > 0 else None
+        last_metrics = (efficiency, range_atr, timeframe)
+        if atr_value > 0 and range_atr is not None and 2.0 <= range_atr <= 8.0 and efficiency < 0.28:
+            return MarketRegime(
+                label="RANGE",
+                source_timeframe=timeframe,
+                efficiency_ratio=round(efficiency, 4),
+                range_atr=round(range_atr, 3),
+            )
 
-    window = candles_15m[-33:-1]
-    closes = [bar.close for bar in window]
-    path = sum(abs(right - left) for left, right in zip(closes, closes[1:]))
-    efficiency = abs(closes[-1] - closes[0]) / path if path > 0 else 0.0
-    atr_value = atr(candles_15m[-100:], 14)
-    width = max(bar.high for bar in window) - min(bar.low for bar in window)
-    range_atr = width / atr_value if atr_value > 0 else None
-
-    if atr_value > 0 and 2.0 <= range_atr <= 8.0 and efficiency < 0.28:
-        return MarketRegime(
-            label="RANGE",
-            efficiency_ratio=round(efficiency, 4),
-            range_atr=round(range_atr, 3),
-        )
+    efficiency, range_atr, _ = last_metrics
     return MarketRegime(
         label="TRANSITION",
-        efficiency_ratio=round(efficiency, 4),
+        efficiency_ratio=None if efficiency is None else round(efficiency, 4),
         range_atr=None if range_atr is None else round(range_atr, 3),
     )
 
@@ -945,18 +950,24 @@ def evaluate_regime_router_research(
         return candidate
 
     if regime.label == "RANGE":
-        # Try the active 15m execution window first, then the valid 30m setup
-        # timeframe. Each detector validates its own range/sweep on its own
-        # candle series; never mix the two timeframes' price levels.
-        candidate = evaluate_range_edge_rejection_research(
-            candles_15m, timeframe="15m", diagnostics=diagnostics,
-            _prevalidated=_prevalidated,
+        # Try the timeframe that actually established the range first, then
+        # the other supported execution timeframe. Never mix price levels.
+        preferred = regime.source_timeframe or "15m"
+        ordered = (
+            ((candles_15m, "15m"), (candles_30m, "30m"))
+            if preferred == "15m"
+            else ((candles_30m, "30m"), (candles_15m, "15m"))
         )
-        if candidate is None and candles_30m:
+        candidate = None
+        for bars, timeframe in ordered:
+            if not bars:
+                continue
             candidate = evaluate_range_edge_rejection_research(
-                candles_30m, timeframe="30m", diagnostics=diagnostics,
+                bars, timeframe=timeframe, diagnostics=diagnostics,
                 _prevalidated=_prevalidated,
             )
+            if candidate is not None:
+                break
         if candidate is None and diagnostics is not None:
             diagnostics.append("RANGE_REGIME_NO_EDGE_REJECTION")
         return candidate
