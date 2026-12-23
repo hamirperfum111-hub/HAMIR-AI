@@ -194,6 +194,25 @@ def _scan_funnel_line(funnel: dict[str, int]) -> str:
     return " | ".join(f"{key}={funnel.get(key, 0)}" for key in order)
 
 
+def _universe_priority_line(ranked_priority) -> str:
+    """Persist shadow market-quality, basis and book-pressure diagnostics in reports."""
+    top = ranked_priority[:10]
+    if not top:
+        return ""
+    def value(number, digits=2):
+        return "NA" if number is None else f"{number:.{digits}f}"
+    items = []
+    for item in top:
+        contract = item.contract
+        items.append(
+            f"{contract.market_symbol}:Q{item.score:.1f}"
+            f"/B{value(item.basis_rank_score, 1)}"
+            f"/OB{value(contract.book_imbalance_5, 3)}"
+            f"/MP{value(contract.microprice_delta_bps, 2)}bp"
+        )
+    return "\nاولویت بررسی (کیفیت/Basis/دفتر سفارش): " + " | ".join(items)
+
+
 async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool = False) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
@@ -427,6 +446,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         summary += "\nدلایل اصلی رد سیگنال: " + " | ".join(
             f"{reason}={count}" for reason, count in top_reasons
         )
+    summary += _universe_priority_line(ranked_priority)
     summary += "\nمراحل اسکن: " + _scan_funnel_line(funnel)
     summary += (
         f"\n\nنمادهای بررسی‌شده: {len(selected)}"
