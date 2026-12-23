@@ -110,3 +110,19 @@ def test_orderbook_pressure_requires_timestamp_when_freshness_is_requested():
 
     book = OrderBook(bids=[[99, 2]], asks=[[101, 1]])
     assert orderbook_pressure(book, now=1_700_000_000, max_age_seconds=15).imbalance_5 is None
+
+
+def test_orderbook_is_fresh_rejects_missing_stale_and_future_timestamps():
+    from hamir_ai.exchange.models import OrderBook
+    from hamir_ai.scanner import orderbook_is_fresh
+
+    levels = {"bids": [[99, 2]], "asks": [[101, 1]]}
+    assert orderbook_is_fresh(OrderBook(timestamp=1_700_000_000_000, **levels),
+                              now=1_700_000_010, max_age_seconds=15)
+    assert orderbook_is_fresh(OrderBook(timestamp=1_700_000_000, **levels),
+                              now=1_700_000_010, max_age_seconds=15)
+    assert not orderbook_is_fresh(OrderBook(**levels), now=1_700_000_010)
+    assert not orderbook_is_fresh(OrderBook(timestamp=1_700_000_000_000, **levels),
+                                  now=1_700_000_030, max_age_seconds=15)
+    assert not orderbook_is_fresh(OrderBook(timestamp=1_700_000_020_000, **levels),
+                                  now=1_700_000_010, max_age_seconds=15)
