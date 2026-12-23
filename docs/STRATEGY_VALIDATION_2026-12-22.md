@@ -9,7 +9,7 @@ Execution policy: read-only market data and paper tracking only; no exchange ord
 - The exchange adapter is `TheTrueTradeClient`, defaulting to `https://apiv2.thetruetrade.io`.
 - The live GitHub Actions smoke run on 22 December successfully queried TheTrueTrade market statistics, order books, and 15m/30m/1h/4h UDF candle history.
 - The XRPUSDT live probe successfully received closed candles and current bid/ask data from TheTrueTrade. The result was `NO SIGNAL` with the explicit reasons `15M_SWEEP_WITHOUT_QUALIFYING_DISPLACEMENT` and `30M_FVG_WITHOUT_CURRENT_MIDPOINT_REJECTION`; this is a valid strategy rejection, not an API failure.
-- At this checkpoint, the production scanner is wired to TheTrueTrade. Toobit runtime integration is not yet merged; its official public market-data endpoints were researched and live-probed separately.
+- The production scanner remains wired to TheTrueTrade. A read-only Toobit USDT-M adapter is now merged and unit-tested, but automatic failover and Toobit signal publication are not enabled. The two venues remain isolated.
 - A Replit search for an existing Hamir Sniper app returned no matching app. The maintained implementation remains the GitHub repository and Cloudflare Worker.
 
 ## 2. Latest 120-day historical backtest
@@ -64,7 +64,7 @@ These are exploratory cells from a small 36-trade sample and multiple tested com
 
 ## 6. Required next validation
 
-1. Re-run the 120-day TheTrueTrade historical backtest against the latest main commit.
+1. Re-run the 120-day TheTrueTrade historical backtest against the latest main commit, including the 5m research branch.
 2. Keep the 16-bar / 0.75R and 8-bar / 0.75R exits research-only; evaluate them in a predeclared later holdout and across multiple market regimes.
 3. Obtain complete TheTrueTrade funding coverage or keep results explicitly funding-excluded.
 4. Add a true 5m historical coverage test before enabling the 5m branch.
@@ -76,3 +76,21 @@ These are exploratory cells from a small 36-trade sample and multiple tested com
 ## Release gate
 
 The strategy remains research/paper-only. The latest 120-day baseline is net negative and the promising exit cells are too small and unstable to promote. No order execution is enabled. Toobit is the designated secondary exchange, but fallback routing and Toobit-specific signal publication remain gated on a separately validated adapter. TheTrueTrade results must never be silently combined with Toobit data.
+
+
+## 7. Universe ranking and signed basis research (23 December 2026)
+
+A cross-sectional market-quality ranking is now merged in `src/hamir_ai/asset_selection.py`. It changes scan priority only; it does not remove eligible contracts or create directional signals. Its current components have distinct roles:
+
+- 35% 24h quote turnover: market capacity.
+- 30% executable top-of-book spread: immediate friction.
+- 20% USD open interest: participation/capacity.
+- 15% absolute current funding: carry-cost context.
+
+Missing optional fields are neutral, not a veto. The rank is a shadow prioritization aid and must be compared with volume-only and random baselines before it can affect which assets receive scarce analysis resources.
+
+Signed mark/index basis is now deliberately kept outside that quality score. It is exposed as a separate cross-sectional research characteristic because basis is an asset-pricing signal, not a direct measure of execution quality. Cao et al. (2026), *PERP3: Funding-anchored asset pricing for cryptocurrency perpetual futures*, report basis as a dominant negative cross-sectional pricing characteristic in their fixed-design out-of-sample study: https://doi.org/10.1016/j.iref.2026.105967. This does not establish a 15m/30m entry edge on TheTrueTrade. Its sign, horizon and incremental value must be tested separately using point-in-time TheTrueTrade data and actual funding settlements.
+
+The scan on 23 December evaluated 52 spread-eligible contracts with 0 order-book errors, 0 stale candles and 0 quote refresh failures. It found zero strategy candidates. Dominant rejection reasons were no liquidity sweep in lookback (35 on 30m, 25 on 15m), sweep without qualifying displacement (10), neutral available timeframe regimes (9), and displacement without valid FVG (4). This shows the current scanner's data path was healthy, but the setup model is still too restrictive or poorly matched to the observed sample. It is not evidence that the market had no tradable moves; missed-opportunity attribution and alternative setup tests are still required.
+
+The 5m historical research run that was expected to validate the lower-timeframe branch was cancelled before producing a report. Its artifact was empty. Therefore, no 5m performance claim is approved. A new complete 120-day run is required before any 5m branch can be promoted.
