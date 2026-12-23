@@ -75,7 +75,7 @@ def test_orderbook_pressure_is_neutral_for_balanced_best_queue_and_depth():
     from hamir_ai.scanner import orderbook_pressure
 
     book = OrderBook(
-        bids=[[99.0, 1.0], [98.0, 1.0]],
+        bids=[[99.0, 1.0], [98.0, 104.0 / 98.0]],
         asks=[[101.0, 1.0], [102.0, 1.0]],
     )
     result = orderbook_pressure(book, depth=2)
