@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, evaluate_modular_research, _directional_bias, _valid_series
+from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, evaluate_modular_research, evaluate_regime_router_research, _directional_bias, _valid_series
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 
@@ -1406,6 +1406,7 @@ async def run_live_historical_backtest() -> dict:
     research_range_rejection_trades: list[Trade] = []
     research_hsltc_relaxed_trades: list[Trade] = []
     research_modular_trend_trades: list[Trade] = []
+    research_regime_router_trades: list[Trade] = []
     relaxed_hsltc_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     range_rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
@@ -1474,6 +1475,10 @@ async def run_live_historical_backtest() -> dict:
         research_modular_trend_trades.extend(simulate_symbol(
             symbol, histories["15"], histories["30"], histories["60"],
             strategy_evaluator=evaluate_modular_research,
+        ))
+        research_regime_router_trades.extend(simulate_symbol(
+            symbol, histories["15"], histories["30"], histories["60"],
+            strategy_evaluator=evaluate_regime_router_research,
         ))
         research_structure_trades.extend(simulate_structure_pullback_research(
             symbol, histories["15"], histories["30"], histories["60"]
@@ -1548,6 +1553,7 @@ async def run_live_historical_backtest() -> dict:
             "required_minimum_signals_per_segment_for_review": 25,
             "hsltc": _chronological_segments(all_trades),
             "modular_trend_pullback": _chronological_segments(research_modular_trend_trades),
+            "regime_router": _chronological_segments(research_regime_router_trades),
             "structure_pullback": _chronological_segments(research_structure_trades),
             "range_rejection": _chronological_segments(research_range_rejection_trades),
             "five_minute_impulse": _chronological_segments(research_5m_trades),
@@ -1581,6 +1587,13 @@ async def run_live_historical_backtest() -> dict:
             "max_holding_bars": 4,
             "metrics": metrics(research_modular_trend_trades),
             "trades": [asdict(t) for t in research_modular_trend_trades],
+        },
+        "research_regime_router": {
+            "enabled": True,
+            "status": "research_only_not_used_for_live_signals",
+            "routing": "TREND -> EMA20 pullback/reclaim; RANGE -> range-edge rejection; TRANSITION -> abstain",
+            "metrics": metrics(research_regime_router_trades),
+            "trades": [asdict(t) for t in research_regime_router_trades],
         },
         "research_structure_pullback": {
             "enabled": True,
