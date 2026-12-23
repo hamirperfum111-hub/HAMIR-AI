@@ -70,3 +70,12 @@ spoofed. Historical L2 coverage is not yet available in the validated
 backtest dataset, so no performance claim or live gate is allowed until a
 prospective shadow sample is joined to subsequent same-venue returns and
 compared with a no-order-book baseline.
+
+
+## Additional empirical checks before adding reversal or clock-time setups
+
+- Kitron and Wengrowicz (2026, arXiv preprint), *Short-horizon mean reversion in cryptocurrency markets: a matched cross-market measurement*, report a 15-minute reversal pattern across Binance pairs, but estimate the most selective gross edge at only about 1.3 bp per trade versus a 5 bp cheapest round-trip benchmark cost; 5-minute bars are weaker still. Their flow-conditioned results are not a license to add a blind contrarian candle rule. The practical decision is to keep mean-reversion as a research hypothesis and require TheTrueTrade-specific net-cost evidence before enabling it. https://arxiv.org/abs/2608.21888
+- Kim and Hansen (2026, arXiv preprint), *The Quarter-Hour Effect*, find predictable opening returns and order-imbalance relationships at quarter-hour boundaries on six Binance perpetuals, but the reported average gross return is about 0.5 bp per boundary, below a typical taker fee. It supports measuring clock phase and data availability, not adding a standalone 15-minute boundary trade. https://arxiv.org/abs/2607.09426
+- Bieganowski and Ślepaczuk (2026, arXiv preprint), *Explainable Patterns in Cryptocurrency Microstructure*, study order-book and trade features with time-series validation and conservative taker/maker execution tests. Their approach motivates the shadow-only top-of-book and depth features above, but their Binance 1-second results are not transferable as a live TheTrueTrade edge. https://arxiv.org/abs/2602.00776
+
+The common lesson is that statistical predictability and net tradability are separate tests. Do not add a reversal, clock-boundary or order-book direction rule because it appears in a paper. First verify field semantics, same-venue availability, point-in-time timing, and net edge after TheTrueTrade's actual fees, spread, slippage and funding.
