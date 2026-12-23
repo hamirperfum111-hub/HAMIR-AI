@@ -739,6 +739,73 @@ def _group_metrics(trades: list[Trade], group_key: str) -> dict:
     }
 
 
+def _block_bootstrap_expectancy_ci(
+    trades: list[Trade], *, replicates: int = 1000, block_days: int = 7,
+    seed: int = 20261223,
+) -> dict:
+    """Moving-block bootstrap of net expectancy, preserving nearby calendar-day clusters."""
+    if replicates < 100 or block_days < 1:
+        raise ValueError("bootstrap requires at least 100 replicates and a positive block length")
+    if len(trades) < 30:
+        return {
+            "status": "INSUFFICIENT_SAMPLE",
+            "trades": len(trades),
+            "minimum_trades": 30,
+            "method": "seven-day moving-block bootstrap of chronological net trade returns",
+        }
+
+    ordered = sorted(trades, key=lambda trade: (trade.signal_time, trade.symbol))
+    first_day = ordered[0].signal_time // 86400
+    last_day = ordered[-1].signal_time // 86400
+    day_count = last_day - first_day + 1
+    if day_count < 2:
+        return {
+            "status": "INSUFFICIENT_TIME_SPAN",
+            "trades": len(ordered),
+            "calendar_days": day_count,
+            "method": "seven-day moving-block bootstrap of chronological net trade returns",
+        }
+
+    by_day: dict[int, list[float]] = {}
+    for trade in ordered:
+        by_day.setdefault(trade.signal_time // 86400, []).append(
+            float(trade.tp1_net_return_pct)
+        )
+    daily = [by_day.get(first_day + offset, []) for offset in range(day_count)]
+    rng = random.Random(seed)
+    block_length = min(block_days, day_count)
+    estimates: list[float] = []
+    sample_size = len(ordered)
+
+    for _ in range(replicates):
+        sampled: list[float] = []
+        while len(sampled) < sample_size:
+            start = rng.randrange(day_count)
+            for offset in range(block_length):
+                sampled.extend(daily[(start + offset) % day_count])
+                if len(sampled) >= sample_size:
+                    break
+        estimates.append(sum(sampled[:sample_size]) / sample_size)
+
+    estimates.sort()
+    lower = estimates[int(0.025 * (replicates - 1))]
+    upper = estimates[int(0.975 * (replicates - 1))]
+    return {
+        "status": "OK",
+        "trades": sample_size,
+        "calendar_days": day_count,
+        "replicates": replicates,
+        "block_days": block_length,
+        "net_expectancy_ci_95_pct": [round(lower, 5), round(upper, 5)],
+        "point_estimate_pct": round(
+            sum(float(trade.tp1_net_return_pct) for trade in ordered) / sample_size, 5
+        ),
+        "seed": seed,
+        "method": "circular seven-day moving-block bootstrap; resamples chronological calendar-day blocks and preserves same-day cross-symbol clusters",
+        "interpretation": "Descriptive uncertainty interval; does not correct for strategy selection, universe survivorship, omitted funding, or unmodeled portfolio concurrency.",
+    }
+
+
 def _core_metrics(trades: list[Trade]) -> dict:
     return {
         "signals": len(trades),
@@ -1338,6 +1405,7 @@ def metrics(trades: list[Trade]) -> dict:
         in_sample = ordered
     return {
         **_core_metrics(ordered),
+        "block_bootstrap_expectancy_ci_95": _block_bootstrap_expectancy_ci(ordered),
         "drawdown_interpretation": (
             "max_drawdown_pct is a sequential trade-return proxy, not portfolio drawdown. "
             "Cross-symbol concurrency, position sizing, margin, and overlapping extended-horizon "
@@ -1356,6 +1424,7 @@ def metrics(trades: list[Trade]) -> dict:
             "cutoff_timestamp": cutoff,
             "in_sample": _core_metrics(in_sample),
             "out_of_sample": _core_metrics(out_of_sample),
+            "out_of_sample_block_bootstrap_expectancy_ci_95": _block_bootstrap_expectancy_ci(out_of_sample),
             "out_of_sample_by_direction": _group_metrics(out_of_sample, "side"),
             "out_of_sample_by_setup_type": _group_metrics(out_of_sample, "setup_type"),
             "out_of_sample_by_symbol": _group_metrics(out_of_sample, "symbol"),
