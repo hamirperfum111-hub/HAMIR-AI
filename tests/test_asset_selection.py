@@ -64,3 +64,42 @@ def test_basis_uses_exchange_mark_price_instead_of_last_trade_when_available():
     ranked = {item.contract.ticker_id: item for item in rank_contracts(contracts)}
     assert ranked["MARK"].basis_pct == 0.0
     assert ranked["LAST"].basis_pct == -1.0
+
+
+def test_funding_quality_is_normalized_to_a_24_hour_cost_across_intervals():
+    contracts = [
+        Contract(
+            ticker_id="EIGHT_HOUR", last_price=100, bid=99.99, ask=100.01,
+            target_volume=1000, funding_rate=0.0001, funding_interval_hours=8,
+        ),
+        Contract(
+            ticker_id="TWENTY_FOUR_HOUR", last_price=100, bid=99.99, ask=100.01,
+            target_volume=1000, funding_rate=0.0003, funding_interval_hours=24,
+        ),
+        Contract(
+            ticker_id="LOWER_COST", last_price=100, bid=99.99, ask=100.01,
+            target_volume=1000, funding_rate=0.0001, funding_interval_hours=24,
+        ),
+    ]
+
+    ranked = {item.contract.ticker_id: item for item in rank_contracts(contracts)}
+
+    assert ranked["EIGHT_HOUR"].funding_cost_24h_pct == 0.03
+    assert ranked["TWENTY_FOUR_HOUR"].funding_cost_24h_pct == 0.03
+    assert ranked["LOWER_COST"].funding_cost_24h_pct == 0.01
+    assert ranked["LOWER_COST"].components["funding_cost"] > ranked["EIGHT_HOUR"].components["funding_cost"]
+
+
+def test_funding_without_a_valid_interval_is_not_assumed_to_be_eight_hourly():
+    contracts = [
+        Contract(ticker_id="UNKNOWN", last_price=100, bid=99.99, ask=100.01,
+                 target_volume=1000, funding_rate=0.0001),
+        Contract(ticker_id="KNOWN", last_price=100, bid=99.99, ask=100.01,
+                 target_volume=1000, funding_rate=0.0002, funding_interval_hours=8),
+    ]
+
+    ranked = {item.contract.ticker_id: item for item in rank_contracts(contracts)}
+
+    assert ranked["UNKNOWN"].funding_cost_24h_pct is None
+    assert ranked["UNKNOWN"].components["funding_cost"] == 50.0
+    assert ranked["KNOWN"].funding_cost_24h_pct == 0.06
