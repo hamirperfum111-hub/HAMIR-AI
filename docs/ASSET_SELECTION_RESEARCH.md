@@ -52,3 +52,21 @@ https://doi.org/10.1016/j.iref.2026.105967
    spread, slippage and funding before using the ranking to suppress or select
    signals.
 5. Keep TheTrueTrade and Toobit data, costs and labels isolated by venue.
+
+
+## Live order-book pressure: shadow-only diagnostic
+
+The live scanner now calculates two additional features from the same
+TheTrueTrade order book used for executable quote validation:
+
+- Five-level notional depth imbalance: (bid notional - ask notional) divided by
+  total bid-plus-ask notional.
+- Queue-weighted microprice displacement from midpoint, in basis points.
+
+These features are logged separately from the market-quality rank and the
+signed perp/index basis. They are **not** directional votes, signal filters or
+proof of executable liquidity. Displayed depth can cancel, replenish or be
+spoofed. Historical L2 coverage is not yet available in the validated
+backtest dataset, so no performance claim or live gate is allowed until a
+prospective shadow sample is joined to subsequent same-venue returns and
+compared with a no-order-book baseline.
