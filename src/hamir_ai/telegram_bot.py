@@ -444,7 +444,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     errors = len(evaluation_failures)
     for symbol, error in evaluation_failures:
         log.error("Market analysis failed for %s: %s", symbol, error)
-    if smart and ranked_signals:
+    if smart and signals:
         summary = "ستاپ‌های تأییدشده از میان نمادهای دارای کیفیت بازار بالاتر (حداکثر ۵ نماد؛ ترتیب بازار به معنی احتمال برد نیست):\n\n" + "\n\n".join(signals)
     elif not signals:
         summary = (
