@@ -21,7 +21,7 @@ class RankedContract:
     basis_pct: float | None
     basis_rank_score: float | None
     funding_rate: float | None
-    funding_cost_24h_pct: float | None
+    funding_cost_24h: float | None
     spread_pct: float | None
 
 
@@ -132,7 +132,7 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
             funding_rate=contract.funding_rate,
             funding_cost_24h_pct=(
                 None if funding_24h_raw[index] is None
-                else round(funding_24h_raw[index] * 100.0, 6)
+                else round(funding_24h_raw[index], 10)
             ),
             spread_pct=spread_raw[index],
         ))
