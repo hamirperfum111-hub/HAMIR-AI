@@ -1515,7 +1515,16 @@ async def run_live_historical_backtest() -> dict:
             "metrics": metrics(research_hsltc_relaxed_trades),
             "trades": [asdict(t) for t in research_hsltc_relaxed_trades],
         },
-        "research_modular_trend_pullback": {\n            "enabled": True,\n            "status": "research_only_not_used_for_live_signals",\n            "context": "fully closed 1h bias, fallback to 30m then 15m; EMA20 pullback reference and two-bar reclaim",\n            "entry": "next 15m candle open with adverse slippage; same cost and stop-first conventions",\n            "max_holding_bars": 4,\n            "metrics": metrics(research_modular_trend_trades),\n            "trades": [asdict(t) for t in research_modular_trend_trades],\n        },\n        "research_structure_pullback": {
+        "research_modular_trend_pullback": {
+            "enabled": True,
+            "status": "research_only_not_used_for_live_signals",
+            "context": "fully closed 1h bias, fallback to 30m then 15m; EMA20 pullback reference and two-bar reclaim",
+            "entry": "next 15m candle open with adverse slippage; same cost and stop-first conventions",
+            "max_holding_bars": 4,
+            "metrics": metrics(research_modular_trend_trades),
+            "trades": [asdict(t) for t in research_modular_trend_trades],
+        },
+        "research_structure_pullback": {
             "enabled": True,
             "status": "research_only_not_used_for_live_signals",
             "context": "fully closed 1h bias, fallback to 30m then 15m",
