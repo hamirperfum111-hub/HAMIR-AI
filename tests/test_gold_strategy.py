@@ -41,3 +41,30 @@ def test_gold_engine_rejects_gapped_candles():
     c15[-1] = c15[-1].model_copy(update={"timestamp": c15[-1].timestamp + 1800})
     c1h = _series(200, 3600, 1_700_000_000)
     assert evaluate_gold_15m(c15, c1h) is None
+
+
+def test_gold_short_can_trade_local_reversal_against_1h_uptrend():
+    c15 = _series(220, 900, 1_800_000_000)
+    c15[-15] = c15[-15].model_copy(update={"low": 98.5})
+    c15[-3] = c15[-3].model_copy(update={"low": 99.8})
+    c15[-2] = c15[-2].model_copy(update={"low": 99.8})
+    c15[-1] = Candle(
+        timestamp=c15[-1].timestamp,
+        open=99.9, high=100.21, low=99.0, close=99.5, volume=200,
+    )
+    c1h = [
+        Candle(
+            timestamp=1_700_000_000 + i * 3600,
+            open=100 + i * 0.01,
+            high=100.2 + i * 0.01,
+            low=99.8 + i * 0.01,
+            close=100 + i * 0.01,
+            volume=100,
+        )
+        for i in range(200)
+    ]
+    candidate = evaluate_gold_15m(c15, c1h)
+    assert candidate is not None
+    assert candidate.side == "SHORT"
+    assert candidate.setup_type == "GOLD_15M_SWEEP_RECLAIM"
+    assert candidate.stop > candidate.entry_reference > candidate.targets[0]
