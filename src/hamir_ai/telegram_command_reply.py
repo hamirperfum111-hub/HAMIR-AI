@@ -33,10 +33,10 @@ async def _send(chat_id: str, text: str) -> None:
 async def main() -> None:
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     command = os.environ.get("TELEGRAM_COMMAND", "").strip().lower()
-    if not chat_id or command not in {"scan", "report"}:
+    if not chat_id or command not in {"scan", "gold_scan", "report"}:
         raise ValueError("TELEGRAM_CHAT_ID and a supported TELEGRAM_COMMAND are required")
 
-    if command == "scan":
+    if command in {"scan", "gold_scan"}:
         try:
             raw_symbols = os.environ.get("TELEGRAM_SELECTED_SYMBOLS", "[]")
             try:
@@ -48,10 +48,12 @@ async def main() -> None:
             smart_scan = os.environ.get("TELEGRAM_SCAN_MODE", "manual").strip().lower() == "smart"
             _, message = await _scan_market(
                 selected_symbols or None, smart=smart_scan,
-                engine="crypto" if smart_scan else None,
+                engine="gold" if command == "gold_scan" else "crypto" if smart_scan else None,
             )
         except Exception:
-            message = "اسکن ناموفق بود؛ اتصال یا داده‌های بازار در این اجرا در دسترس نبود. هیچ سفارشی ارسال نشده است."
+            message = ("اسکن اختصاصی طلا ناموفق بود؛ داده بازار یا تقویم خبری در دسترس نبود. هیچ سفارشی ارسال نشده است."
+                       if command == "gold_scan" else
+                       "اسکن ناموفق بود؛ اتصال یا داده‌های بازار در این اجرا در دسترس نبود. هیچ سفارشی ارسال نشده است.")
     else:
         db_path = os.environ.get("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3")
         try:
