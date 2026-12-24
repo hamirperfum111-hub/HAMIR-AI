@@ -153,29 +153,65 @@ jobs:
           const token = process.env.TELEGRAM_BOT_TOKEN;
           const channelId = process.env.TELEGRAM_CHANNEL_ID;
           let ready = false;
+          async function telegram(method, params = {}) {
+            const response = await fetch("https://api.telegram.org/bot" + token + "/" + method, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(params)
+            });
+            const data = await response.json();
+            return { response, data };
+          }
           if (!token || !channelId) {
             console.warn("Telegram channel publishing skipped: bot token or channel identifier is missing.");
           } else {
-            const botId = token.split(":")[0];
-            const params = new URLSearchParams({ chat_id: channelId, user_id: botId });
             try {
-              const response = await fetch("https://api.telegram.org/bot" + token + "/getChatMember?" + params.toString());
-              const data = await response.json();
-              if (response.ok && data.ok) {
-                const member = data.result;
-                ready = ["administrator", "creator"].includes(member.status) &&
-                  !(member.status === "administrator" && member.can_post_messages === false);
+              const me = await telegram("getMe");
+              if (!me.response.ok || !me.data.ok) {
+                throw new Error("getMe failed: " + (me.data.description || me.response.status));
+              }
+              const bot = me.data.result;
+              console.log("Telegram bot identity verified: @" + bot.username + " (id " + bot.id + ").");
+              if ((bot.username || "").toLowerCase() !== "gold_signal_hai_bot") {
+                throw new Error("Configured TELEGRAM_BOT_TOKEN does not belong to @Gold_signal_Hai_Bot.");
+              }
+              const chat = await telegram("getChat", { chat_id: channelId });
+              if (!chat.response.ok || !chat.data.ok) {
+                throw new Error("getChat failed for " + channelId + ": " + (chat.data.description || chat.response.status));
+              }
+              const channel = chat.data.result;
+              console.log("Telegram destination verified: @" + (channel.username || "private-channel") + " (id " + channel.id + ", type " + channel.type + ").");
+              if (channel.type !== "channel" || (channel.username || "").toLowerCase() !== "hamir_ai_signal") {
+                throw new Error("Configured Telegram destination is not the expected @Hamir_Ai_signal channel.");
+              }
+              const admins = await telegram("getChatAdministrators", { chat_id: channelId });
+              if (admins.response.ok && admins.data.ok) {
+                const member = admins.data.result.find(item => item.user?.id === bot.id);
+                ready = Boolean(member &&
+                  ["administrator", "creator"].includes(member.status) &&
+                  !(member.status === "administrator" && member.can_post_messages === false));
+                console.log(ready
+                  ? "Bot administrator and Post Messages permission verified from channel administrators."
+                  : "Bot identity was not found as a channel administrator with posting permission.");
               } else {
-                console.warn("Telegram channel publishing skipped: " + (data.description || response.status));
+                console.warn("getChatAdministrators unavailable: " + (admins.data.description || admins.response.status) + "; trying getChatMember.");
+                const memberResult = await telegram("getChatMember", { chat_id: channelId, user_id: bot.id });
+                if (memberResult.response.ok && memberResult.data.ok) {
+                  const member = memberResult.data.result;
+                  ready = ["administrator", "creator"].includes(member.status) &&
+                    !(member.status === "administrator" && member.can_post_messages === false);
+                } else {
+                  console.warn("getChatMember failed: " + (memberResult.data.description || memberResult.response.status));
+                }
               }
             } catch (error) {
-              console.warn("Telegram channel permission check failed: " + String(error));
+              console.warn("Telegram channel permission verification failed: " + String(error));
             }
           }
           appendFileSync(process.env.GITHUB_OUTPUT, "ready=" + String(ready) + "\n");
           console.log(ready
-            ? "Telegram channel posting permission verified."
-            : "Telegram news/signals will be skipped until the bot is an administrator with posting permission in @Hamir_Ai_signal.");
+            ? "Telegram channel posting permission verified; no test message was sent."
+            : "Telegram news/signals remain skipped because channel identity or bot posting permission could not be verified.");
           NODE
 
       - name: Publish official gold news independently
