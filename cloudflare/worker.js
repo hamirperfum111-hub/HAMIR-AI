@@ -184,6 +184,15 @@ async function handleMessage(env, message) {
   }
   if (command === "/whoami") {
     await sendText(env, chatId, `شناسه تلگرام: ${userId}\nدسترسی مدیر: ${isAdmin(userId, env) ? "فعال" : "غیرفعال"}\nوضعیت: فقط‌خواندنی؛ بدون ارسال سفارش.`);
+  } else if (command === "/errors") {
+    if (!isAdmin(userId, env)) {
+      await sendText(env, chatId, "نمایش خطاهای فنی فقط برای مدیر ربات فعال است.");
+      return;
+    }
+    const result = await env.UPDATES.prepare("SELECT update_id,received_at,error FROM telegram_updates WHERE status='failed' ORDER BY received_at DESC LIMIT 10").all();
+    const rows = result.results || [];
+    const report = rows.length ? rows.map(row => "#" + row.update_id + " | " + new Date(Number(row.received_at)).toISOString() + "\\n" + String(row.error || "خطای نامشخص").slice(0, 220)).join("\\n\\n") : "خطای ثبت‌شده‌ای در وب‌هوک وجود ندارد.";
+    await sendText(env, chatId, "آخرین خطاهای وب‌هوک\\n" + report);
   } else if (command === "/status") {
     await handleAction(env, chatId, userId, "status", message.chat.type);
   } else if (command === "/scan") {
@@ -547,7 +556,7 @@ async function handlePanelApi(request, env, url) {
         // same admin action twice; the user can explicitly send the command again.
         try {
           if (update.message?.chat?.id) {
-            await sendText(env, update.message.chat.id, "عملیات کامل نشد. برای جلوگیری از اجرای تکراری، این درخواست دوباره اجرا نمی‌شود؛ لطفاً فرمان را مجدداً ارسال کنید.");
+            await sendText(env, update.message.chat.id, "پردازش درخواست با خطا روبه‌رو شد؛ ممکن است درخواست به مرحله اجرا رسیده باشد. برای جلوگیری از اجرای تکراری، فعلاً دوباره کلیک نکن. مدیر می‌تواند با دستور /errors علت را بررسی کند.");
           }
         } catch (notifyError) {
           console.error("Could not send webhook failure notice", notifyError?.message || notifyError);
