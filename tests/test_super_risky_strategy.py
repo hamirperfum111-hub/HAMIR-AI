@@ -17,3 +17,47 @@ def test_5m_series_rejects_gaps_and_duplicates():
 def test_candidate_requires_venue_margin_rate():
     candles = [Candle(timestamp=1_800_000_000 + i * 300, open=100, high=101, low=99, close=100, volume=1) for i in range(220)]
     assert evaluate_super_risky_5m(candles, maintenance_margin_rate=None, round_trip_cost_bps=10) is None
+
+
+def test_long_candidate_uses_ema200_and_returns_one_structural_target():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    candles[-15] = candles[-15].model_copy(update={"high": 101.5})
+    candles[-3] = candles[-3].model_copy(update={"high": 100.2})
+    candles[-2] = candles[-2].model_copy(update={"high": 100.2})
+    candles[-1] = Candle(
+        timestamp=candles[-1].timestamp,
+        open=100.1, high=100.8, low=99.79, close=100.5, volume=200,
+    )
+    candidate = evaluate_super_risky_5m(
+        candles, maintenance_margin_rate=0.005, round_trip_cost_bps=10,
+    )
+    assert candidate is not None
+    assert candidate.side == "LONG"
+    assert 30 <= candidate.leverage <= 50
+    assert candidate.stop < candidate.entry_reference < candidate.target
+    assert candidate.timeframe == "5m"
+    assert candidate.max_holding_bars == 3
+
+
+def test_short_candidate_is_symmetric_and_uses_one_target():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    candles[-15] = candles[-15].model_copy(update={"low": 98.5})
+    candles[-3] = candles[-3].model_copy(update={"low": 99.8})
+    candles[-2] = candles[-2].model_copy(update={"low": 99.8})
+    candles[-1] = Candle(
+        timestamp=candles[-1].timestamp,
+        open=99.9, high=100.21, low=99.0, close=99.5, volume=200,
+    )
+    candidate = evaluate_super_risky_5m(
+        candles, maintenance_margin_rate=0.005, round_trip_cost_bps=10,
+    )
+    assert candidate is not None
+    assert candidate.side == "SHORT"
+    assert 30 <= candidate.leverage <= 50
+    assert candidate.target < candidate.entry_reference < candidate.stop
