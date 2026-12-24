@@ -256,7 +256,10 @@ def _universe_priority_line(ranked_priority) -> str:
     return "\nاولویت بررسی (کیفیت/Basis/دفتر سفارش): " + " | ".join(items)
 
 
-async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool = False) -> tuple[list[str], str]:
+async def _scan_market(
+    selected_symbols: list[str] | None = None, *, smart: bool = False,
+    engine: str | None = None,
+) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
         api_key=settings.t3_api_key,
@@ -265,10 +268,16 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     now = int(time.time())
     contracts = await client.get_contracts()
     funnel = {"contracts": len(contracts)}
+    if engine not in {None, "crypto", "gold"}:
+        raise ValueError("engine must be crypto, gold, or None")
     requested = normalize_requested_symbols(selected_symbols)
     missing_symbols: set[str] = set()
     if requested is not None:
         contracts = [c for c in contracts if c.market_symbol.upper() in requested]
+    if engine == "crypto":
+        contracts = [c for c in contracts if c.market_symbol not in {"XAUUSDT", "PAXGUSDT"}]
+    elif engine == "gold":
+        contracts = [c for c in contracts if c.market_symbol in {"XAUUSDT", "PAXGUSDT"}]
         missing_symbols = requested - {c.market_symbol.upper() for c in contracts}
         if not contracts:
             return [], "هیچ‌یک از نمادهای انتخاب‌شده در بازار فیوچرز قابل‌دسترسی نیستند."
@@ -279,7 +288,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     )
     # Gold-linked instruments are a dedicated universe and must not disappear
     # merely because their reported volume ranks below crypto contracts.
-    gold_contracts = [c for c in contracts if c.market_symbol in {"XAUUSDT", "PAXGUSDT"}]
+    gold_contracts = [c for c in contracts if c.market_symbol in {"XAUUSDT", "PAXGUSDT"}] if engine != "crypto" else []
     liquid_by_symbol = {c.market_symbol: c for c in ([*ranked, *gold_contracts] if requested is not None else [*ranked[:MAX_SCAN_SYMBOLS], *gold_contracts])}
     liquid = list(liquid_by_symbol.values())
     if requested is not None:
@@ -692,7 +701,10 @@ async def _webapp_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             return
         await message.reply_text("درخواست اسکن از پنل دریافت شد؛ در حال بررسی بازار...")
         try:
-            _, summary = await _scan_market(symbols, smart=payload.get("mode") == "smart")
+            smart_scan = payload.get("mode") == "smart"
+            _, summary = await _scan_market(
+                symbols, smart=smart_scan, engine="crypto" if smart_scan else None
+            )
             await message.reply_text(summary[:4000])
         except Exception:
             log.exception("Telegram Mini App scan failed")
