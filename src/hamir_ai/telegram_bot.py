@@ -581,7 +581,7 @@ async def _scan_market(
     summary += _universe_priority_line(ranked_priority)
     if discovery_priority:
         summary += "\nرتبه‌بندی کشف روند (امتیاز/جهت/پوشش): " + " | ".join(
-            f"{item.contract.market_symbol}:{item.score:.1f}/{item.direction}/{item.confidence:.0%}"
+            f"{item.contract.market_symbol}:{item.score:.1f}/{item.direction}/{item.coverage:.0%}"
             for item in discovery_priority[:10]
         )
     summary += "\nمراحل اسکن: " + _scan_funnel_line(funnel)
