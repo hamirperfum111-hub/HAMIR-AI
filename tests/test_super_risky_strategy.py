@@ -6,6 +6,8 @@ def test_leverage_requires_margin_headroom_and_caps_at_50():
     assert _safe_leverage(0.001, 0.005, 10) == 50
     assert _safe_leverage(0.02, 0.005, 10) is None
     assert _safe_leverage(0.001, 0.04, 10) is None
+    # TheTrueTrade help-center example cites 10% MMR; that cannot support 30x-50x under its own approximate liquidation formula.
+    assert _safe_leverage(0.001, 0.10, 10) is None
 
 
 def test_5m_series_rejects_gaps_and_duplicates():
