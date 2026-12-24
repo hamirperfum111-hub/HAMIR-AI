@@ -55,7 +55,7 @@ concurrency:
 jobs:
   backtest:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,7 +80,7 @@ jobs:
           SCANNER_MAX_SPREAD_PCT: "0.15"
           SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
           HAMIR_BACKTEST_DAYS: ${{ inputs.history_days || '120' }}
-          HAMIR_BACKTEST_5M_RESEARCH: ${{ inputs.research_5m || 'false' }}
+          HAMIR_BACKTEST_5M_RESEARCH: ${{ inputs.research_5m || (contains(github.event.head_commit.message, '[run-5m-research]') && 'true') || 'false' }}
         run: |
           mkdir -p reports
           python -m hamir_ai.backtest > reports/strategy-backtest.json
