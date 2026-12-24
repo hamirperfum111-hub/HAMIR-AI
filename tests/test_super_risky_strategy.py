@@ -18,7 +18,7 @@ def test_5m_series_rejects_gaps_and_duplicates():
 
 def test_candidate_requires_venue_margin_rate():
     candles = [Candle(timestamp=1_800_000_000 + i * 300, open=100, high=101, low=99, close=100, volume=1) for i in range(220)]
-    assert evaluate_super_risky_5m(candles, maintenance_margin_rate=None, round_trip_cost_bps=10) is None
+    assert evaluate_super_risky_5m(candles, asof_timestamp=candles[-1].timestamp + 300, maintenance_margin_rate=None, round_trip_cost_bps=10) is None
 
 
 def test_long_candidate_uses_ema200_and_returns_one_structural_target():
@@ -34,7 +34,7 @@ def test_long_candidate_uses_ema200_and_returns_one_structural_target():
         open=100.1, high=100.8, low=99.79, close=100.5, volume=200,
     )
     candidate = evaluate_super_risky_5m(
-        candles, maintenance_margin_rate=0.005, round_trip_cost_bps=10,
+        candles, asof_timestamp=candles[-1].timestamp + 300, maintenance_margin_rate=0.005, round_trip_cost_bps=10,
     )
     assert candidate is not None
     assert candidate.side == "LONG"
@@ -57,9 +57,28 @@ def test_short_candidate_is_symmetric_and_uses_one_target():
         open=99.9, high=100.21, low=99.0, close=99.5, volume=200,
     )
     candidate = evaluate_super_risky_5m(
-        candles, maintenance_margin_rate=0.005, round_trip_cost_bps=10,
+        candles, asof_timestamp=candles[-1].timestamp + 300, maintenance_margin_rate=0.005, round_trip_cost_bps=10,
     )
     assert candidate is not None
     assert candidate.side == "SHORT"
     assert 30 <= candidate.leverage <= 50
     assert candidate.target < candidate.entry_reference < candidate.stop
+
+
+def test_candidate_rejects_unfinished_or_stale_signal_candle():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    assert evaluate_super_risky_5m(
+        candles,
+        asof_timestamp=candles[-1].timestamp + 299,
+        maintenance_margin_rate=0.005,
+        round_trip_cost_bps=10,
+    ) is None
+    assert evaluate_super_risky_5m(
+        candles,
+        asof_timestamp=candles[-1].timestamp + 601,
+        maintenance_margin_rate=0.005,
+        round_trip_cost_bps=10,
+    ) is None
