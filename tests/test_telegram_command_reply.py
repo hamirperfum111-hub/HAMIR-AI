@@ -12,7 +12,7 @@ def test_scan_command_sends_private_scan_summary(monkeypatch):
         assert smart is True
         assert engine == "crypto"
         return [], "scan summary"
-    async def send(chat_id, message):
+    async def send(chat_id, message, **kwargs):
         sent.append((chat_id, message))
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "777")
     monkeypatch.setenv("TELEGRAM_COMMAND", "scan")
