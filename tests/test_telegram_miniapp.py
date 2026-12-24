@@ -92,3 +92,14 @@ def test_deployed_mini_app_has_real_candlestick_chart_and_refresh():
     assert "/api/candles?symbol=" in html
     assert "resolution=15&countback=80" in html
     assert "},60000);" in html
+
+
+def test_admin_panel_load_is_independent_from_paper_history_api():
+    from pathlib import Path
+
+    html = Path("webapp/index.html").read_text(encoding="utf-8")
+    start = html.index("async function loadPanelData()")
+    end = html.index("renderCoins();", start)
+    loader = html[start:end]
+    assert "loadAdminData();try{" in loader
+    assert "renderCalendar();loadAdminData()" not in loader
