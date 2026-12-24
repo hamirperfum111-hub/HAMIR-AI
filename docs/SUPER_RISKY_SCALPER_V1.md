@@ -6,7 +6,7 @@ Purpose: a separate 5m execution strategy for short-lived impulse/reversal trade
 
 ## Design principles
 
-- 5m is the execution and trigger timeframe. 15m is optional local context. 1h direction is descriptive only and is never a mandatory veto: a valid local reversal can trade against a 1h trend if the 5m structure actually turns.
+- Current code v1 uses closed 5m candles for execution and trigger. A 15m local-context input is planned but not yet wired into the evaluator. 1h direction is intentionally not a mandatory veto: a valid local reversal can trade against a 1h trend if the 5m structure actually turns.
 - EMA200 has one role: classify the local 5m price regime and identify reclaim/rejection. It is not one vote among many indicators.
 - No RSI/MACD/ADX/VWAP/Bollinger stack. Use only EMA200, ATR(14) for scale/stop buffer, a recent liquidity sweep, and a two-bar micro-structure break.
 - Long: sweep below the prior 12 completed 5m lows and close back above the swept level; then a bullish close reclaims EMA200 (or holds above it) and closes above the preceding two-bar micro high.
