@@ -244,7 +244,7 @@ test("admin Mini App report action dispatches a report workflow", async () => {
     assert.equal(response.status, 200);
     const dispatch = calls.find(call => call.url.includes("api.github.com"));
     assert.deepEqual(JSON.parse(dispatch.options.body).inputs, {
-      chat_id: "777", command: "report", selected_symbols: "[]", scan_mode: "manual",
+      chat_id: "777", command: "report", selected_symbols: "[]", scan_mode: "manual", request_id: "",
     });
   } finally {
     globalThis.fetch = originalFetch;
@@ -371,7 +371,7 @@ test("admin Mini App scan forwards selected symbols and smart mode", async () =>
     const dispatch = calls.find(call => call.url.includes("api.github.com"));
     assert.deepEqual(JSON.parse(dispatch.options.body).inputs, {
       chat_id: "777", command: "scan",
-      selected_symbols: '["BTCUSDT","ETHUSDT"]', scan_mode: "smart",
+      selected_symbols: '["BTCUSDT","ETHUSDT"]', scan_mode: "smart", request_id: "",
     });
   } finally {
     globalThis.fetch = originalFetch;
@@ -399,7 +399,7 @@ test("Mini App gold action dispatches only the two gold contracts to the scan wo
     const dispatch = calls.find(call => call.url.includes("api.github.com"));
     assert.deepEqual(JSON.parse(dispatch.options.body).inputs, {
       chat_id: "777", command: "gold_scan",
-      selected_symbols: '["XAUUSDT","PAXGUSDT"]', scan_mode: "manual", request_id: "",
+      selected_symbols: '["XAUUSDT","PAXGUSDT"]', scan_mode: "manual", request_id: "", request_id: "",
     });
   } finally {
     globalThis.fetch = originalFetch;
@@ -634,7 +634,7 @@ test("Cloudflare scheduled trigger dispatches a smart read-only scan without a T
         chat_id: "",
         command: "scan",
         selected_symbols: "[]",
-        scan_mode: "smart",
+        scan_mode: "smart", request_id: "",
       },
     });
   } finally {
