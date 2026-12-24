@@ -74,8 +74,14 @@ def _format_signal_message(signal: str) -> str:
 
 async def publish_once() -> int:
     news_enabled = os.getenv("TELEGRAM_NEWS_ENABLED", "false").strip().lower() == "true"
-    approved = os.getenv("TELEGRAM_STRATEGY_APPROVED", "false").strip().lower() == "true"
-    signals_enabled = settings.telegram_publish_enabled and approved
+    crypto_approved = os.getenv("TELEGRAM_STRATEGY_APPROVED", "false").strip().lower() == "true"
+    gold_approved = os.getenv("TELEGRAM_GOLD_STRATEGY_APPROVED", "false").strip().lower() == "true"
+    # Reserved independent release gate; the super-risky evaluator is not yet
+    # connected to _scan_market and therefore cannot publish any signal.
+    super_risky_approved = os.getenv("TELEGRAM_SUPER_RISKY_APPROVED", "false").strip().lower() == "true"
+    signals_enabled = settings.telegram_publish_enabled and (
+        crypto_approved or gold_approved or super_risky_approved
+    )
     if not news_enabled and not signals_enabled:
         log.info("News disabled and signal publishing is locked")
         return 0
@@ -90,12 +96,21 @@ async def publish_once() -> int:
             except Exception:
                 log.exception("Gold macro news publishing failed")
         if not signals_enabled:
-            log.info("Signal publishing remains locked; informational news may still be sent")
+            log.info("All signal engines remain locked; informational news may still be sent")
             return 0
 
         signals, _ = await _scan_market()
-        seen = _load_state()
+        approved_signals = []
         for signal in signals:
+            first = signal.splitlines()[0].split("|", 1) if signal.splitlines() else ["", ""]
+            symbol = first[0].strip().upper()
+            is_gold = symbol in {"XAUUSDT", "PAXGUSDT"}
+            if is_gold and gold_approved:
+                approved_signals.append(signal)
+            elif not is_gold and crypto_approved:
+                approved_signals.append(signal)
+        seen = _load_state()
+        for signal in approved_signals:
             key = signal_key(signal)
             if key in seen:
                 continue
@@ -108,7 +123,7 @@ async def publish_once() -> int:
             published += 1
         _save_state(seen)
 
-    log.info("Published %s new signals; %s candidates scanned", published, len(signals))
+    log.info("Published %s approved signals; %s candidates scanned", published, len(signals))
     return published
 
 
