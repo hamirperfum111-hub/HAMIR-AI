@@ -74,6 +74,7 @@ def test_candidate_rejects_unfinished_or_stale_signal_candle():
         candles,
         asof_timestamp=candles[-1].timestamp + 299,
         maintenance_margin_rate=0.005,
+        contract_max_leverage=50,
         round_trip_cost_bps=10,
     ) is None
     assert evaluate_super_risky_5m(
@@ -106,6 +107,7 @@ def test_local_long_reversal_is_allowed_below_ema200():
         candles,
         asof_timestamp=candles[-1].timestamp + 300,
         maintenance_margin_rate=0.005,
+        contract_max_leverage=50,
         round_trip_cost_bps=10,
     )
     assert candidate is not None
