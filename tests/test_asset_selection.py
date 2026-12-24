@@ -103,3 +103,72 @@ def test_funding_without_a_valid_interval_is_not_assumed_to_be_eight_hourly():
     assert ranked["UNKNOWN"].funding_cost_24h is None
     assert ranked["UNKNOWN"].components["funding_cost"] == 50.0
     assert ranked["KNOWN"].funding_cost_24h == 0.0006
+
+
+def _trend_candles(start: float, step: float, count: int, interval: int):
+    from hamir_ai.exchange.models import Candle
+
+    rows = []
+    for i in range(count):
+        close = start + step * i
+        open_price = close - step * 0.2
+        rows.append(Candle(
+            timestamp=(i + 1) * interval,
+            open=open_price,
+            high=max(open_price, close) + 0.1,
+            low=min(open_price, close) - 0.1,
+            close=close,
+            volume=100 + i,
+        ))
+    return rows
+
+
+def test_discovery_rank_uses_history_to_separate_uptrend_and_downtrend():
+    from hamir_ai.asset_selection import rank_discovery_contracts
+
+    up = Contract(ticker_id="UPUSDT", last_price=110, bid=109.99, ask=110.01,
+                  target_volume=1_000_000, open_interest_usd=5_000_000)
+    down = Contract(ticker_id="DOWNUSDT", last_price=90, bid=89.99, ask=90.01,
+                    target_volume=1_000_000, open_interest_usd=5_000_000)
+    histories = {
+        "UPUSDT": (_trend_candles(100, 0.5, 24, 900), _trend_candles(100, 1, 8, 3600)),
+        "DOWNUSDT": (_trend_candles(100, -0.5, 24, 900), _trend_candles(100, -1, 8, 3600)),
+    }
+
+    ranked = rank_discovery_contracts([up, down], histories)
+
+    by_symbol = {item.contract.market_symbol: item for item in ranked}
+    assert by_symbol["UPUSDT"].direction == "LONG"
+    assert by_symbol["DOWNUSDT"].direction == "SHORT"
+    assert by_symbol["UPUSDT"].score > by_symbol["DOWNUSDT"].score
+    assert by_symbol["UPUSDT"].confidence == 1.0
+
+
+def test_discovery_rank_keeps_missing_history_visible_with_lower_coverage():
+    from hamir_ai.asset_selection import rank_discovery_contracts
+
+    contract = Contract(ticker_id="NOHISTORY", last_price=10, bid=9.99, ask=10.01,
+                        target_volume=1000)
+    ranked = rank_discovery_contracts([contract], {})
+
+    assert len(ranked) == 1
+    assert ranked[0].confidence == 0.25
+    assert ranked[0].components["trend_persistence"] is None
+    assert ranked[0].components["relative_strength_6h"] is None
+    assert ranked[0].components["impulse_15m"] is None
+
+
+def test_discovery_ranking_is_not_a_signal_and_never_drops_contracts():
+    from hamir_ai.asset_selection import rank_discovery_contracts
+
+    contracts = [
+        Contract(ticker_id=f"C{i}USDT", last_price=10 + i, bid=9.99 + i,
+                 ask=10.01 + i, target_volume=1000 + i)
+        for i in range(3)
+    ]
+    ranked = rank_discovery_contracts(contracts, {})
+
+    assert {item.contract.market_symbol for item in ranked} == {
+        item.market_symbol for item in contracts
+    }
+    assert all(item.direction in {"LONG", "SHORT"} for item in ranked)
