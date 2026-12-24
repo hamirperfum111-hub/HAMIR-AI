@@ -249,10 +249,25 @@ def rank_discovery_contracts(
                "impulse_15m": 0.20, "market_quality": 0.25}
     ranked: list[DiscoveryRankedContract] = []
     for index, contract in enumerate(contracts):
-        trend, _, _ = features[contract.market_symbol]
+        trend, return_6h, impulse_15m_value = features[contract.market_symbol]
         trend_long = None if trend is None else (100.0 * max(0.0, trend))
         trend_short = None if trend is None else (100.0 * max(0.0, -trend))
         quality_score = quality[contract.market_symbol].score
+        if trend is None and return_6h is None and impulse_15m_value is None:
+            ranked.append(DiscoveryRankedContract(
+                contract=contract,
+                score=round(50.0 * 0.75 + quality_score * 0.25, 2),
+                direction="NEUTRAL",
+                confidence=0.25,
+                components={
+                    "trend_persistence": None,
+                    "relative_strength_6h": None,
+                    "impulse_15m": None,
+                    "market_quality": quality_score,
+                },
+                quality_score=quality_score,
+            ))
+            continue
         for side, trend_score, strength_score, impulse_score in (
             ("LONG", trend_long, long_strength[index], long_impulse[index]),
             ("SHORT", trend_short, short_strength[index], short_impulse[index]),
