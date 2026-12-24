@@ -33,3 +33,11 @@ Instrument: only the verified TheTrueTrade gold contract(s), each symbol indepen
 - Existing `gold_news_publisher.py` fetches official Fed/BLS/BEA RSS and optional Trading Economics calendar. It sends informational notices only and deduplicates messages.
 - A separate `evaluate_gold_15m` sweep/reclaim evaluator is now wired to the gold scan path; it does not call crypto HSLTC. Its historical report deliberately excludes the macro overlay because point-in-time news history is not yet archived.
 - Existing calendar display uses Tehran time; all internal event timestamps must remain timezone-aware UTC.
+
+## Independent Telegram release control
+
+- Gold signal release has its own `TELEGRAM_GOLD_STRATEGY_APPROVED` gate.
+- Crypto HSLTC retains the existing `TELEGRAM_STRATEGY_APPROVED` gate.
+- Super-Risky reserves `TELEGRAM_SUPER_RISKY_APPROVED`, but remains disconnected from the publisher until its own historical and forward-paper acceptance.
+- The master `TELEGRAM_PUBLISH_ENABLED` switch remains required for all signal publication.
+- Official gold news notices are a separate informational stream and do not require a gold trading-strategy approval; they never become directional signals by themselves.
