@@ -82,3 +82,32 @@ def test_candidate_rejects_unfinished_or_stale_signal_candle():
         maintenance_margin_rate=0.005,
         round_trip_cost_bps=10,
     ) is None
+
+
+def test_local_long_reversal_is_allowed_below_ema200():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    candles[-15] = candles[-15].model_copy(update={"high": 101.0, "low": 98.8})
+    candles[-3] = Candle(
+        timestamp=candles[-3].timestamp,
+        open=99.0, high=99.3, low=98.9, close=99.2, volume=100,
+    )
+    candles[-2] = Candle(
+        timestamp=candles[-2].timestamp,
+        open=99.0, high=99.4, low=98.9, close=99.2, volume=100,
+    )
+    candles[-1] = Candle(
+        timestamp=candles[-1].timestamp,
+        open=99.2, high=99.6, low=98.79, close=99.5, volume=200,
+    )
+    candidate = evaluate_super_risky_5m(
+        candles,
+        asof_timestamp=candles[-1].timestamp + 300,
+        maintenance_margin_rate=0.005,
+        round_trip_cost_bps=10,
+    )
+    assert candidate is not None
+    assert candidate.side == "LONG"
+    assert any("price closed below" in reason for reason in candidate.reasons)
