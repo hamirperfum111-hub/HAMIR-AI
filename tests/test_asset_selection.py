@@ -152,7 +152,7 @@ def test_discovery_rank_keeps_missing_history_visible_with_lower_coverage():
     ranked = rank_discovery_contracts([contract], {})
 
     assert len(ranked) == 1
-    assert ranked[0].confidence == 0.25
+    assert ranked[0].coverage == 0.25
     assert ranked[0].components["trend_persistence"] is None
     assert ranked[0].components["relative_strength_6h"] is None
     assert ranked[0].components["impulse_15m"] is None
