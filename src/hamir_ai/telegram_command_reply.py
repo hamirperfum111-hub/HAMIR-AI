@@ -15,7 +15,26 @@ from hamir_ai.telegram_bot import _paper_report_text, _scan_market
 log = logging.getLogger("hamir_ai.telegram_command_reply")
 
 
-async def _send(chat_id: str, text: str) -> None:
+async def _send(chat_id: str, text: str, *, signals: list[str] | None = None) -> None:
+    request_id = os.environ.get("TELEGRAM_PANEL_REQUEST_ID", "").strip()
+    if request_id:
+        worker_url = os.environ.get("TELEGRAM_PANEL_API_URL", "").rstrip("/")
+        internal_token = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+        if not worker_url or not internal_token:
+            raise RuntimeError("Panel result callback configuration is missing")
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            response = await client.post(
+                f"{worker_url}/internal/scan-result",
+                headers={"X-Hamir-Internal-Token": internal_token},
+                json={"request_id": request_id, "status": "completed", "summary": text,
+                      "signals": signals or []},
+            )
+            response.raise_for_status()
+            result = response.json()
+            if not result.get("ok") or not result.get("updated"):
+                raise RuntimeError("Panel scan result was not stored")
+        log.info("Panel scan result stored: request_id=%s chars=%s", request_id, len(text))
+        return
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN is not configured")
@@ -81,7 +100,7 @@ async def main() -> None:
             log.exception("Telegram paper report generation failed")
             message = "❌ تهیه گزارش معاملات آزمایشی ناموفق بود. هیچ سفارش واقعی ارسال نشده است."
 
-    await _send(chat_id, message)
+    await _send(chat_id, message, signals=signals if command in {"scan", "gold_scan"} and "signals" in locals() else [])
 
 
 if __name__ == "__main__":
