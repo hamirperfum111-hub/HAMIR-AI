@@ -18,6 +18,7 @@ on:
         type: choice
         options:
           - scan
+          - gold_scan
           - report
       selected_symbols:
         description: "JSON array of selected USDT symbols"
