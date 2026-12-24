@@ -40,6 +40,7 @@ async function dispatchWorkflow(env, chatId, command, inputs = {}) {
       authorization: `Bearer ${env.GITHUB_TOKEN}`,
       accept: "application/vnd.github+json",
       "content-type": "application/json",
+      "user-agent": "Hamir-Sniper-Cloudflare-Worker",
       "x-github-api-version": "2022-11-28",
     },
     body: JSON.stringify({
