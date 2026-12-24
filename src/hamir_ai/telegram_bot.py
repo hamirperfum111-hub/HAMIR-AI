@@ -19,7 +19,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes, orderbook_pressure, orderbook_is_fresh
-from hamir_ai.asset_selection import rank_contracts
+from hamir_ai.asset_selection import rank_contracts, rank_discovery_contracts
 from hamir_ai.strategy import evaluate_hsltc
 from hamir_ai.gold_strategy import evaluate_gold_15m
 from hamir_ai.paper_ledger import PaperLedger
@@ -316,10 +316,53 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
             require_two_sided_book=True,
         ),
     )[:MAX_SCAN_SYMBOLS]
-    # Cross-sectional quality score changes evaluation priority only. It never
-    # removes an otherwise eligible contract or alters signal-generation gates.
+
+    # Reuse closed 15m/1h history for both discovery ranking and deep analysis.
+    # This avoids an additional history request per symbol.
+    history_cache: dict[str, tuple[list, list]] = {}
+
+    async def fetch_discovery_history(contract):
+        async with semaphore:
+            return await asyncio.gather(
+                client.get_candles(contract.market_symbol, "15", now - 15 * 60 * 260, now, 260),
+                client.get_candles(contract.market_symbol, "60", now - 60 * 60 * 260, now, 260),
+                return_exceptions=True,
+            )
+
+    history_results = await asyncio.gather(
+        *(fetch_discovery_history(contract) for contract in selected),
+        return_exceptions=True,
+    )
+    discovery_histories = {}
+    for contract, result in zip(selected, history_results):
+        if isinstance(result, Exception):
+            discovery_histories[contract.market_symbol] = (None, None)
+            log.warning("Discovery history failed for %s: %s", contract.market_symbol, result)
+            continue
+        c15_raw, c60_raw = result
+        if isinstance(c15_raw, Exception) or isinstance(c60_raw, Exception):
+            discovery_histories[contract.market_symbol] = (None, None)
+            log.warning("Discovery history incomplete for %s", contract.market_symbol)
+            continue
+        try:
+            c15_closed = client.closed_candles(c15_raw, "15", now)
+            c60_closed = client.closed_candles(c60_raw, "60", now)
+            client.validate_candle_series(c15_closed, "15", minimum=220)
+            client.validate_candle_series(c60_closed, "60", minimum=200)
+            history_cache[contract.market_symbol] = (c15_raw, c60_raw)
+            discovery_histories[contract.market_symbol] = (c15_closed, c60_closed)
+        except ValueError as exc:
+            discovery_histories[contract.market_symbol] = (None, None)
+            log.warning("Discovery history rejected for %s: %s", contract.market_symbol, exc)
+
+    # Keep execution-quality ranking visible as a separate diagnostic.
+    # Historical trend/relative-strength ranking controls analysis priority,
+    # never contract eligibility and never signal approval.
     ranked_priority = rank_contracts(selected)
-    selected = [item.contract for item in ranked_priority]
+    discovery_priority = rank_discovery_contracts(selected, discovery_histories)
+    selected = [item.contract for item in discovery_priority]
+    if smart:
+        selected = selected[:15]
     log.info(
         "Universe priority (shadow ranking, no exclusions): %s",
         ", ".join(
@@ -354,16 +397,13 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
 
     async def evaluate(contract):
         async with semaphore:
-            c15_raw, c30_result, c60_raw = await asyncio.gather(
-                client.get_candles(contract.market_symbol, "15", now - 15 * 60 * 260, now, 260),
-                client.get_candles(contract.market_symbol, "30", now - 30 * 60 * 260, now, 260),
-                client.get_candles(contract.market_symbol, "60", now - 60 * 60 * 260, now, 260),
-                return_exceptions=True,
+            c30_result = await client.get_candles(
+                contract.market_symbol, "30", now - 30 * 60 * 260, now, 260
             )
-        if isinstance(c15_raw, Exception):
-            raise c15_raw
-        if isinstance(c60_raw, Exception):
-            raise c60_raw
+        cached_history = history_cache.get(contract.market_symbol)
+        if cached_history is None:
+            raise ValueError("15m/1h discovery history unavailable")
+        c15_raw, c60_raw = cached_history
         c15 = client.closed_candles(c15_raw, "15", now)
         c60 = client.closed_candles(c60_raw, "60", now)
         client.validate_candle_series(c15, "15", minimum=220)
@@ -476,7 +516,9 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         if isinstance(item, str)
     ]
     if smart:
-        signals = signals[:5]
+        # Discovery order is the candidate priority. Return only the highest
+        # ranked symbol that also passes the full independent setup/entry checks.
+        signals = signals[:1]
     evaluation_failures = [
         (contract.market_symbol, str(result)[:180])
         for contract, result in zip(selected, results)
@@ -486,7 +528,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     for symbol, error in evaluation_failures:
         log.error("Market analysis failed for %s: %s", symbol, error)
     if smart and signals:
-        summary = "ستاپ‌های تأییدشده از میان نمادهای دارای کیفیت بازار بالاتر (حداکثر ۵ نماد؛ ترتیب بازار به معنی احتمال برد نیست):\n\n" + "\n\n".join(signals)
+        summary = "بهترین ارزِ واجد ستاپ از میان نامزدهای رتبه‌بندی‌شده (یک نتیجه؛ رتبه کشف به‌تنهایی سیگنال نیست):\n\n" + "\n\n".join(signals)
     elif not signals:
         summary = (
             f"اسکن {len(selected)} نماد واجد شرایط انجام شد؛ ستاپ تأییدشده‌ای وجود ندارد.\n"
@@ -502,6 +544,11 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
             f"{reason}={count}" for reason, count in top_reasons
         )
     summary += _universe_priority_line(ranked_priority)
+    if discovery_priority:
+        summary += "\nرتبه‌بندی کشف روند (امتیاز/جهت/پوشش): " + " | ".join(
+            f"{item.contract.market_symbol}:{item.score:.1f}/{item.direction}/{item.confidence:.0%}"
+            for item in discovery_priority[:10]
+        )
     summary += "\nمراحل اسکن: " + _scan_funnel_line(funnel)
     summary += (
         f"\n\nنمادهای بررسی‌شده: {len(selected)}"
