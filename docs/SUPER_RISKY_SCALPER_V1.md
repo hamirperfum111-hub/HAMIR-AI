@@ -30,3 +30,9 @@ Purpose: a separate 5m execution strategy for short-lived impulse/reversal trade
 ## Release gate
 
 Research-only until at least 100 completed non-overlapping OOS trades, three chronological folds with >=25 trades each, positive net expectancy after all venue costs, PF >1.20, positive expectancy in >=2/3 folds, 95% block-bootstrap lower bound >0, positive under +25% friction stress, and successful prospective paper validation. If data or venue margin tiers are incomplete, leverage recommendations and publishing remain disabled.
+
+## Venue margin-data blocker (verified 2026-12-24)
+
+TheTrueTrade's public help-center contract overview says risk tiers expose position value, maximum leverage and MMR; its example lists 125x maximum leverage alongside 10% MMR. Its liquidation guide says liquidation is triggered by Mark Price and gives approximate long/short formulas using MMR. Taken literally, 10% MMR exceeds the 2.0% initial margin at 50x (and 0.8% at 125x), so those example values cannot safely be combined as a usable risk tier. This is a documentation/example inconsistency, not a value the bot may guess around.
+
+The current read-only market adapter does not normalize or validate the actual per-symbol risk-tier schedule. Therefore the live super-risky path must remain disabled until a machine-readable, contract-and-position-size-specific MMR / maximum-leverage tier and the exact liquidation calculation are independently verified. Synthetic unit tests use 0.5% only to exercise the guard math; that is not asserted to be TheTrueTrade's actual MMR.
