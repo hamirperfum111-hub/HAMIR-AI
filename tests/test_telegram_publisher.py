@@ -146,3 +146,19 @@ def test_live_scan_freshness_boundary_is_exactly_20_minutes():
     candles = [type("CandleStub", (), {"timestamp": 10 * 3600})()]
     assert _decision_candle_is_fresh(candles, 10 * 3600 + 15 * 60 + 20 * 60)
     assert not _decision_candle_is_fresh(candles, 10 * 3600 + 15 * 60 + 20 * 60 + 1)
+
+
+def test_publisher_release_gates_are_independent_for_crypto_gold_and_super_risky():
+    from hamir_ai.publisher import _approved_signals
+
+    crypto = "BTCUSDT | LONG\nSetup: SWEEP_FVG\nEntry: 100"
+    gold = "XAUUSDT | SHORT\nSetup: GOLD_15M_SWEEP_RECLAIM\nEntry: 2000"
+    risky = "ETHUSDT | LONG\nSetup: M5_EMA200_SWEEP_RECLAIM\nEntry: 3000"
+    signals = [crypto, gold, risky]
+
+    assert _approved_signals(signals, crypto=False, gold=True, super_risky=False) == [gold]
+    assert _approved_signals(signals, crypto=True, gold=False, super_risky=False) == [crypto]
+    assert _approved_signals(signals, crypto=False, gold=False, super_risky=True) == [risky]
+    assert _approved_signals(signals, crypto=False, gold=False, super_risky=False) == []
+
+
