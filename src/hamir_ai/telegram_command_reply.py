@@ -46,7 +46,10 @@ async def main() -> None:
             if not isinstance(selected_symbols, list):
                 raise ValueError("TELEGRAM_SELECTED_SYMBOLS must be a JSON array")
             smart_scan = os.environ.get("TELEGRAM_SCAN_MODE", "manual").strip().lower() == "smart"
-            _, message = await _scan_market(selected_symbols or None, smart=smart_scan)
+            _, message = await _scan_market(
+                selected_symbols or None, smart=smart_scan,
+                engine="crypto" if smart_scan else None,
+            )
         except Exception:
             message = "اسکن ناموفق بود؛ اتصال یا داده‌های بازار در این اجرا در دسترس نبود. هیچ سفارشی ارسال نشده است."
     else:
