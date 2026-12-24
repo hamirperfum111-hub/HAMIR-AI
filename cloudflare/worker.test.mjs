@@ -728,3 +728,43 @@ test("admin /errors returns recorded webhook failures and blocks non-admin acces
     assert.match(calls[0].body.text, /فقط برای مدیر/);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test("authenticated Mini App scan dispatches a correlated request without Telegram chat reply", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), options });
+    if (String(url).includes("api.github.com")) return new Response(null, { status: 204 });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const e = env();
+    const response = await worker.fetch(new Request("https://worker.example/api/scan", {
+      method: "POST",
+      headers: { "content-type": "application/json", Authorization: "tma " + signedInitData(12345) },
+      body: JSON.stringify({ command: "scan", mode: "smart", symbols: [] }),
+    }), e);
+    assert.equal(response.status, 202);
+    const body = await response.json();
+    assert.equal(body.ok, true);
+    assert.match(body.request_id, /^[0-9a-f-]{36}$/i);
+    const dispatch = calls.find(call => call.url.includes("api.github.com"));
+    assert.ok(dispatch);
+    const inputs = JSON.parse(dispatch.options.body).inputs;
+    assert.equal(inputs.chat_id, "");
+    assert.equal(inputs.scan_mode, "smart");
+    assert.equal(inputs.request_id, body.request_id);
+    assert.equal(calls.filter(call => call.url.includes("api.telegram.org")).length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Mini App scan API rejects invalid Telegram authentication", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/scan", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ command: "scan", mode: "smart", symbols: [] }),
+  }), env());
+  assert.equal(response.status, 401);
+});
