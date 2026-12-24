@@ -37,6 +37,29 @@ def _save_state(keys: set[str]) -> None:
     STATE_PATH.write_text(json.dumps(sorted(keys)[-5000:], ensure_ascii=False), encoding="utf-8")
 
 
+
+def _signal_engine(signal: str) -> str:
+    lines = signal.splitlines()
+    first = lines[0].split("|", 1) if lines else ["", ""]
+    symbol = first[0].strip().upper()
+    if symbol in {"XAUUSDT", "PAXGUSDT"}:
+        return "gold"
+    setup = next(
+        (line.split(":", 1)[1].strip().upper() for line in lines[1:] if line.startswith("Setup:")),
+        "",
+    )
+    if setup.startswith("M5_") or "SUPER_RISKY" in setup:
+        return "super_risky"
+    return "crypto"
+
+
+def _approved_signals(
+    signals: list[str], *, crypto: bool, gold: bool, super_risky: bool
+) -> list[str]:
+    approved = {"crypto": crypto, "gold": gold, "super_risky": super_risky}
+    return [signal for signal in signals if approved[_signal_engine(signal)]]
+
+
 def _format_signal_message(signal: str) -> str:
     lines = signal.splitlines()
     first = lines[0].split("|", 1) if lines else ["UNKNOWN", "UNKNOWN"]
@@ -100,15 +123,12 @@ async def publish_once() -> int:
             return 0
 
         signals, _ = await _scan_market()
-        approved_signals = []
-        for signal in signals:
-            first = signal.splitlines()[0].split("|", 1) if signal.splitlines() else ["", ""]
-            symbol = first[0].strip().upper()
-            is_gold = symbol in {"XAUUSDT", "PAXGUSDT"}
-            if is_gold and gold_approved:
-                approved_signals.append(signal)
-            elif not is_gold and crypto_approved:
-                approved_signals.append(signal)
+        approved_signals = _approved_signals(
+            signals,
+            crypto=crypto_approved,
+            gold=gold_approved,
+            super_risky=super_risky_approved,
+        )
         seen = _load_state()
         for signal in approved_signals:
             key = signal_key(signal)
