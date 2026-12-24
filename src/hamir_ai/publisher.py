@@ -121,7 +121,15 @@ async def publish_once() -> int:
             log.info("All signal engines remain locked; informational news may still be sent")
             return 0
 
-        signals, _ = await _scan_market()
+        signals: list[str] = []
+        # Keep each release gate independent: an unapproved gold candidate
+        # must not hide an approved crypto candidate (or the reverse).
+        if crypto_approved:
+            crypto_signals, _ = await _scan_market(smart=True, engine="crypto")
+            signals.extend(crypto_signals)
+        if gold_approved:
+            gold_signals, _ = await _scan_market(smart=True, engine="gold")
+            signals.extend(gold_signals)
         approved_signals = _approved_signals(
             signals,
             crypto=crypto_approved,

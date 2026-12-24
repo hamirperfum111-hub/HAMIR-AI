@@ -19,7 +19,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes, orderbook_pressure, orderbook_is_fresh
-from hamir_ai.asset_selection import rank_contracts
+from hamir_ai.asset_selection import rank_contracts, rank_discovery_contracts
 from hamir_ai.strategy import evaluate_hsltc
 from hamir_ai.gold_strategy import evaluate_gold_15m
 from hamir_ai.paper_ledger import PaperLedger
@@ -230,7 +230,7 @@ def _scan_funnel_line(funnel: dict[str, int]) -> str:
     """Render deterministic scan-stage counts to explain where opportunities disappear."""
     order = (
         "contracts", "orderbooks_ok", "orderbook_errors", "spread_eligible",
-        "symbols_evaluated", "strategy_candidates", "strategy_rejections",
+        "history_ready", "symbols_evaluated", "strategy_candidates", "strategy_rejections",
         "stale_candles", "stale_final_orderbooks", "quote_refresh_failures", "quote_invalid",
         "wide_final_spread", "entry_rejections", "paper_records",
     )
@@ -256,7 +256,10 @@ def _universe_priority_line(ranked_priority) -> str:
     return "\nاولویت بررسی (کیفیت/Basis/دفتر سفارش): " + " | ".join(items)
 
 
-async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool = False) -> tuple[list[str], str]:
+async def _scan_market(
+    selected_symbols: list[str] | None = None, *, smart: bool = False,
+    engine: str | None = None,
+) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
         api_key=settings.t3_api_key,
@@ -265,13 +268,20 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     now = int(time.time())
     contracts = await client.get_contracts()
     funnel = {"contracts": len(contracts)}
+    if engine not in {None, "crypto", "gold"}:
+        raise ValueError("engine must be crypto, gold, or None")
     requested = normalize_requested_symbols(selected_symbols)
     missing_symbols: set[str] = set()
     if requested is not None:
         contracts = [c for c in contracts if c.market_symbol.upper() in requested]
+    if engine == "crypto":
+        contracts = [c for c in contracts if c.market_symbol not in {"XAUUSDT", "PAXGUSDT"}]
+    elif engine == "gold":
+        contracts = [c for c in contracts if c.market_symbol in {"XAUUSDT", "PAXGUSDT"}]
+    if requested is not None:
         missing_symbols = requested - {c.market_symbol.upper() for c in contracts}
-        if not contracts:
-            return [], "هیچ‌یک از نمادهای انتخاب‌شده در بازار فیوچرز قابل‌دسترسی نیستند."
+    if not contracts:
+        return [], "هیچ‌یک از نمادهای انتخاب‌شده در بازار فیوچرز قابل‌دسترسی نیستند."
     ranked = sorted(
         (c for c in contracts if c.target_volume and c.target_volume > 0),
         key=lambda c: c.target_volume or 0,
@@ -279,7 +289,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     )
     # Gold-linked instruments are a dedicated universe and must not disappear
     # merely because their reported volume ranks below crypto contracts.
-    gold_contracts = [c for c in contracts if c.market_symbol in {"XAUUSDT", "PAXGUSDT"}]
+    gold_contracts = [c for c in contracts if c.market_symbol in {"XAUUSDT", "PAXGUSDT"}] if engine != "crypto" else []
     liquid_by_symbol = {c.market_symbol: c for c in ([*ranked, *gold_contracts] if requested is not None else [*ranked[:MAX_SCAN_SYMBOLS], *gold_contracts])}
     liquid = list(liquid_by_symbol.values())
     if requested is not None:
@@ -316,10 +326,78 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
             require_two_sided_book=True,
         ),
     )[:MAX_SCAN_SYMBOLS]
-    # Cross-sectional quality score changes evaluation priority only. It never
-    # removes an otherwise eligible contract or alters signal-generation gates.
+    # Keep the two dedicated gold instruments in their own engine even when
+    # their turnover is below the crypto universe's top-60 cutoff.
+    selected_symbols = {item.market_symbol for item in selected}
+    for gold in valid:
+        if gold.market_symbol in {"XAUUSDT", "PAXGUSDT"} and gold.market_symbol not in selected_symbols:
+            if eligible_contracts(
+                [gold], ScannerConfig(max_spread_pct=settings.scanner_max_spread_pct, require_two_sided_book=True)
+            ):
+                selected.append(gold)
+                selected_symbols.add(gold.market_symbol)
+
+    # Reuse closed 15m/1h history for both discovery ranking and deep analysis.
+    # This avoids an additional history request per symbol.
+    history_cache: dict[str, tuple[list, list]] = {}
+
+    async def fetch_discovery_history(contract):
+        async with semaphore:
+            return await asyncio.gather(
+                client.get_candles(contract.market_symbol, "15", now - 15 * 60 * 260, now, 260),
+                client.get_candles(contract.market_symbol, "60", now - 60 * 60 * 260, now, 260),
+                return_exceptions=True,
+            )
+
+    history_results = await asyncio.gather(
+        *(fetch_discovery_history(contract) for contract in selected),
+        return_exceptions=True,
+    )
+    discovery_histories = {}
+    for contract, result in zip(selected, history_results):
+        if isinstance(result, Exception):
+            discovery_histories[contract.market_symbol] = (None, None)
+            log.warning("Discovery history failed for %s: %s", contract.market_symbol, result)
+            continue
+        c15_raw, c60_raw = result
+        if isinstance(c15_raw, Exception) or isinstance(c60_raw, Exception):
+            discovery_histories[contract.market_symbol] = (None, None)
+            log.warning("Discovery history incomplete for %s", contract.market_symbol)
+            continue
+        try:
+            c15_closed = client.closed_candles(c15_raw, "15", now)
+            c60_closed = client.closed_candles(c60_raw, "60", now)
+            client.validate_candle_series(c15_closed, "15", minimum=220)
+            client.validate_candle_series(c60_closed, "60", minimum=200)
+            history_cache[contract.market_symbol] = (c15_raw, c60_raw)
+            discovery_histories[contract.market_symbol] = (c15_closed, c60_closed)
+        except ValueError as exc:
+            discovery_histories[contract.market_symbol] = (None, None)
+            log.warning("Discovery history rejected for %s: %s", contract.market_symbol, exc)
+
+    # Keep execution-quality ranking visible as a separate diagnostic.
+    # Historical trend/relative-strength ranking controls analysis priority,
+    # never contract eligibility and never signal approval.
     ranked_priority = rank_contracts(selected)
-    selected = [item.contract for item in ranked_priority]
+    if engine == "gold":
+        # Gold keeps its dedicated engine; do not apply the crypto cross-section
+        # ranking to XAU/PAXG.
+        discovery_priority = []
+        selected = [
+            item.contract for item in ranked_priority
+            if item.contract.market_symbol in history_cache
+        ]
+    else:
+        discovery_priority = rank_discovery_contracts(selected, discovery_histories)
+        # A symbol without contiguous 15m/1h history cannot enter deep analysis.
+        # It remains visible in the discovery diagnostics with reduced coverage.
+        selected = [
+            item.contract for item in discovery_priority
+            if item.contract.market_symbol in history_cache
+        ]
+    funnel["history_ready"] = len(selected)
+    if smart:
+        selected = selected[:15]
     log.info(
         "Universe priority (shadow ranking, no exclusions): %s",
         ", ".join(
@@ -330,7 +408,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     selected_by_symbol = {c.market_symbol: c for c in selected}
     for gold in valid:
         if gold.market_symbol in {"XAUUSDT", "PAXGUSDT"}:
-            if gold not in selected_by_symbol.values() and eligible_contracts(
+            if gold not in selected_by_symbol.values() and gold.market_symbol in history_cache and eligible_contracts(
                 [gold], ScannerConfig(max_spread_pct=settings.scanner_max_spread_pct, require_two_sided_book=True)
             ):
                 selected_by_symbol[gold.market_symbol] = gold
@@ -354,16 +432,13 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
 
     async def evaluate(contract):
         async with semaphore:
-            c15_raw, c30_result, c60_raw = await asyncio.gather(
-                client.get_candles(contract.market_symbol, "15", now - 15 * 60 * 260, now, 260),
-                client.get_candles(contract.market_symbol, "30", now - 30 * 60 * 260, now, 260),
-                client.get_candles(contract.market_symbol, "60", now - 60 * 60 * 260, now, 260),
-                return_exceptions=True,
+            c30_result = await client.get_candles(
+                contract.market_symbol, "30", now - 30 * 60 * 260, now, 260
             )
-        if isinstance(c15_raw, Exception):
-            raise c15_raw
-        if isinstance(c60_raw, Exception):
-            raise c60_raw
+        cached_history = history_cache.get(contract.market_symbol)
+        if cached_history is None:
+            raise ValueError("15m/1h discovery history unavailable")
+        c15_raw, c60_raw = cached_history
         c15 = client.closed_candles(c15_raw, "15", now)
         c60 = client.closed_candles(c60_raw, "60", now)
         client.validate_candle_series(c15, "15", minimum=220)
@@ -476,7 +551,9 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
         if isinstance(item, str)
     ]
     if smart:
-        signals = signals[:5]
+        # Discovery order is the candidate priority. Return only the highest
+        # ranked symbol that also passes the full independent setup/entry checks.
+        signals = signals[:1]
     evaluation_failures = [
         (contract.market_symbol, str(result)[:180])
         for contract, result in zip(selected, results)
@@ -486,7 +563,7 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     for symbol, error in evaluation_failures:
         log.error("Market analysis failed for %s: %s", symbol, error)
     if smart and signals:
-        summary = "ستاپ‌های تأییدشده از میان نمادهای دارای کیفیت بازار بالاتر (حداکثر ۵ نماد؛ ترتیب بازار به معنی احتمال برد نیست):\n\n" + "\n\n".join(signals)
+        summary = "بهترین ارزِ واجد ستاپ از میان نامزدهای رتبه‌بندی‌شده (یک نتیجه؛ رتبه کشف به‌تنهایی سیگنال نیست):\n\n" + "\n\n".join(signals)
     elif not signals:
         summary = (
             f"اسکن {len(selected)} نماد واجد شرایط انجام شد؛ ستاپ تأییدشده‌ای وجود ندارد.\n"
@@ -502,6 +579,11 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
             f"{reason}={count}" for reason, count in top_reasons
         )
     summary += _universe_priority_line(ranked_priority)
+    if discovery_priority:
+        summary += "\nرتبه‌بندی کشف روند (امتیاز/جهت/پوشش): " + " | ".join(
+            f"{item.contract.market_symbol}:{item.score:.1f}/{item.direction}/{item.coverage:.0%}"
+            for item in discovery_priority[:10]
+        )
     summary += "\nمراحل اسکن: " + _scan_funnel_line(funnel)
     summary += (
         f"\n\nنمادهای بررسی‌شده: {len(selected)}"
@@ -629,7 +711,10 @@ async def _webapp_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             return
         await message.reply_text("درخواست اسکن از پنل دریافت شد؛ در حال بررسی بازار...")
         try:
-            _, summary = await _scan_market(symbols, smart=payload.get("mode") == "smart")
+            smart_scan = payload.get("mode") == "smart"
+            _, summary = await _scan_market(
+                symbols, smart=smart_scan, engine="crypto" if smart_scan else None
+            )
             await message.reply_text(summary[:4000])
         except Exception:
             log.exception("Telegram Mini App scan failed")

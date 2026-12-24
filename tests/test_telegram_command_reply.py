@@ -7,9 +7,10 @@ import hamir_ai.telegram_command_reply as reply
 
 def test_scan_command_sends_private_scan_summary(monkeypatch):
     sent = []
-    async def scan(selected_symbols=None, *, smart=False):
+    async def scan(selected_symbols=None, *, smart=False, engine=None):
         assert selected_symbols == ["BTCUSDT"]
         assert smart is True
+        assert engine == "crypto"
         return [], "scan summary"
     async def send(chat_id, message):
         sent.append((chat_id, message))
