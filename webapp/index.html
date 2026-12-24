@@ -167,7 +167,7 @@ function clearCoins(){selected.clear();renderCoins()}
 function selectAllVisible(){document.querySelectorAll('.coin').forEach(b=>selected.add(b.dataset.symbol));renderCoins()}
 function sendAction(action,extra={}){if(tg?.sendData){tg.sendData(JSON.stringify({action,...extra}));}else{toast('برای اجرای این عملیات، پنل را از داخل ربات تلگرام باز کن.');}}
 function requestScan(){const symbols=[...selected];if(symbols.length===0){toast('ابتدا حداقل یک نماد را انتخاب کن.');return}sendAction('scan',{symbols:symbols.map(s=>s+'USDT')});}
-function requestSmartScan(){sendAction('scan',{mode:'smart',symbols:[...selected].map(s=>s+'USDT')});toast('درخواست اسکن هوشمند ارسال می‌شود؛ انتخاب نهایی فقط بر اساس داده زنده موتور انجام می‌شود.')}
+function requestSmartScan(){sendAction('scan',{mode:'smart',symbols:[]});toast('درخواست انتخاب هوشمند از کل بازار ارسال می‌شود؛ انتخاب نهایی بر اساس داده زنده موتور انجام خواهد شد.')}
 function requestGoldScan(){sendAction('gold_scan');toast('درخواست اجرای موتور اختصاصی طلا و بررسی خبرها ارسال شد.')}
 function requestRiskScan(){sendAction('super_risky_scan');toast('موتور سوپرریسکی فعلاً در مرحله تحقیق و تست کاغذی است؛ هنوز سیگنال زنده صادر نمی‌کند.')}
 function openSupport(){if(tg?.openTelegramLink)tg.openTelegramLink('https://t.me/Hamir_Ai_signal');else toast('پشتیبانی: @Hamir_Ai_signal')}
