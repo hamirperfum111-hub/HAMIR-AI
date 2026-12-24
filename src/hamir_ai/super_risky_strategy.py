@@ -34,6 +34,8 @@ def _valid_5m(candles: list[Candle], minimum: int = 220) -> bool:
     times = [c.timestamp for c in candles]
     if times != sorted(times) or len(times) != len(set(times)):
         return False
+    if any(timestamp % 300 != 0 for timestamp in times):
+        return False
     if any(b - a != 300 for a, b in zip(times, times[1:])):
         return False
     for c in candles:
@@ -72,6 +74,7 @@ def _safe_leverage(
 def evaluate_super_risky_5m(
     candles_5m: list[Candle],
     *,
+    asof_timestamp: int,
     maintenance_margin_rate: float | None,
     round_trip_cost_bps: float,
     min_risk_reward: float = 1.0,
@@ -84,6 +87,9 @@ def evaluate_super_risky_5m(
     spread, drift, precision and order-book freshness checks.
     """
     if maintenance_margin_rate is None or not _valid_5m(candles_5m):
+        return None
+    candle_close_time = candles_5m[-1].timestamp + 300
+    if candle_close_time > asof_timestamp or asof_timestamp - candle_close_time > 300:
         return None
     if sweep_lookback < 5 or len(candles_5m) < max(220, sweep_lookback + 5):
         return None
