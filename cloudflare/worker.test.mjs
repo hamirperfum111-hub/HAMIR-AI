@@ -200,6 +200,31 @@ test("admin scan dispatches the GitHub workflow with the right chat and command"
   }
 });
 
+test("admin repeated Live Signal requests are rate-limited after one dispatch", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: options?.body ? JSON.parse(options.body) : null });
+    if (String(url).includes("api.github.com")) return new Response(null, { status: 204 });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const e = env();
+    for (const update_id of [121, 122]) {
+      const response = await worker.fetch(request({
+        update_id,
+        message: { from: { id: 12345 }, chat: { id: 777, type: "private" }, text: "/scan" },
+      }), e);
+      assert.equal(response.status, 200);
+    }
+    assert.equal(calls.filter(call => call.url.includes("api.github.com")).length, 1);
+    assert.equal(e.UPDATES.scanLimits.has("12345"), true);
+    assert.ok(calls.some(call => call.body?.text?.includes("برای جلوگیری از اجرای تکراری")));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("admin Mini App report action dispatches a report workflow", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
