@@ -141,7 +141,7 @@ def test_discovery_rank_uses_history_to_separate_uptrend_and_downtrend():
     assert by_symbol["UPUSDT"].direction == "LONG"
     assert by_symbol["DOWNUSDT"].direction == "SHORT"
     assert by_symbol["UPUSDT"].score > by_symbol["DOWNUSDT"].score
-    assert by_symbol["UPUSDT"].confidence == 1.0
+    assert by_symbol["UPUSDT"].coverage == 1.0
 
 
 def test_discovery_rank_keeps_missing_history_visible_with_lower_coverage():
