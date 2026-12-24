@@ -171,4 +171,4 @@ def test_discovery_ranking_is_not_a_signal_and_never_drops_contracts():
     assert {item.contract.market_symbol for item in ranked} == {
         item.market_symbol for item in contracts
     }
-    assert all(item.direction in {"LONG", "SHORT"} for item in ranked)
+    assert all(item.direction == "NEUTRAL" for item in ranked)
