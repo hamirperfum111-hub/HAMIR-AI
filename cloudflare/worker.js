@@ -182,7 +182,9 @@ async function handleMessage(env, message) {
     );
     return;
   }
-  if (command === "/status") {
+  if (command === "/whoami") {
+    await sendText(env, chatId, `شناسه تلگرام: ${userId}\\nدسترسی مدیر: ${isAdmin(userId, env) ? "فعال" : "غیرفعال"}\\nوضعیت: فقط‌خواندنی؛ بدون ارسال سفارش.`);
+  } else if (command === "/status") {
     await handleAction(env, chatId, userId, "status", message.chat.type);
   } else if (command === "/scan") {
     await handleAction(env, chatId, userId, "scan", message.chat.type);
