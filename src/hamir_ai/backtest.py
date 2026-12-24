@@ -1561,6 +1561,8 @@ async def run_live_historical_backtest() -> dict:
     research_5m_enabled = os.getenv("HAMIR_BACKTEST_5M_RESEARCH", "").strip().lower() in {"1", "true", "yes", "on"}
     all_trades: list[Trade] = []
     research_5m_trades: list[Trade] = []
+    research_5m_baseline_trades: list[Trade] = []
+    research_5m_symbols: list[str] = []
     research_gold_trades: list[Trade] = []
     research_structure_trades: list[Trade] = []
     research_range_rejection_trades: list[Trade] = []
@@ -1660,6 +1662,15 @@ async def run_live_historical_backtest() -> dict:
         range_rejection_diagnostics_by_symbol[symbol] = range_rejections
         rejection_diagnostics_by_symbol[symbol] = symbol_rejections
         if research_5m_enabled and "5" in histories:
+            # Compare the 5m research against HSLTC on the exact same 60-day
+            # window and symbol set, not against the 90/120-day baseline.
+            research_5m_symbols.append(symbol)
+            research_5m_baseline_trades.extend(simulate_symbol(
+                symbol,
+                histories["15"][-60 * 96:],
+                histories["30"][-60 * 48:],
+                histories["60"][-60 * 24:],
+            ))
             research_5m_trades.extend(simulate_5m_research(
                 symbol, histories["5"], histories["15"], histories["30"], histories["60"]
             ))
@@ -1826,6 +1837,12 @@ async def run_live_historical_backtest() -> dict:
                 "historical spread and funding are not modeled; live spread must be checked separately",
                 "this research branch does not publish signals or place orders"
             ],
+            "symbols_with_5m_history": research_5m_symbols,
+            "same_window_60d_comparison": {
+                "baseline_hsltc_15m_30m": metrics(research_5m_baseline_trades),
+                "five_minute_impulse": metrics(research_5m_trades),
+                "note": "Both strategies cover the same symbols with available 5m history and the same final 60 calendar days."
+            },
             "metrics": metrics(research_5m_trades),
             "trades": [asdict(t) for t in research_5m_trades],
         },
