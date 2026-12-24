@@ -1,0 +1,32 @@
+# Super-Risky Scalper — Research Specification v1
+
+Status: research-only; paper evaluation only; not connected to the live publisher.
+Venue: TheTrueTrade only. No cross-venue candles, quotes, fees, funding or fills.
+Purpose: a separate 5m execution strategy for short-lived impulse/reversal trades. It is not HSLTC-1.0 and is not the gold engine.
+
+## Design principles
+
+- 5m is the execution and trigger timeframe. 15m is optional local context. 1h direction is descriptive only and is never a mandatory veto: a valid local reversal can trade against a 1h trend if the 5m structure actually turns.
+- EMA200 has one role: classify the local 5m price regime and identify reclaim/rejection. It is not one vote among many indicators.
+- No RSI/MACD/ADX/VWAP/Bollinger stack. Use only EMA200, ATR(14) for scale/stop buffer, a recent liquidity sweep, and a two-bar micro-structure break.
+- Long: sweep below the prior 12 completed 5m lows and close back above the swept level; then a bullish close reclaims EMA200 (or holds above it) and closes above the preceding two-bar micro high.
+- Short: symmetric sweep above prior 12 highs, close back below, bearish close rejects EMA200 (or remains below), and closes below preceding two-bar micro low.
+- All candles must be closed, chronological, continuous 5m bars. Entry reference is the signal close only for research; live/paper entry must refresh same-venue bid/ask and apply spread, slippage and drift checks.
+- One structural stop beyond the sweep extreme plus ATR buffer. One target at the nearest opposing local liquidity level. Reject if target is not beyond entry or does not provide at least 1.0R before costs.
+- Maximum holding period: three 5m bars, then time exit. No trailing or partial target in v1.
+- Leverage selection is conditional, never hard-coded. Only consider 30x–50x when exchange-specific maintenance-margin rate and actual fee/slippage budget are known. Require stop distance plus round-trip friction to fit within at most half the estimated liquidation headroom at the selected leverage. If no leverage in 30–50 satisfies the inequality, do not issue a candidate. The exchange's official liquidation formula and risk tier supersede this conservative approximation; paper/live integration must use the exact venue contract data.
+- The desired 12–25% margin ROI is a reporting band, not a fixed price target. The target is structural; estimated ROI = net price return × leverage, and a setup is rejected if the structural target cannot support the chosen risk/reward after costs. Never stretch a target to hit the ROI band.
+- Signal TTL is short: refresh quote at issue time; cancel if the entry has moved more than 0.15R, book is stale/crossed, spread is too wide, or the signal is older than one 5m bar.
+- One open paper position per symbol/strategy; no duplicate signals while one is active. No order placement endpoints.
+
+## Required tests before any release
+
+1. Synthetic deterministic unit tests: long/short sweep, EMA200 reclaim/rejection, opposing 1h context not supplied as a veto, stale/gapped/unfinished input rejection, no target / poor R rejection, leverage headroom rejection, leverage cap and single target.
+2. Historical TheTrueTrade 5m backtest with point-in-time closed candles, next executable quote, actual symbol tick/lot sizes, bid/ask spread, fees, adverse slippage and funding when verified.
+3. Conservative intrabar ordering (stop first if both stop and target touched), gap-through-stop modeling, censored incomplete windows, no overlapping positions.
+4. Chronological walk-forward folds and a final untouched holdout; block-bootstrap confidence interval; symbol/time-of-day/regime breakdown; friction stress.
+5. Forward paper trial on TheTrueTrade before channel publishing. No profitability claim from unit tests or synthetic examples.
+
+## Release gate
+
+Research-only until at least 100 completed non-overlapping OOS trades, three chronological folds with >=25 trades each, positive net expectancy after all venue costs, PF >1.20, positive expectancy in >=2/3 folds, 95% block-bootstrap lower bound >0, positive under +25% friction stress, and successful prospective paper validation. If data or venue margin tiers are incomplete, leverage recommendations and publishing remain disabled.
