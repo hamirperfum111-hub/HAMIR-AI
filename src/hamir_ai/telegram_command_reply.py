@@ -3,12 +3,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
+from datetime import datetime, timezone
 
 import httpx
 
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.telegram_bot import _paper_report_text, _scan_market
+
+log = logging.getLogger("hamir_ai.telegram_command_reply")
 
 
 async def _send(chat_id: str, text: str) -> None:
@@ -28,6 +32,9 @@ async def _send(chat_id: str, text: str) -> None:
         result = response.json()
         if not result.get("ok"):
             raise RuntimeError(f"Telegram sendMessage failed: {result.get('description', 'unknown error')}")
+        message_id = result.get("result", {}).get("message_id")
+        log.info("Telegram final reply delivered: chat_id=%s message_id=%s chars=%s",
+                 chat_id, message_id, len(text))
 
 
 async def main() -> None:
@@ -37,6 +44,7 @@ async def main() -> None:
         raise ValueError("TELEGRAM_CHAT_ID and a supported TELEGRAM_COMMAND are required")
 
     if command in {"scan", "gold_scan"}:
+        started = datetime.now(timezone.utc)
         try:
             raw_symbols = os.environ.get("TELEGRAM_SELECTED_SYMBOLS", "[]")
             try:
@@ -46,20 +54,32 @@ async def main() -> None:
             if not isinstance(selected_symbols, list):
                 raise ValueError("TELEGRAM_SELECTED_SYMBOLS must be a JSON array")
             smart_scan = os.environ.get("TELEGRAM_SCAN_MODE", "manual").strip().lower() == "smart"
-            _, message = await _scan_market(
+            signals, summary = await _scan_market(
                 selected_symbols or None, smart=smart_scan,
                 engine="gold" if command == "gold_scan" else "crypto" if smart_scan else None,
             )
+            elapsed = (datetime.now(timezone.utc) - started).total_seconds()
+            mode_label = "هوشمند" if smart_scan else "انتخاب نماد"
+            engine_label = "طلا" if command == "gold_scan" else "کریپتو"
+            message = (
+                f"📡 نتیجه نهایی اسکن Hamir Sniper | {engine_label}\n"
+                f"حالت: {mode_label} | زمان اجرا: {elapsed:.1f} ثانیه UTC\n"
+                f"سیگنال معتبر: {len(signals)}\n\n{summary}"
+            )
+            log.info("Scan completed: command=%s mode=%s signals=%s elapsed=%.1fs summary=%s",
+                     command, mode_label, len(signals), elapsed, summary[:1200])
         except Exception:
-            message = ("اسکن اختصاصی طلا ناموفق بود؛ داده بازار یا تقویم خبری در دسترس نبود. هیچ سفارشی ارسال نشده است."
+            log.exception("Telegram requested market scan failed: command=%s", command)
+            message = ("❌ نتیجه نهایی: اسکن اختصاصی طلا ناموفق بود؛ دریافت داده بازار یا تقویم خبری با خطا روبه‌رو شد. هیچ سفارش واقعی ارسال نشده است."
                        if command == "gold_scan" else
-                       "اسکن ناموفق بود؛ اتصال یا داده‌های بازار در این اجرا در دسترس نبود. هیچ سفارشی ارسال نشده است.")
+                       "❌ نتیجه نهایی: اسکن ناموفق بود؛ اتصال یا داده‌های بازار در این اجرا با خطا روبه‌رو شد. هیچ سفارش واقعی ارسال نشده است.")
     else:
         db_path = os.environ.get("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3")
         try:
             message = _paper_report_text(PaperLedger(db_path).report())
         except Exception:
-            message = "تهیه گزارش معاملات آزمایشی در این اجرا ناموفق بود. هیچ سفارشی ارسال نشده است."
+            log.exception("Telegram paper report generation failed")
+            message = "❌ تهیه گزارش معاملات آزمایشی ناموفق بود. هیچ سفارش واقعی ارسال نشده است."
 
     await _send(chat_id, message)
 
