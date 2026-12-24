@@ -61,3 +61,18 @@ CREATE TABLE IF NOT EXISTS panel_scan_limits (
   user_id TEXT PRIMARY KEY,
   last_scan_at INTEGER NOT NULL
 );
+
+
+CREATE TABLE IF NOT EXISTS panel_scan_requests (
+  request_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  command TEXT NOT NULL CHECK(command IN ('scan','gold_scan')),
+  status TEXT NOT NULL CHECK(status IN ('queued','completed','failed')),
+  summary TEXT,
+  signals_json TEXT,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  completed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_panel_scan_requests_user_created
+  ON panel_scan_requests(user_id, created_at DESC);
