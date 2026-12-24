@@ -45,7 +45,7 @@ async function dispatchWorkflow(env, chatId, command, inputs = {}) {
     },
     body: JSON.stringify({
       ref: "main",
-      inputs: { chat_id: String(chatId), command, selected_symbols: JSON.stringify(inputs.symbols || []), scan_mode: inputs.mode === "smart" ? "smart" : "manual" },
+      inputs: { chat_id: String(chatId), command, selected_symbols: JSON.stringify(inputs.symbols || []), scan_mode: inputs.mode === "smart" ? "smart" : "manual", request_id: String(inputs.requestId || "") },
     }),
   });
   if (response.status !== 204) {
@@ -297,6 +297,59 @@ async function verifyTelegramInitData(initData, botToken) {
 
 async function handlePanelApi(request, env, url) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: panelHeaders() });
+  if (url.pathname === "/api/scan" && request.method === "POST") {
+    const authorization = request.headers.get("Authorization") || "";
+    const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
+    if (!(await verifyTelegramInitData(initData, env.TELEGRAM_BOT_TOKEN))) return panelJson({ ok: false, error: "telegram_auth_required" }, 401);
+    const user = telegramUserFromInitData(initData);
+    if (!user?.id) return panelJson({ ok: false, error: "telegram_user_required" }, 401);
+    const blocked = await env.UPDATES.prepare("SELECT blocked FROM panel_users WHERE user_id=?").bind(String(user.id)).first();
+    if (blocked?.blocked) return panelJson({ ok: false, error: "user_blocked" }, 403);
+    let payload;
+    try { payload = await request.json(); } catch { return panelJson({ ok: false, error: "invalid_json" }, 400); }
+    const command = payload?.command === "gold_scan" ? "gold_scan" : "scan";
+    const mode = payload?.mode === "smart" ? "smart" : "manual";
+    const symbols = command === "gold_scan" ? ["XAUUSDT", "PAXGUSDT"] : payload?.symbols;
+    if (!Array.isArray(symbols) || symbols.length > 60 || symbols.some(s => typeof s !== "string" || !/^[A-Z0-9]{2,24}USDT$/.test(s))) return panelJson({ ok: false, error: "invalid_symbols" }, 400);
+    const previous = await env.UPDATES.prepare("SELECT last_scan_at FROM panel_scan_limits WHERE user_id=?").bind(String(user.id)).first();
+    const last = Number(previous?.last_scan_at || 0);
+    if (last && Date.now() - last < 5 * 60 * 1000) return panelJson({ ok: false, error: "scan_cooldown", retry_after: Math.ceil((5 * 60 * 1000 - (Date.now() - last))/1000) }, 429);
+    const requestId = crypto.randomUUID();
+    await env.UPDATES.prepare("INSERT INTO panel_scan_requests (request_id,user_id,command,status,created_at) VALUES (?,?,?,'queued',?)")
+      .bind(requestId, String(user.id), command, Date.now()).run();
+    try {
+      await dispatchWorkflow(env, "", command, { symbols, mode, requestId });
+      await env.UPDATES.prepare("INSERT INTO panel_scan_limits (user_id,last_scan_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET last_scan_at=excluded.last_scan_at")
+        .bind(String(user.id), Date.now()).run();
+      return panelJson({ ok: true, request_id: requestId, status: "queued" }, 202);
+    } catch (error) {
+      await env.UPDATES.prepare("UPDATE panel_scan_requests SET status='failed',error=?,completed_at=? WHERE request_id=?")
+        .bind(String(error?.message || error).slice(0,300), Date.now(), requestId).run();
+      return panelJson({ ok: false, error: "dispatch_failed" }, 502);
+    }
+  }
+  if (url.pathname === "/api/scan-result" && request.method === "GET") {
+    const authorization = request.headers.get("Authorization") || "";
+    const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
+    if (!(await verifyTelegramInitData(initData, env.TELEGRAM_BOT_TOKEN))) return panelJson({ ok: false, error: "telegram_auth_required" }, 401);
+    const user = telegramUserFromInitData(initData);
+    const requestId = String(url.searchParams.get("request_id") || "");
+    if (!/^[0-9a-f-]{36}$/i.test(requestId)) return panelJson({ ok: false, error: "invalid_request_id" }, 400);
+    const row = await env.UPDATES.prepare("SELECT request_id,status,summary,signals_json,error,created_at,completed_at FROM panel_scan_requests WHERE request_id=? AND user_id=?")
+      .bind(requestId, String(user.id)).first();
+    if (!row) return panelJson({ ok: false, error: "request_not_found" }, 404);
+    return panelJson({ ok: true, request: row });
+  }
+  if (url.pathname === "/internal/scan-result" && request.method === "POST") {
+    const expected = String(env.WEBHOOK_SECRET || "");
+    if (!expected || request.headers.get("X-Hamir-Internal-Token") !== expected) return panelJson({ ok: false, error: "unauthorized" }, 401);
+    let payload;
+    try { payload = await request.json(); } catch { return panelJson({ ok: false, error: "invalid_json" }, 400); }
+    if (typeof payload?.request_id !== "string" || !["completed","failed"].includes(payload.status)) return panelJson({ ok: false, error: "invalid_result" }, 400);
+    const result = await env.UPDATES.prepare("UPDATE panel_scan_requests SET status=?,summary=?,signals_json=?,error=?,completed_at=? WHERE request_id=?")
+      .bind(payload.status, String(payload.summary || "").slice(0,12000), JSON.stringify(Array.isArray(payload.signals) ? payload.signals.slice(0,20) : []), payload.error ? String(payload.error).slice(0,300) : null, Date.now(), payload.request_id).run();
+    return panelJson({ ok: true, updated: Number(result.meta?.changes || 0) });
+  }
   if (url.pathname === "/internal/paper-ledger" && request.method === "GET") {
     const expected = String(env.WEBHOOK_SECRET || "");
     const supplied = request.headers.get("X-Hamir-Internal-Token") || "";
