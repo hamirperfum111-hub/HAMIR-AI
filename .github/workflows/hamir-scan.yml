@@ -139,7 +139,7 @@ jobs:
           test -f published_gold_news.json || echo '[]' > published_gold_news.json
 
       - name: Restore signal deduplication state
-        if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '' && inputs.request_id == ''))
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -209,7 +209,7 @@ jobs:
 
       - name: Publish official gold news independently
         # Also exercise initial enablement on deployments; persistent deduplication prevents repeat posts.
-        if: always() && steps.channel_posting.outputs.ready == 'true' && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
+        if: always() && steps.channel_posting.outputs.ready == 'true' && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '' && inputs.request_id == ''))
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
@@ -275,7 +275,7 @@ jobs:
           retention-days: 30
 
       - name: Save signal deduplication state
-        if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '' && inputs.request_id == ''))
         uses: actions/cache/save@v4
         with:
           path: |
