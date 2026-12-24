@@ -81,6 +81,7 @@ def test_candidate_rejects_unfinished_or_stale_signal_candle():
         candles,
         asof_timestamp=candles[-1].timestamp + 601,
         maintenance_margin_rate=0.005,
+        contract_max_leverage=50,
         round_trip_cost_bps=10,
     ) is None
 
