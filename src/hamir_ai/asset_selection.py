@@ -253,12 +253,24 @@ def rank_discovery_contracts(
         trend_long = None if trend is None else (100.0 * max(0.0, trend))
         trend_short = None if trend is None else (100.0 * max(0.0, -trend))
         quality_score = quality[contract.market_symbol].score
-        if trend is None and return_6h is None and impulse_15m_value is None:
+        if (
+            trend is None or abs(trend) < 1e-12
+        ) and (
+            return_6h is None or abs(return_6h) < 1e-12
+        ) and (
+            impulse_15m_value is None or abs(impulse_15m_value) < 1e-12
+        ):
             ranked.append(DiscoveryRankedContract(
                 contract=contract,
                 score=round(50.0 * 0.75 + quality_score * 0.25, 2),
                 direction="NEUTRAL",
-                coverage=0.25,
+                coverage=round(
+                    0.25
+                    + (0.25 if return_6h is not None else 0.0)
+                    + (0.20 if impulse_15m_value is not None else 0.0)
+                    + (0.30 if trend is not None else 0.0),
+                    3,
+                ),
                 components={
                     "trend_persistence": None,
                     "relative_strength_6h": None,
