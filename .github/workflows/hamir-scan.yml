@@ -33,6 +33,10 @@ on:
         options:
           - manual
           - smart
+      request_id:
+        description: "Authenticated Mini App request correlation ID"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -96,7 +100,7 @@ jobs:
         run: python -m hamir_ai.xrp_live_probe
 
       - name: Run forward paper monitor (no publishing)
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '')
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '' && inputs.request_id == '')
         env:
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
           T3_API_KEY: ${{ secrets.T3_API_KEY }}
@@ -109,13 +113,16 @@ jobs:
         run: python -m hamir_ai.paper_monitor
 
       - name: Reply to Telegram admin command
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.chat_id != ''
+        if: always() && github.event_name == 'workflow_dispatch' && (inputs.chat_id != '' || inputs.request_id != '')
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ inputs.chat_id }}
           TELEGRAM_COMMAND: ${{ inputs.command }}
           TELEGRAM_SELECTED_SYMBOLS: ${{ inputs.selected_symbols }}
           TELEGRAM_SCAN_MODE: ${{ inputs.scan_mode }}
+          TELEGRAM_PANEL_REQUEST_ID: ${{ inputs.request_id }}
+          TELEGRAM_PANEL_API_URL: https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
           T3_API_KEY: ${{ secrets.T3_API_KEY }}
           T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
@@ -126,7 +133,7 @@ jobs:
         run: python -m hamir_ai.telegram_command_reply
 
       - name: Initialize signal state file
-        if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '' && inputs.request_id == ''))
         run: |
           test -f published_signals.json || echo '[]' > published_signals.json
           test -f published_gold_news.json || echo '[]' > published_gold_news.json
@@ -216,7 +223,7 @@ jobs:
           fi
 
       - name: Publish approved signals to Telegram channel
-        if: steps.channel_posting.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == ''))
+        if: steps.channel_posting.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '' && inputs.request_id == ''))
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
@@ -237,7 +244,7 @@ jobs:
           fi
 
       - name: Checkpoint SQLite paper ledger
-        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.request_id == ''))
         run: |
           if [ -f data/hamir_paper.sqlite3 ]; then
             python -c "import sqlite3; db=sqlite3.connect('data/hamir_paper.sqlite3'); db.execute('PRAGMA wal_checkpoint(TRUNCATE)'); db.close()"
