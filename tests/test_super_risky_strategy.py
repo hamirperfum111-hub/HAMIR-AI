@@ -114,3 +114,35 @@ def test_local_long_reversal_is_allowed_below_ema200():
     assert candidate is not None
     assert candidate.side == "LONG"
     assert any("price closed below" in reason for reason in candidate.reasons)
+
+def test_super_risky_backtest_uses_one_target_and_three_bar_horizon():
+    from hamir_ai.backtest import simulate_super_risky_5m, super_risky_metrics
+
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(224)
+    ]
+    candles[206] = candles[206].model_copy(update={"high": 102.5})
+    candles[218] = candles[218].model_copy(update={"high": 100.2})
+    candles[219] = candles[219].model_copy(update={"high": 100.2})
+    candles[220] = Candle(
+        timestamp=candles[220].timestamp,
+        open=100.1, high=100.8, low=99.79, close=100.5, volume=200,
+    )
+    for index in (221, 222, 223):
+        candles[index] = Candle(
+            timestamp=candles[index].timestamp,
+            open=100.5, high=102.6, low=100.4, close=102.0, volume=200,
+        )
+    trades = simulate_super_risky_5m("BTCUSDT", candles)
+    assert len(trades) == 1
+    trade = trades[0]
+    assert trade.setup_type == "M5_EMA200_SWEEP_RECLAIM"
+    assert trade.timeframe == "5m"
+    assert trade.tp1 == trade.tp2 == trade.tp3
+    assert trade.tp1_outcome == "TP"
+    assert trade.bars_to_exit == 1
+    assert 30 <= trade.leverage <= 50
+    report = super_risky_metrics(trades)
+    assert report["single_target_outcomes"]["TP"] == 1
+    assert report["signals_in_requested_12_to_25pct_margin_roi_band"] in (0, 1)
