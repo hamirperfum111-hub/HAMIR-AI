@@ -19,6 +19,7 @@ from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
 from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, evaluate_modular_research, evaluate_regime_router_research, _directional_bias, _valid_series
+from hamir_ai.gold_strategy import evaluate_gold_15m
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 
@@ -1560,6 +1561,7 @@ async def run_live_historical_backtest() -> dict:
     research_5m_enabled = os.getenv("HAMIR_BACKTEST_5M_RESEARCH", "").strip().lower() in {"1", "true", "yes", "on"}
     all_trades: list[Trade] = []
     research_5m_trades: list[Trade] = []
+    research_gold_trades: list[Trade] = []
     research_structure_trades: list[Trade] = []
     research_range_rejection_trades: list[Trade] = []
     research_hsltc_relaxed_trades: list[Trade] = []
@@ -1600,6 +1602,11 @@ async def run_live_historical_backtest() -> dict:
                 research_5m_error = str(exc)[:300]
         return symbol, histories, None, research_5m_error
 
+    def gold_backtest_evaluator(c15, _c30, c60, diagnostics=None, _prevalidated=False):
+        # The point-in-time macro calendar is not archived in this backtest;
+        # evaluate the gold price-action engine separately and report this limit.
+        return evaluate_gold_15m(c15, c60)
+
     loaded_results = await asyncio.gather(
         *(load_symbol_history(contract) for contract in candidates)
     )
@@ -1618,6 +1625,11 @@ async def run_live_historical_backtest() -> dict:
             }
             for key, value in histories.items()
         }
+        if _asset_group(symbol) == "GOLD":
+            research_gold_trades.extend(simulate_symbol(
+                symbol, histories["15"], histories["30"], histories["60"],
+                strategy_evaluator=gold_backtest_evaluator,
+            ))
         symbol_rejections: dict[str, int] = {}
         all_trades.extend(simulate_symbol(
             symbol, histories["15"], histories["30"], histories["60"],
@@ -1778,6 +1790,22 @@ async def run_live_historical_backtest() -> dict:
             },
             "metrics": metrics(research_range_rejection_trades),
             "trades": [asdict(t) for t in research_range_rejection_trades],
+        },
+        "research_gold_15m": {
+            "enabled": True,
+            "status": "research_only_separate_from_crypto_hsltc",
+            "strategy": "GOLD_15M_SWEEP_RECLAIM",
+            "max_holding_bars": 4,
+            "fee_bps_per_side": 6,
+            "slippage_bps_per_side": 3,
+            "limitations": [
+                "point-in-time macro news calendar is not archived or applied to historical entries",
+                "historical spread and funding are not modeled; live spread must be checked separately",
+                "results are technical-engine research only and do not approve live gold signals"
+            ],
+            "metrics": metrics(research_gold_trades),
+            "by_symbol": _group_metrics(research_gold_trades, "symbol"),
+            "trades": [asdict(t) for t in research_gold_trades],
         },
         "research_5m": {
             "status": "research_only_not_used_for_live_signals" if research_5m_enabled else "disabled_by_default_enable_with_HAMIR_BACKTEST_5M_RESEARCH=true",
