@@ -278,9 +278,10 @@ async def _scan_market(
         contracts = [c for c in contracts if c.market_symbol not in {"XAUUSDT", "PAXGUSDT"}]
     elif engine == "gold":
         contracts = [c for c in contracts if c.market_symbol in {"XAUUSDT", "PAXGUSDT"}]
+    if requested is not None:
         missing_symbols = requested - {c.market_symbol.upper() for c in contracts}
-        if not contracts:
-            return [], "هیچ‌یک از نمادهای انتخاب‌شده در بازار فیوچرز قابل‌دسترسی نیستند."
+    if not contracts:
+        return [], "هیچ‌یک از نمادهای انتخاب‌شده در بازار فیوچرز قابل‌دسترسی نیستند."
     ranked = sorted(
         (c for c in contracts if c.target_volume and c.target_volume > 0),
         key=lambda c: c.target_volume or 0,
