@@ -21,6 +21,7 @@ from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes, orderbook_pressure, orderbook_is_fresh
 from hamir_ai.asset_selection import rank_contracts
 from hamir_ai.strategy import evaluate_hsltc
+from hamir_ai.gold_strategy import evaluate_gold_15m
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
 from hamir_ai.gold_macro import assess_gold_macro, fetch_gold_calendar
@@ -359,7 +360,9 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
             if macro.status not in {"NO_FRESH_HIGH_IMPACT_RELEASE", "NEWS_AND_PRICE_CONFIRMED", "NO_MEASURABLE_SURPRISE"}:
                 rejection_counts[f"GOLD_{macro.status}"] = rejection_counts.get(f"GOLD_{macro.status}", 0) + 1
                 return None
-        candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
+        # Gold uses its own 15m sweep/reclaim engine; crypto HSLTC rules are never reused.
+        candidate = (evaluate_gold_15m(c15, c60) if is_gold
+                     else evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics))
         if candidate is None:
             funnel["strategy_rejections"] = funnel.get("strategy_rejections", 0) + 1
             _record_rejection_counts(rejection_counts, diagnostics)
@@ -582,13 +585,31 @@ async def _webapp_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     elif action == "report":
         await _report(update, context)
     elif action == "scan":
+        symbols = payload.get("symbols")
+        if symbols is not None and (not isinstance(symbols, list) or not all(isinstance(x, str) for x in symbols)):
+            await message.reply_text("فهرست نمادهای پنل معتبر نیست.")
+            return
         await message.reply_text("درخواست اسکن از پنل دریافت شد؛ در حال بررسی بازار...")
         try:
-            _, summary = await _scan_market()
+            _, summary = await _scan_market(symbols, smart=payload.get("mode") == "smart")
             await message.reply_text(summary[:4000])
         except Exception:
             log.exception("Telegram Mini App scan failed")
             await message.reply_text("اسکن ناموفق بود؛ داده صرافی یا اتصال را بررسی کنید.")
+    elif action == "gold_scan":
+        await message.reply_text("موتور اختصاصی طلا و بررسی خبرهای اقتصادی در حال اجراست...")
+        try:
+            _, summary = await _scan_market(["XAUUSDT", "PAXGUSDT"])
+            await message.reply_text(summary[:4000])
+        except Exception:
+            log.exception("Telegram Mini App gold scan failed")
+            await message.reply_text("اسکن طلا ناموفق بود؛ اتصال داده یا تقویم خبری را بررسی کنید.")
+    elif action == "super_risky_scan":
+        await message.reply_text(
+            "موتور سوپرریسکی در حال حاضر فقط در مرحله تحقیق و تست کاغذی است؛ "
+            "تا تکمیل داده ۵دقیقه‌ای، تأیید مارجین نگهداری صرافی و بک‌تست مستقل، "
+            "سیگنال یا لوریج ۳۰ تا ۵۰ صادر نمی‌کند."
+        )
     else:
         await message.reply_text("این عملیات در نسخه فعلی پنل پشتیبانی نمی‌شود.")
 
