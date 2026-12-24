@@ -23,7 +23,11 @@ def test_scan_command_sends_private_scan_summary(monkeypatch):
 
     asyncio.run(reply.main())
 
-    assert sent == [("777", "scan summary")]
+    assert len(sent) == 1
+    assert sent[0][0] == "777"
+    assert "📡 نتیجه نهایی اسکن Hamir Sniper" in sent[0][1]
+    assert "سیگنال معتبر: 0" in sent[0][1]
+    assert "scan summary" in sent[0][1]
 
 
 def test_report_command_sends_paper_ledger_report(monkeypatch):
