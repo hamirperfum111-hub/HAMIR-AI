@@ -230,7 +230,7 @@ def _scan_funnel_line(funnel: dict[str, int]) -> str:
     """Render deterministic scan-stage counts to explain where opportunities disappear."""
     order = (
         "contracts", "orderbooks_ok", "orderbook_errors", "spread_eligible",
-        "symbols_evaluated", "strategy_candidates", "strategy_rejections",
+        "history_ready", "symbols_evaluated", "strategy_candidates", "strategy_rejections",
         "stale_candles", "stale_final_orderbooks", "quote_refresh_failures", "quote_invalid",
         "wide_final_spread", "entry_rejections", "paper_records",
     )
@@ -360,7 +360,13 @@ async def _scan_market(selected_symbols: list[str] | None = None, *, smart: bool
     # never contract eligibility and never signal approval.
     ranked_priority = rank_contracts(selected)
     discovery_priority = rank_discovery_contracts(selected, discovery_histories)
-    selected = [item.contract for item in discovery_priority]
+    # A symbol without contiguous 15m/1h history cannot enter deep analysis.
+    # It remains visible in the discovery diagnostics with reduced coverage.
+    selected = [
+        item.contract for item in discovery_priority
+        if item.contract.market_symbol in history_cache
+    ]
+    funnel["history_ready"] = len(selected)
     if smart:
         selected = selected[:15]
     log.info(
