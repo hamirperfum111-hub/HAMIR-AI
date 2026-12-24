@@ -81,6 +81,39 @@ def _strategy_approved() -> bool:
     """Separate release gate; defaults closed even if channel publishing is enabled."""
     return os.getenv("TELEGRAM_STRATEGY_APPROVED", "false").strip().lower() == "true"
 
+def _gold_strategy_approved() -> bool:
+    return os.getenv("TELEGRAM_GOLD_STRATEGY_APPROVED", "false").strip().lower() == "true"
+
+
+def _signal_engine(signal: str) -> str:
+    lines = signal.splitlines()
+    first = lines[0].split("|", 1) if lines else ["", ""]
+    symbol = first[0].strip().upper()
+    if symbol in {"XAUUSDT", "PAXGUSDT"}:
+        return "gold"
+    setup = next(
+        (line.split(":", 1)[1].strip().upper() for line in lines[1:] if line.startswith("Setup:")),
+        "",
+    )
+    if setup.startswith("M5_") or "SUPER_RISKY" in setup:
+        return "super_risky"
+    return "crypto"
+
+
+def _channel_signal_approved(signal: str) -> bool:
+    engine = _signal_engine(signal)
+    if engine == "gold":
+        return _gold_strategy_approved()
+    if engine == "super_risky":
+        return os.getenv("TELEGRAM_SUPER_RISKY_APPROVED", "false").strip().lower() == "true"
+    return _strategy_approved()
+
+
+def _channel_publishing_enabled() -> bool:
+    return settings.telegram_publish_enabled and (
+        _strategy_approved() or _gold_strategy_approved()
+    )
+
 
 def _admin_ids() -> set[int]:
     result: set[int] = set()
@@ -130,7 +163,7 @@ async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def _status_text() -> str:
-    channel_ready = settings.telegram_publish_enabled and _strategy_approved()
+    channel_ready = _channel_publishing_enabled()
     channel_text = "فعال (پس از تأیید موتور)" if channel_ready else "قفل ایمنی؛ در انتظار اعتبارسنجی"
     return (
         "وضعیت Hamir Sniper\n"
@@ -653,14 +686,16 @@ def _format_channel_signal(signal: str) -> str:
 
 async def _channel_publisher(app: Application) -> None:
     """Periodic publisher; disabled by default and deduplicated per closed 15m bar."""
-    if not settings.telegram_publish_enabled or not settings.telegram_channel_id or not _strategy_approved():
-        log.warning("Telegram channel publishing locked: publish flag, channel ID, and strategy approval are all required")
+    if not _channel_publishing_enabled() or not settings.telegram_channel_id:
+        log.warning("Telegram channel publishing locked: master flag, channel ID, and at least one approved engine are required")
         return
     log.info("Telegram channel publisher started")
     while True:
         try:
             signals, _ = await _scan_market()
             for signal in signals:
+                if not _channel_signal_approved(signal):
+                    continue
                 lines = signal.splitlines()
                 symbol_side = lines[0].strip() if lines else signal[:80]
                 candle_line = next((line for line in lines if line.startswith("Signal candle:")), "")
@@ -685,10 +720,10 @@ async def _channel_publisher(app: Application) -> None:
 
 async def _post_init(app: Application) -> None:
     global _publisher_task
-    if settings.telegram_publish_enabled and settings.telegram_channel_id and _strategy_approved():
+    if _channel_publishing_enabled() and settings.telegram_channel_id:
         _publisher_task = asyncio.create_task(_channel_publisher(app))
     else:
-        log.info("Channel publisher remains locked; requires publish flag, channel ID, and TELEGRAM_STRATEGY_APPROVED=true")
+        log.info("Channel publisher remains locked; requires master flag, channel ID, and an approved engine-specific gate")
 
 
 async def _post_shutdown(app: Application) -> None:
