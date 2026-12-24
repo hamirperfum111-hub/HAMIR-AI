@@ -197,6 +197,8 @@ def _history_features(
         net = closes[-1] - closes[0]
         if path > 0:
             trend_persistence = (1.0 if net > 0 else -1.0 if net < 0 else 0.0) * abs(net) / path
+        else:
+            trend_persistence = 0.0
         if closes[0] > 0:
             return_6h = closes[-1] / closes[0] - 1.0
 
