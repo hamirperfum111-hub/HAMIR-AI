@@ -172,3 +172,25 @@ def test_discovery_ranking_is_not_a_signal_and_never_drops_contracts():
         item.market_symbol for item in contracts
     }
     assert all(item.direction == "NEUTRAL" for item in ranked)
+
+
+
+def test_discovery_rank_keeps_flat_history_direction_neutral():
+    from hamir_ai.asset_selection import rank_discovery_contracts
+
+    contract = Contract(
+        ticker_id="FLAT",
+        last_price=100,
+        bid=99.99,
+        ask=100.01,
+        target_volume=1000,
+    )
+    flat_15m = _trend_candles(100, 0, 24, 900)
+    flat_1h = _trend_candles(100, 0, 8, 3600)
+
+    ranked = rank_discovery_contracts(
+        [contract], {"FLAT": (flat_15m, flat_1h)}
+    )
+
+    assert ranked[0].direction == "NEUTRAL"
+    assert ranked[0].coverage == 1.0
