@@ -193,7 +193,7 @@ test("admin scan dispatches the GitHub workflow with the right chat and command"
     assert.ok(dispatch);
     assert.equal(dispatch.options.headers["user-agent"], "Hamir-Sniper-Cloudflare-Worker");
     assert.deepEqual(JSON.parse(dispatch.options.body), {
-      ref: "main", inputs: { chat_id: "777", command: "scan", selected_symbols: "[]", scan_mode: "manual" },
+      ref: "main", inputs: { chat_id: "777", command: "scan", selected_symbols: "[]", scan_mode: "manual", request_id: "" },
     });
   } finally {
     globalThis.fetch = originalFetch;
@@ -399,7 +399,7 @@ test("Mini App gold action dispatches only the two gold contracts to the scan wo
     const dispatch = calls.find(call => call.url.includes("api.github.com"));
     assert.deepEqual(JSON.parse(dispatch.options.body).inputs, {
       chat_id: "777", command: "gold_scan",
-      selected_symbols: '["XAUUSDT","PAXGUSDT"]', scan_mode: "manual", request_id: "", request_id: "",
+      selected_symbols: '["XAUUSDT","PAXGUSDT"]', scan_mode: "manual", request_id: "",
     });
   } finally {
     globalThis.fetch = originalFetch;
