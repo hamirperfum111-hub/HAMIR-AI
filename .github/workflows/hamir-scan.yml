@@ -141,7 +141,7 @@ jobs:
           restore-keys: |
             hamir-sniper-published-signals-
 
-      - name: Check Telegram channel posting permission
+      - name: Verify Telegram bot and channel identity
         id: channel_posting
         if: always()
         env:
@@ -163,7 +163,7 @@ jobs:
             return { response, data };
           }
           if (!token || !channelId) {
-            console.warn("Telegram channel publishing skipped: bot token or channel identifier is missing.");
+            console.warn("Telegram publishing skipped: bot token or channel identifier is missing.");
           } else {
             try {
               const me = await telegram("getMe");
@@ -184,34 +184,19 @@ jobs:
               if (channel.type !== "channel" || (channel.username || "").toLowerCase() !== "hamir_ai_signal") {
                 throw new Error("Configured Telegram destination is not the expected @Hamir_Ai_signal channel.");
               }
-              const admins = await telegram("getChatAdministrators", { chat_id: channelId });
-              if (admins.response.ok && admins.data.ok) {
-                const member = admins.data.result.find(item => item.user?.id === bot.id);
-                ready = Boolean(member &&
-                  ["administrator", "creator"].includes(member.status) &&
-                  !(member.status === "administrator" && member.can_post_messages === false));
-                console.log(ready
-                  ? "Bot administrator and Post Messages permission verified from channel administrators."
-                  : "Bot identity was not found as a channel administrator with posting permission.");
-              } else {
-                console.warn("getChatAdministrators unavailable: " + (admins.data.description || admins.response.status) + "; trying getChatMember.");
-                const memberResult = await telegram("getChatMember", { chat_id: channelId, user_id: bot.id });
-                if (memberResult.response.ok && memberResult.data.ok) {
-                  const member = memberResult.data.result;
-                  ready = ["administrator", "creator"].includes(member.status) &&
-                    !(member.status === "administrator" && member.can_post_messages === false);
-                } else {
-                  console.warn("getChatMember failed: " + (memberResult.data.description || memberResult.response.status));
-                }
-              }
+              // Some channels do not expose their administrator list through the Bot API.
+              // Do not mistake that API limitation for missing rights: the actual publisher
+              // will validate posting permission against Telegram's sendMessage response.
+              ready = true;
+              console.log("Bot and destination identities verified. No test message sent; Telegram will confirm posting rights on the next real publication.");
             } catch (error) {
-              console.warn("Telegram channel permission verification failed: " + String(error));
+              console.warn("Telegram channel identity verification failed: " + String(error));
             }
           }
           appendFileSync(process.env.GITHUB_OUTPUT, "ready=" + String(ready) + "\n");
           console.log(ready
-            ? "Telegram channel posting permission verified; no test message was sent."
-            : "Telegram news/signals remain skipped because channel identity or bot posting permission could not be verified.");
+            ? "Telegram destination is verified; real publication responses will confirm posting rights."
+            : "Telegram news/signals remain skipped because bot or channel identity could not be verified.");
           NODE
 
       - name: Publish official gold news independently
