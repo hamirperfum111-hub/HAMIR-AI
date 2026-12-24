@@ -379,13 +379,22 @@ async def _scan_market(
     # Historical trend/relative-strength ranking controls analysis priority,
     # never contract eligibility and never signal approval.
     ranked_priority = rank_contracts(selected)
-    discovery_priority = rank_discovery_contracts(selected, discovery_histories)
-    # A symbol without contiguous 15m/1h history cannot enter deep analysis.
-    # It remains visible in the discovery diagnostics with reduced coverage.
-    selected = [
-        item.contract for item in discovery_priority
-        if item.contract.market_symbol in history_cache
-    ]
+    if engine == "gold":
+        # Gold keeps its dedicated engine; do not apply the crypto cross-section
+        # ranking to XAU/PAXG.
+        discovery_priority = []
+        selected = [
+            item.contract for item in ranked_priority
+            if item.contract.market_symbol in history_cache
+        ]
+    else:
+        discovery_priority = rank_discovery_contracts(selected, discovery_histories)
+        # A symbol without contiguous 15m/1h history cannot enter deep analysis.
+        # It remains visible in the discovery diagnostics with reduced coverage.
+        selected = [
+            item.contract for item in discovery_priority
+            if item.contract.market_symbol in history_cache
+        ]
     funnel["history_ready"] = len(selected)
     if smart:
         selected = selected[:15]
