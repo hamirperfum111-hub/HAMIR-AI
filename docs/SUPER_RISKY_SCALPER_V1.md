@@ -7,10 +7,10 @@ Purpose: a separate 5m execution strategy for short-lived impulse/reversal trade
 ## Design principles
 
 - Current code v1 uses closed 5m candles for execution and trigger. A 15m local-context input is planned but not yet wired into the evaluator. 1h direction is intentionally not a mandatory veto: a valid local reversal can trade against a 1h trend if the 5m structure actually turns.
-- EMA200 has one role: classify the local 5m price regime and identify reclaim/rejection. It is not one vote among many indicators.
+- EMA200 has one role: classify the local 5m price regime and display whether the signal closes above or below it. It is context, not a hard veto; a confirmed 5m sweep and micro-structure break may trade against EMA200 and against the 1h direction.
 - No RSI/MACD/ADX/VWAP/Bollinger stack. Use only EMA200, ATR(14) for scale/stop buffer, a recent liquidity sweep, and a two-bar micro-structure break.
-- Long: sweep below the prior 12 completed 5m lows and close back above the swept level; then a bullish close reclaims EMA200 (or holds above it) and closes above the preceding two-bar micro high.
-- Short: symmetric sweep above prior 12 highs, close back below, bearish close rejects EMA200 (or remains below), and closes below preceding two-bar micro low.
+- Long: sweep below the prior 12 completed 5m lows and close back above the swept level; a bullish close must also break the preceding two-bar micro high. EMA200 position is recorded as context, not a prerequisite.
+- Short: symmetric sweep above prior 12 highs, close back below, bearish close breaks below the preceding two-bar micro low. EMA200 position is recorded as context, not a prerequisite.
 - All candles must be closed, chronological, continuous 5m bars. Entry reference is the signal close only for research; live/paper entry must refresh same-venue bid/ask and apply spread, slippage and drift checks.
 - One structural stop beyond the sweep extreme plus ATR buffer. One target at the nearest opposing local liquidity level. Reject if target is not beyond entry or does not provide at least 1.0R before costs.
 - Maximum holding period: three 5m bars, then time exit. No trailing or partial target in v1.
