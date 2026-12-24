@@ -28,7 +28,7 @@ def test_scan_funnel_line_reports_all_stages_in_stable_order():
 def test_scan_funnel_line_defaults_missing_counts_to_zero():
     assert _scan_funnel_line({}) == (
         "contracts=0 | orderbooks_ok=0 | orderbook_errors=0 | spread_eligible=0 | "
-        "symbols_evaluated=0 | strategy_candidates=0 | strategy_rejections=0 | "
+        "history_ready=0 | symbols_evaluated=0 | strategy_candidates=0 | strategy_rejections=0 | "
         "stale_candles=0 | stale_final_orderbooks=0 | quote_refresh_failures=0 | quote_invalid=0 | "
         "wide_final_spread=0 | entry_rejections=0 | paper_records=0"
     )
