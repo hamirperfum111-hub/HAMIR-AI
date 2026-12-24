@@ -103,7 +103,7 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
     ? ["XAUUSDT", "PAXGUSDT"]
     : Array.isArray(details.symbols) ? details.symbols : [];
   const mode = details.mode === "smart" ? "smart" : "manual";
-  await dispatchWorkflow(env, chatId, action === "report" ? "report" : "scan", { symbols, mode });
+  await dispatchWorkflow(env, chatId, action === "report" ? "report" : action === "gold_scan" ? "gold_scan" : "scan", { symbols, mode });
   await sendText(
     env,
     chatId,
@@ -183,7 +183,7 @@ async function handleMessage(env, message) {
     return;
   }
   if (command === "/whoami") {
-    await sendText(env, chatId, `شناسه تلگرام: ${userId}\\nدسترسی مدیر: ${isAdmin(userId, env) ? "فعال" : "غیرفعال"}\\nوضعیت: فقط‌خواندنی؛ بدون ارسال سفارش.`);
+    await sendText(env, chatId, `شناسه تلگرام: ${userId}\nدسترسی مدیر: ${isAdmin(userId, env) ? "فعال" : "غیرفعال"}\nوضعیت: فقط‌خواندنی؛ بدون ارسال سفارش.`);
   } else if (command === "/status") {
     await handleAction(env, chatId, userId, "status", message.chat.type);
   } else if (command === "/scan") {
