@@ -147,17 +147,44 @@ jobs:
             */webhook) ;;
             *) echo "TELEGRAM_WEBHOOK_URL must end with /webhook"; exit 1 ;;
           esac
-          payload="$(python -c 'import json,os; print(json.dumps({
-            "url": os.environ["TELEGRAM_WEBHOOK_URL"],
-            "secret_token": os.environ["TELEGRAM_WEBHOOK_SECRET"],
-            "allowed_updates": ["message", "callback_query"],
-            "drop_pending_updates": False
-          }))')"
-          response="$(curl --fail-with-body --silent --show-error \
-            --request POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
-            --header "Content-Type: application/json" --data "$payload")"
-          echo "$response"
-          python -c 'import json,sys; result=json.loads(sys.argv[1]); assert result.get("ok") is True, result' "$response"
+          python - <<'PY'
+          import json, os, time, urllib.error, urllib.request
+          token = os.environ["TELEGRAM_BOT_TOKEN"]
+          payload = json.dumps({
+              "url": os.environ["TELEGRAM_WEBHOOK_URL"],
+              "secret_token": os.environ["TELEGRAM_WEBHOOK_SECRET"],
+              "allowed_updates": ["message", "callback_query"],
+              "drop_pending_updates": False,
+          }).encode()
+          endpoint = f"https://api.telegram.org/bot{token}/setWebhook"
+          for attempt in range(6):
+              request = urllib.request.Request(
+                  endpoint, data=payload,
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      result = json.load(response)
+                  if result.get("ok") is True:
+                      print("Telegram webhook registered successfully.")
+                      break
+                  raise RuntimeError("Telegram rejected webhook registration.")
+              except urllib.error.HTTPError as error:
+                  body = error.read()
+                  if error.code == 429 and attempt < 5:
+                      try:
+                          retry_after = int((json.loads(body) or {}).get("parameters", {}).get("retry_after", 5))
+                      except (ValueError, TypeError):
+                          retry_after = 5
+                      wait = max(2, min(retry_after + 1, 60))
+                      print(f"Telegram rate limited webhook registration; retrying in {wait}s.")
+                      time.sleep(wait)
+                      continue
+                  raise RuntimeError(f"Telegram webhook registration failed with HTTP {error.code}.") from None
+          else:
+              raise RuntimeError("Telegram webhook registration exhausted retry attempts.")
+          PY
 
       - name: Verify Telegram webhook path
         env:
