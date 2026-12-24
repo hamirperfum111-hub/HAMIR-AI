@@ -9,8 +9,8 @@ Instrument: only the verified TheTrueTrade gold contract(s), each symbol indepen
 - Official macro/news messages are informational; news alone never produces LONG/SHORT.
 
 ## Market model
-- Current v1 signal engine and historical test use closed 15m structure; 5m entry refinement is a later stage and is not yet active. 1h is broad context only and may be neutral or opposite during a local reversal.
-- EMA200 is context only, not a hard direction veto. A local setup must show a sweep/reclaim or break/retest and a confirmed 5m execution trigger.
+- Current v1 signal engine and historical test use closed 15m structure only; 5m entry refinement is a later stage and is not yet active. 1h is broad context only and may be neutral or opposite during a local reversal.
+- EMA200 is context only, not a hard direction veto. Current v1 evaluator requires a 15m sweep/reclaim and a close beyond the preceding two-bar micro structure; a separate 5m execution refinement is not yet implemented.
 - ATR(14) sets the stop buffer and normalizes volatility; stop beyond the actual local swing/sweep invalidation. One structural TP1/2/3 may be evaluated separately during research; no fixed percentage targets.
 - Gold has distinct session/liquidity diagnostics: Asia, London, New York and overlap; all event/session times must be timezone-aware and presented in Iran time for this user, while retaining UTC internally.
 - If the mapped TheTrueTrade gold market is stale, spread is wide, book is invalid, or the contract mapping is uncertain, no candidate.
