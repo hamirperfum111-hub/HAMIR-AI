@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from hamir_ai.exchange.models import Contract
+from hamir_ai.exchange.models import Candle, Contract
 from hamir_ai.scanner import spread_pct
 
 
@@ -146,3 +146,150 @@ def rank_contracts(contracts: list[Contract]) -> list[RankedContract]:
         )
     )
     return ranked
+
+
+
+@dataclass(frozen=True)
+class DiscoveryRankedContract:
+    """Candidate discovery rank: directional market potential, not a signal."""
+
+    contract: Contract
+    score: float
+    direction: str
+    confidence: float
+    components: dict[str, float | None]
+    quality_score: float
+
+
+def _safe_percentile(values: list[float | None], *, higher_is_better: bool) -> list[float | None]:
+    observed = [value for value in values if value is not None]
+    if not observed:
+        return [None] * len(values)
+    n = len(observed)
+    result: list[float | None] = []
+    for value in values:
+        if value is None:
+            result.append(None)
+            continue
+        less = sum(item < value for item in observed)
+        equal = sum(item == value for item in observed)
+        pct = 100.0 * (less + 0.5 * equal) / n
+        result.append(pct if higher_is_better else 100.0 - pct)
+    return result
+
+
+def _history_features(
+    candles_15m: list[Candle] | None,
+    candles_1h: list[Candle] | None,
+) -> tuple[float | None, float | None, float | None]:
+    """Return 1h directional persistence, 6h return, and 15m impulse/ATR.
+
+    Each feature has one role: path efficiency, medium-horizon direction, and
+    near-term impulse. No RSI/MACD/ADX or duplicate moving-average votes.
+    """
+    trend_persistence = None
+    return_6h = None
+    impulse_15m = None
+
+    if candles_1h and len(candles_1h) >= 7:
+        closes = [float(c.close) for c in candles_1h[-7:]]
+        path = sum(abs(b - a) for a, b in zip(closes, closes[1:]))
+        net = closes[-1] - closes[0]
+        if path > 0:
+            trend_persistence = (1.0 if net > 0 else -1.0 if net < 0 else 0.0) * abs(net) / path
+        if closes[0] > 0:
+            return_6h = closes[-1] / closes[0] - 1.0
+
+    if candles_15m and len(candles_15m) >= 20:
+        recent = candles_15m[-20:]
+        true_ranges = []
+        for previous, current in zip(recent, recent[1:]):
+            true_ranges.append(max(
+                current.high - current.low,
+                abs(current.high - previous.close),
+                abs(current.low - previous.close),
+            ))
+        atr14 = sum(true_ranges[-14:]) / 14 if len(true_ranges) >= 14 else 0.0
+        reference = candles_15m[-5].close
+        if atr14 > 0 and reference > 0:
+            impulse_15m = (candles_15m[-1].close - reference) / atr14
+
+    return trend_persistence, return_6h, impulse_15m
+
+
+def rank_discovery_contracts(
+    contracts: list[Contract],
+    histories: dict[str, tuple[list[Candle] | None, list[Candle] | None]],
+) -> list[DiscoveryRankedContract]:
+    """Rank the full eligible universe for deeper analysis, never issue a signal.
+
+    100-point directional scores combine four distinct roles:
+    30% clean 1h directional persistence, 25% 6h cross-sectional strength,
+    20% 15m impulse relative to ATR, and 25% existing market-quality score.
+    Missing history is explicitly neutral and lowers the reported coverage;
+    it is never interpreted as a negative market signal or hidden hard veto.
+    """
+    if not contracts:
+        return []
+    quality = {item.contract.market_symbol: item for item in rank_contracts(contracts)}
+    features = {
+        contract.market_symbol: _history_features(
+            *(histories.get(contract.market_symbol, (None, None)))
+        )
+        for contract in contracts
+    }
+    returns = [features[c.market_symbol][1] for c in contracts]
+    impulses = [features[c.market_symbol][2] for c in contracts]
+    long_strength = _safe_percentile(returns, higher_is_better=True)
+    short_strength = _safe_percentile(returns, higher_is_better=False)
+    long_impulse = _safe_percentile(impulses, higher_is_better=True)
+    short_impulse = _safe_percentile(impulses, higher_is_better=False)
+
+    weights = {"trend_persistence": 0.30, "relative_strength_6h": 0.25,
+               "impulse_15m": 0.20, "market_quality": 0.25}
+    ranked: list[DiscoveryRankedContract] = []
+    for index, contract in enumerate(contracts):
+        trend, _, _ = features[contract.market_symbol]
+        trend_long = None if trend is None else (100.0 * max(0.0, trend))
+        trend_short = None if trend is None else (100.0 * max(0.0, -trend))
+        quality_score = quality[contract.market_symbol].score
+        for side, trend_score, strength_score, impulse_score in (
+            ("LONG", trend_long, long_strength[index], long_impulse[index]),
+            ("SHORT", trend_short, short_strength[index], short_impulse[index]),
+        ):
+            parts = {
+                "trend_persistence": trend_score,
+                "relative_strength_6h": strength_score,
+                "impulse_15m": impulse_score,
+                "market_quality": quality_score,
+            }
+            score = sum(
+                (50.0 if value is None else value) * weights[name]
+                for name, value in parts.items()
+            )
+            coverage = sum(
+                weights[name] for name, value in parts.items() if value is not None
+            )
+            ranked.append(DiscoveryRankedContract(
+                contract=contract,
+                score=round(score, 2),
+                direction=side,
+                confidence=round(coverage, 3),
+                components={name: None if value is None else round(value, 2)
+                            for name, value in parts.items()},
+                quality_score=quality_score,
+            ))
+
+    # One row per contract: keep its stronger directional opportunity.
+    best_by_symbol: dict[str, DiscoveryRankedContract] = {}
+    for item in ranked:
+        current = best_by_symbol.get(item.contract.market_symbol)
+        if current is None or (item.score, item.confidence, item.direction == "LONG") > (
+            current.score, current.confidence, current.direction == "LONG"
+        ):
+            best_by_symbol[item.contract.market_symbol] = item
+    return sorted(
+        best_by_symbol.values(),
+        key=lambda item: (-item.score, -item.confidence,
+                          item.contract.market_symbol),
+    )
