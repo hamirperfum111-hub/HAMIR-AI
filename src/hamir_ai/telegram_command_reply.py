@@ -26,7 +26,7 @@ async def _send(chat_id: str, text: str, *, signals: list[str] | None = None) ->
             response = await client.post(
                 f"{worker_url}/internal/scan-result",
                 headers={"X-Hamir-Internal-Token": internal_token},
-                json={"request_id": request_id, "status": "completed", "summary": text,
+                json={"request_id": request_id, "status": "failed" if text.startswith("❌") else "completed", "summary": text,
                       "signals": signals or []},
             )
             response.raise_for_status()
