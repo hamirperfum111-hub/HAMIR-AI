@@ -163,16 +163,17 @@ async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def _status_text() -> str:
-    channel_ready = _channel_publishing_enabled()
-    channel_text = "فعال (پس از تأیید موتور)" if channel_ready else "قفل ایمنی؛ در انتظار اعتبارسنجی"
+    crypto_channel = settings.telegram_publish_enabled and _strategy_approved()
+    gold_channel = settings.telegram_publish_enabled and _gold_strategy_approved()
     return (
-        "وضعیت Hamir Sniper\n"
-        "• منبع داده: TheTrueTrade | فقط‌خواندنی\n"
-        "• سیگنال لحظه‌ای: HSLTC مستقل | 15m/30m با زمینه 1h\n"
-        "• موتور طلا: مستقل | ستاپ 15m + فیلتر خبر و سشن\n"
-        "• سوپرریسکی: موتور 5m با EMA200 | فقط تحقیق و تست کاغذی\n"
-        f"• انتشار سیگنال کانال: {channel_text}\n"
-        "• خبرهای رسمی طلا: اطلاع‌رسانی جداگانه، بدون تبدیل خودکار خبر به سیگنال\n"
+        "وضعیت Hamir Sniper\\n"
+        "• منبع داده: TheTrueTrade | فقط‌خواندنی\\n"
+        "• سیگنال لحظه‌ای: HSLTC مستقل | 15m/30m با زمینه 1h\\n"
+        "• موتور طلا: مستقل | ستاپ 15m + فیلتر خبر و سشن\\n"
+        "• سوپرریسکی: موتور 5m با EMA200 | فقط تحقیق و تست کاغذی\\n"
+        f"• انتشار سیگنال کریپتو: {'فعال' if crypto_channel else 'قفل تا اعتبارسنجی'}\\n"
+        f"• انتشار سیگنال طلا: {'فعال' if gold_channel else 'قفل تا اعتبارسنجی'}\\n"
+        "• خبرهای رسمی طلا: اطلاع‌رسانی جداگانه، بدون تبدیل خودکار خبر به سیگنال\\n"
         "• معامله خودکار: غیرفعال؛ هیچ سفارش صرافی ارسال نمی‌شود"
     )
 
