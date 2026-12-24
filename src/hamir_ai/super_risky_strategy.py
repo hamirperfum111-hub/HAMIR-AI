@@ -76,6 +76,7 @@ def evaluate_super_risky_5m(
     *,
     asof_timestamp: int,
     maintenance_margin_rate: float | None,
+    contract_max_leverage: int | None,
     round_trip_cost_bps: float,
     min_risk_reward: float = 1.0,
     sweep_lookback: int = 12,
@@ -86,7 +87,8 @@ def evaluate_super_risky_5m(
     caller must replace entry_reference with a fresh executable quote and rerun
     spread, drift, precision and order-book freshness checks.
     """
-    if maintenance_margin_rate is None or not _valid_5m(candles_5m):
+    if (maintenance_margin_rate is None or contract_max_leverage is None
+            or contract_max_leverage < 30 or not _valid_5m(candles_5m)):
         return None
     candle_close_time = candles_5m[-1].timestamp + 300
     if candle_close_time > asof_timestamp or asof_timestamp - candle_close_time > 300:
@@ -141,7 +143,8 @@ def evaluate_super_risky_5m(
         return None
 
     leverage = _safe_leverage(
-        risk / entry, maintenance_margin_rate, round_trip_cost_bps
+        risk / entry, maintenance_margin_rate, round_trip_cost_bps,
+        max_leverage=min(50, contract_max_leverage),
     )
     if leverage is None:
         return None
