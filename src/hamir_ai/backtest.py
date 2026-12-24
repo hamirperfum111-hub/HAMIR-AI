@@ -514,7 +514,7 @@ def super_risky_metrics(trades: list[Trade]) -> dict:
             "TIME": sum(t.tp1_outcome == "TIME" for t in ordered),
             "CENSORED": sum(t.tp1_outcome == "CENSORED" for t in ordered),
         },
-        "net_underlying_expectancy_pct": core["tp1_scenario"]["expectancy_pct"],
+        "net_underlying_expectancy_pct": core["tp1_scenario"]["net_expectancy_pct_per_trade"],
         "underlying_profit_factor": core["tp1_scenario"]["profit_factor"],
         "block_bootstrap_expectancy_ci_95": _block_bootstrap_expectancy_ci(ordered),
         "average_hypothetical_margin_roi_pct": round(sum(rois) / len(rois), 5) if rois else None,
