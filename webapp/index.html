@@ -194,8 +194,8 @@ async function pollPanelScan(requestId){
   if(!response.ok||!data.ok)throw new Error(data.error||'دریافت نتیجه از پنل ناموفق بود.');
   const result=data.request;
   if(result.status==='completed'){
-   if(box)box.innerHTML='<div class="listrow"><b>نتیجه نهایی تحلیل</b><span class="green">تکمیل شد</span></div><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:11px/2 Tahoma,Arial;color:#e5edf7;margin:12px 0">'+escapeHtml(result.summary||'نتیجه خالی است.')+'</pre>';
    await loadPanelData();
+   if(box)box.innerHTML='<div class="listrow"><b>نتیجه نهایی تحلیل</b><span class="green">تکمیل شد</span></div><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:11px/2 Tahoma,Arial;color:#e5edf7;margin:12px 0">'+escapeHtml(result.summary||'نتیجه خالی است.')+'</pre>';
    return;
   }
   if(result.status==='failed')throw new Error(result.error||'اجرای تحلیل ناموفق بود.');
