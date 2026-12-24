@@ -696,6 +696,7 @@ test("admin /errors returns recorded webhook failures and blocks non-admin acces
     await worker.fetch(request({ update_id: 9002, message: { from: { id: 12345 }, chat: { id: 777, type: "private" }, text: "/errors" } }), e);
     assert.match(calls[0].body.text, /9001/);
     assert.match(calls[0].body.text, /403/);
+    assert.match(calls[0].body.text, /\\n/);
     calls.length = 0;
     await worker.fetch(request({ update_id: 9003, message: { from: { id: 99999 }, chat: { id: 777, type: "private" }, text: "/errors" } }), e);
     assert.match(calls[0].body.text, /فقط برای مدیر/);
