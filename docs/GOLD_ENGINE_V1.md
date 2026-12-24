@@ -41,3 +41,7 @@ Instrument: only the verified TheTrueTrade gold contract(s), each symbol indepen
 - Super-Risky reserves `TELEGRAM_SUPER_RISKY_APPROVED`, but remains disconnected from the publisher until its own historical and forward-paper acceptance.
 - The master `TELEGRAM_PUBLISH_ENABLED` switch remains required for all signal publication.
 - Official gold news notices are a separate informational stream and do not require a gold trading-strategy approval; they never become directional signals by themselves.
+
+## Research review note
+
+The 2025 preprint *Forecast-to-Fill: Benchmark-Neutral Alpha and Billion-Dollar Capacity in Gold Futures* ([arXiv:2511.08571](https://arxiv.org/abs/2511.08571)) uses daily COMEX GC futures, next-day close fills, a long-only trend/momentum model and leverage capped at 2x. Its reported metrics are not evidence for a 15m/5m TheTrueTrade strategy and are not copied into this engine. The useful transferable idea is the research discipline: point-in-time signals, executable fills, explicit friction and strict walk-forward tests.
