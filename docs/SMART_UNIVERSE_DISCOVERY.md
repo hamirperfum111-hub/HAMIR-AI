@@ -1,6 +1,6 @@
 # Smart Universe Discovery
 
-Status: implementation in review; not a strategy release approval.
+Status: merged to main; forward evaluation and holdout validation pending. Not a strategy release approval.
 
 ## Purpose
 
