@@ -399,7 +399,7 @@ test("Mini App gold action dispatches only the two gold contracts to the scan wo
     const dispatch = calls.find(call => call.url.includes("api.github.com"));
     assert.deepEqual(JSON.parse(dispatch.options.body).inputs, {
       chat_id: "777", command: "gold_scan",
-      selected_symbols: '["XAUUSDT","PAXGUSDT"]', scan_mode: "manual",
+      selected_symbols: '["XAUUSDT","PAXGUSDT"]', scan_mode: "manual", request_id: "",
     });
   } finally {
     globalThis.fetch = originalFetch;
