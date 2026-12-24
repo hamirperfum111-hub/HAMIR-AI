@@ -9,7 +9,7 @@ class FakeD1 {
     const db = this;
     db.sql.push(sql);
     return {
-      async all() { return { results: sql.includes("FROM paper_signals") ? db.paperSignals : [] }; },
+      async all() { return { results: sql.includes("FROM paper_signals") ? db.paperSignals : sql.includes("FROM telegram_updates") ? [...db.values.entries()].filter(([, row]) => row.status === "failed").map(([update_id, row]) => ({ update_id, received_at: row.received_at, error: row.error })) : [] }; },
       async first() { return {}; },
       bind(...values) {
         db.bindings.push(values);
@@ -680,4 +680,24 @@ test("candles API returns normalized fully closed UDF candles only", async () =>
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test("admin /errors returns recorded webhook failures and blocks non-admin access", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const e = env();
+    e.UPDATES.values.set(9001, { status: "failed", received_at: 1766500000000, error: "GitHub workflow dispatch failed: 403" });
+    await worker.fetch(request({ update_id: 9002, message: { from: { id: 12345 }, chat: { id: 777, type: "private" }, text: "/errors" } }), e);
+    assert.match(calls[0].body.text, /9001/);
+    assert.match(calls[0].body.text, /403/);
+    calls.length = 0;
+    await worker.fetch(request({ update_id: 9003, message: { from: { id: 99999 }, chat: { id: 777, type: "private" }, text: "/errors" } }), e);
+    assert.match(calls[0].body.text, /فقط برای مدیر/);
+  } finally { globalThis.fetch = originalFetch; }
 });
