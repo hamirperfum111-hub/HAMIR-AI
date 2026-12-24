@@ -62,20 +62,20 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
     );
     return;
   }
+  if (action !== "scan" && action !== "gold_scan" && action !== "super_risky_scan" && action !== "report") {
+    await sendText(env, chatId, "این عملیات در نسخه فعلی پشتیبانی نمی‌شود.");
+    return;
+  }
+  if (chatType !== "private") {
+    await sendText(env, chatId, "برای امنیت، Live Signal و گزارش فقط در گفت‌وگوی خصوصی با ربات اجرا می‌شوند.");
+    return;
+  }
   if (action === "super_risky_scan") {
     await sendText(
       env,
       chatId,
       "موتور سوپرریسکی فعلاً فقط در مرحله تحقیق و تست کاغذی است؛ تا تکمیل بک‌تست مستقل و تأیید مارجین نگهداری و فرمول لیکوییدیشن هر قرارداد، سیگنال یا لوریج ۳۰ تا ۵۰ صادر نمی‌کند."
     );
-    return;
-  }
-  if (action !== "scan" && action !== "gold_scan" && action !== "report") {
-    await sendText(env, chatId, "این عملیات در نسخه فعلی پشتیبانی نمی‌شود.");
-    return;
-  }
-  if (chatType !== "private") {
-    await sendText(env, chatId, "برای امنیت، Live Signal و گزارش فقط در گفت‌وگوی خصوصی با ربات اجرا می‌شوند.");
     return;
   }
   const admin = isAdmin(userId, env);
