@@ -191,6 +191,7 @@ test("admin scan dispatches the GitHub workflow with the right chat and command"
     assert.equal(response.status, 200);
     const dispatch = calls.find(call => call.url.includes("api.github.com"));
     assert.ok(dispatch);
+    assert.equal(dispatch.options.headers["user-agent"], "Hamir-Sniper-Cloudflare-Worker");
     assert.deepEqual(JSON.parse(dispatch.options.body), {
       ref: "main", inputs: { chat_id: "777", command: "scan", selected_symbols: "[]", scan_mode: "manual" },
     });
