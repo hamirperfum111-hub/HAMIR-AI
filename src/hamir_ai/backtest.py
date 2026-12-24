@@ -1559,6 +1559,12 @@ async def run_live_historical_backtest() -> dict:
         raise ValueError("HAMIR_BACKTEST_DAYS must be 90 or 120") from exc
     target_history = _backtest_history_targets(history_days)
     research_5m_enabled = os.getenv("HAMIR_BACKTEST_5M_RESEARCH", "").strip().lower() in {"1", "true", "yes", "on"}
+    # A 60-day 5m history requires 44 API pages per contract. Keep this
+    # exploratory pass to the 12 highest-ranked eligible symbols so it can
+    # finish within the workflow budget; 15m/30m/1h still cover the full top 60.
+    research_5m_symbol_set = {
+        contract.market_symbol for contract in candidates[:12]
+    } if research_5m_enabled else set()
     all_trades: list[Trade] = []
     research_5m_trades: list[Trade] = []
     research_5m_baseline_trades: list[Trade] = []
@@ -1597,7 +1603,7 @@ async def run_live_historical_backtest() -> dict:
         # The optional 5m research fetch must never remove an otherwise valid
         # symbol from the production-path 15m/30m/1h backtest.
         research_5m_error = None
-        if research_5m_enabled:
+        if research_5m_enabled and symbol in research_5m_symbol_set:
             try:
                 histories["5"] = await fetch_limited_history(symbol, "5", 17280)
             except Exception as exc:
@@ -1837,6 +1843,7 @@ async def run_live_historical_backtest() -> dict:
                 "historical spread and funding are not modeled; live spread must be checked separately",
                 "this research branch does not publish signals or place orders"
             ],
+            "symbols_requested_for_5m": sorted(research_5m_symbol_set),
             "symbols_with_5m_history": research_5m_symbols,
             "same_window_60d_comparison": {
                 "baseline_hsltc_15m_30m": metrics(research_5m_baseline_trades),
