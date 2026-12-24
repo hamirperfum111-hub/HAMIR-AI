@@ -223,6 +223,8 @@ jobs:
           TELEGRAM_NEWS_ENABLED: ${{ secrets.TELEGRAM_NEWS_ENABLED }}
           TRADING_ECONOMICS_API_KEY: ${{ secrets.TRADING_ECONOMICS_API_KEY }}
           TELEGRAM_STRATEGY_APPROVED: ${{ secrets.TELEGRAM_STRATEGY_APPROVED }}
+          TELEGRAM_GOLD_STRATEGY_APPROVED: ${{ secrets.TELEGRAM_GOLD_STRATEGY_APPROVED }}
+          TELEGRAM_SUPER_RISKY_APPROVED: ${{ secrets.TELEGRAM_SUPER_RISKY_APPROVED }}
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
           T3_API_KEY: ${{ secrets.T3_API_KEY }}
           T3_API_SECRET: ${{ secrets.T3_API_SECRET }}

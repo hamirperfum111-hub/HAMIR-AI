@@ -353,6 +353,57 @@ test("admin Mini App scan forwards selected symbols and smart mode", async () =>
 });
 
 
+test("Mini App gold action dispatches only the two gold contracts to the scan workflow", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), options });
+    if (String(url).includes("api.github.com")) return new Response(null, { status: 204 });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(request({
+      update_id: 220,
+      message: {
+        from: { id: 12345 }, chat: { id: 777, type: "private" },
+        web_app_data: { data: JSON.stringify({ action: "gold_scan" }) },
+      },
+    }), env());
+    assert.equal(response.status, 200);
+    const dispatch = calls.find(call => call.url.includes("api.github.com"));
+    assert.deepEqual(JSON.parse(dispatch.options.body).inputs, {
+      chat_id: "777", command: "scan",
+      selected_symbols: '["XAUUSDT","PAXGUSDT"]', scan_mode: "manual",
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Mini App super-risky action stays research-only and does not dispatch a live scan", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(request({
+      update_id: 221,
+      message: {
+        from: { id: 12345 }, chat: { id: 777, type: "private" },
+        web_app_data: { data: JSON.stringify({ action: "super_risky_scan" }) },
+      },
+    }), env());
+    assert.equal(response.status, 200);
+    assert.equal(calls.filter(call => call.url.includes("api.github.com")).length, 0);
+    assert.match(calls[0].body.text, /تحقیق و تست کاغذی/);
+    assert.match(calls[0].body.text, /لوریج ۳۰ تا ۵۰/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("panel ledger sync rejects an incorrect internal token", async () => {
   const response = await worker.fetch(new Request("https://worker.example/internal/paper-ledger", {
     method: "POST",

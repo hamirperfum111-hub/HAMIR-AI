@@ -1,0 +1,148 @@
+from hamir_ai.exchange.models import Candle
+from hamir_ai.super_risky_strategy import _safe_leverage, _valid_5m, evaluate_super_risky_5m
+
+
+def test_leverage_requires_margin_headroom_and_caps_at_50():
+    assert _safe_leverage(0.001, 0.005, 10) == 50
+    assert _safe_leverage(0.02, 0.005, 10) is None
+    assert _safe_leverage(0.001, 0.04, 10) is None
+    # TheTrueTrade help-center example cites 10% MMR; that cannot support 30x-50x under its own approximate liquidation formula.
+    assert _safe_leverage(0.001, 0.10, 10) is None
+
+
+def test_5m_series_rejects_gaps_and_duplicates():
+    candles = [Candle(timestamp=1_800_000_000 + i * 300, open=100, high=101, low=99, close=100, volume=1) for i in range(220)]
+    assert _valid_5m(candles)
+    assert not _valid_5m(candles[:-1] + [candles[-1].model_copy(update={"timestamp": candles[-1].timestamp + 600})])
+
+
+def test_candidate_requires_venue_margin_rate():
+    candles = [Candle(timestamp=1_800_000_000 + i * 300, open=100, high=101, low=99, close=100, volume=1) for i in range(220)]
+    assert evaluate_super_risky_5m(candles, asof_timestamp=candles[-1].timestamp + 300, maintenance_margin_rate=None, contract_max_leverage=50, round_trip_cost_bps=10) is None
+
+
+def test_long_candidate_uses_ema200_and_returns_one_structural_target():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    candles[-15] = candles[-15].model_copy(update={"high": 101.5})
+    candles[-3] = candles[-3].model_copy(update={"high": 100.2})
+    candles[-2] = candles[-2].model_copy(update={"high": 100.2})
+    candles[-1] = Candle(
+        timestamp=candles[-1].timestamp,
+        open=100.1, high=100.8, low=99.79, close=100.5, volume=200,
+    )
+    candidate = evaluate_super_risky_5m(
+        candles, asof_timestamp=candles[-1].timestamp + 300, maintenance_margin_rate=0.005, contract_max_leverage=50, round_trip_cost_bps=10,
+    )
+    assert candidate is not None
+    assert candidate.side == "LONG"
+    assert 30 <= candidate.leverage <= 50
+    assert candidate.stop < candidate.entry_reference < candidate.target
+    assert candidate.timeframe == "5m"
+    assert candidate.max_holding_bars == 3
+
+
+def test_short_candidate_is_symmetric_and_uses_one_target():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    candles[-15] = candles[-15].model_copy(update={"low": 98.5})
+    candles[-3] = candles[-3].model_copy(update={"low": 99.8})
+    candles[-2] = candles[-2].model_copy(update={"low": 99.8})
+    candles[-1] = Candle(
+        timestamp=candles[-1].timestamp,
+        open=99.9, high=100.21, low=99.0, close=99.5, volume=200,
+    )
+    candidate = evaluate_super_risky_5m(
+        candles, asof_timestamp=candles[-1].timestamp + 300, maintenance_margin_rate=0.005, contract_max_leverage=50, round_trip_cost_bps=10,
+    )
+    assert candidate is not None
+    assert candidate.side == "SHORT"
+    assert 30 <= candidate.leverage <= 50
+    assert candidate.target < candidate.entry_reference < candidate.stop
+
+
+def test_candidate_rejects_unfinished_or_stale_signal_candle():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    assert evaluate_super_risky_5m(
+        candles,
+        asof_timestamp=candles[-1].timestamp + 299,
+        maintenance_margin_rate=0.005,
+        contract_max_leverage=50,
+        round_trip_cost_bps=10,
+    ) is None
+    assert evaluate_super_risky_5m(
+        candles,
+        asof_timestamp=candles[-1].timestamp + 601,
+        maintenance_margin_rate=0.005,
+        contract_max_leverage=50,
+        round_trip_cost_bps=10,
+    ) is None
+
+
+def test_local_long_reversal_is_allowed_below_ema200():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    candles[-15] = candles[-15].model_copy(update={"high": 101.0, "low": 98.8})
+    candles[-3] = Candle(
+        timestamp=candles[-3].timestamp,
+        open=99.0, high=99.3, low=98.9, close=99.2, volume=100,
+    )
+    candles[-2] = Candle(
+        timestamp=candles[-2].timestamp,
+        open=99.0, high=99.4, low=98.9, close=99.2, volume=100,
+    )
+    candles[-1] = Candle(
+        timestamp=candles[-1].timestamp,
+        open=99.2, high=99.6, low=98.79, close=99.5, volume=200,
+    )
+    candidate = evaluate_super_risky_5m(
+        candles,
+        asof_timestamp=candles[-1].timestamp + 300,
+        maintenance_margin_rate=0.005,
+        contract_max_leverage=50,
+        round_trip_cost_bps=10,
+    )
+    assert candidate is not None
+    assert candidate.side == "LONG"
+    assert any("price closed below" in reason for reason in candidate.reasons)
+
+def test_super_risky_backtest_uses_one_target_and_three_bar_horizon():
+    from hamir_ai.backtest import simulate_super_risky_5m, super_risky_metrics
+
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(224)
+    ]
+    candles[206] = candles[206].model_copy(update={"high": 102.5})
+    candles[218] = candles[218].model_copy(update={"high": 100.2})
+    candles[219] = candles[219].model_copy(update={"high": 100.2})
+    candles[220] = Candle(
+        timestamp=candles[220].timestamp,
+        open=100.1, high=100.8, low=99.79, close=100.5, volume=200,
+    )
+    for index in (221, 222, 223):
+        candles[index] = Candle(
+            timestamp=candles[index].timestamp,
+            open=100.5, high=102.6, low=100.4, close=102.0, volume=200,
+        )
+    trades = simulate_super_risky_5m("BTCUSDT", candles)
+    assert len(trades) == 1
+    trade = trades[0]
+    assert trade.setup_type == "M5_EMA200_SWEEP_RECLAIM"
+    assert trade.timeframe == "5m"
+    assert trade.tp1 == trade.tp2 == trade.tp3
+    assert trade.tp1_outcome == "TP"
+    assert trade.bars_to_exit == 1
+    assert 30 <= trade.leverage <= 50
+    report = super_risky_metrics(trades)
+    assert report["single_target_outcomes"]["TP"] == 1
+    assert report["signals_in_requested_12_to_25pct_margin_roi_band"] in (0, 1)

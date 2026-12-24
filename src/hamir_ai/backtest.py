@@ -19,6 +19,8 @@ from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
 from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, evaluate_modular_research, evaluate_regime_router_research, _directional_bias, _valid_series
+from hamir_ai.gold_strategy import evaluate_gold_15m
+from hamir_ai.super_risky_strategy import evaluate_super_risky_5m
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 
@@ -58,6 +60,8 @@ class Trade:
     timeframe: str = "15m"
     horizon_scenarios: dict = field(default_factory=dict)
     adaptive_exit_scenario: dict = field(default_factory=dict)
+    leverage: int = 0
+    margin_roi_net_pct: float | None = None
 
 
 def closed_asof(
@@ -397,6 +401,138 @@ def simulate_symbol(
         i += max_hold_bars + 1
     return trades
 
+
+
+
+def simulate_super_risky_5m(
+    symbol: str,
+    c5: list[Candle],
+    *,
+    fee_bps: float = 6.0,
+    slippage_bps: float = 3.0,
+    max_hold_bars: int = 3,
+    assumed_mmr: float = 0.005,
+    assumed_contract_max_leverage: int = 50,
+) -> list[Trade]:
+    """Research-only one-target super-risky scalper.
+
+    MMR and max leverage are explicit hypothetical inputs until TheTrueTrade
+    contract/position-size risk tiers are machine-verified. This routine cannot
+    approve live leverage or publish signals.
+    """
+    if fee_bps < 0 or slippage_bps < 0 or max_hold_bars != 3:
+        raise ValueError("invalid super-risky research parameters")
+    if len(c5) < 221:
+        return []
+    trades: list[Trade] = []
+    i = 220
+    round_trip_cost_bps = 2 * fee_bps + 2 * slippage_bps
+    while i + 1 + max_hold_bars <= len(c5):
+        decision_time = c5[i].timestamp + 300
+        candidate = evaluate_super_risky_5m(
+            c5[max(0, i - 299):i + 1],
+            asof_timestamp=decision_time,
+            maintenance_margin_rate=assumed_mmr,
+            contract_max_leverage=assumed_contract_max_leverage,
+            round_trip_cost_bps=round_trip_cost_bps,
+        )
+        if candidate is None:
+            i += 1
+            continue
+        entry_bar = c5[i + 1]
+        slip = slippage_bps / 10_000
+        entry = entry_bar.open * (1 + slip if candidate.side == "LONG" else 1 - slip)
+        initial_risk = abs(candidate.entry_reference - candidate.stop)
+        if initial_risk <= 0 or abs(entry - candidate.entry_reference) > 0.20 * initial_risk:
+            i += 1
+            continue
+        direction = 1 if candidate.side == "LONG" else -1
+        risk = direction * (entry - candidate.stop)
+        reward = direction * (candidate.target - entry)
+        friction = entry * round_trip_cost_bps / 10_000
+        if risk <= 0 or reward <= 0 or (reward - friction) / (risk + friction) < 1.0:
+            i += 1
+            continue
+        details = _simulate_target_details(
+            c5, i + 1, candidate.side, entry, candidate.stop, candidate.target,
+            fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+        )
+        window = c5[i + 1:i + 1 + max_hold_bars]
+        before_exit = c5[i + 1:i + 1 + details["bars_to_exit"]]
+        mae, mfe = _excursions(window, candidate.side, entry)
+        mae_exit, mfe_exit = _excursions(before_exit, candidate.side, entry)
+        net_margin_roi = details["net_return_pct"] * candidate.leverage
+        trades.append(Trade(
+            symbol=symbol,
+            side=candidate.side,
+            score=1,
+            setup_type=candidate.setup_type,
+            reasons=candidate.reasons + ("hypothetical 0.5% MMR sensitivity; not a verified venue tier",),
+            signal_time=c5[i].timestamp,
+            entry_time=entry_bar.timestamp,
+            entry=entry,
+            stop=candidate.stop,
+            tp1=candidate.target,
+            tp2=candidate.target,
+            tp3=candidate.target,
+            tp1_outcome=details["outcome"],
+            tp1_net_return_pct=details["net_return_pct"],
+            tp2_outcome=details["outcome"],
+            tp2_net_return_pct=details["net_return_pct"],
+            tp3_outcome=details["outcome"],
+            tp3_net_return_pct=details["net_return_pct"],
+            mae_pct=mae,
+            mfe_pct=mfe,
+            stop_distance_pct=abs(entry - candidate.stop) / entry * 100,
+            stop_gap=details["stop_gap"],
+            stop_gap_excess_pct=details["stop_gap_excess_pct"],
+            same_bar_stop_target_collision=details["same_bar_stop_target_collision"],
+            bars_to_exit=details["bars_to_exit"],
+            exit_price=details["exit_price"],
+            mae_before_exit_pct=mae_exit,
+            mfe_before_exit_pct=mfe_exit,
+            timeframe="5m",
+            leverage=candidate.leverage,
+            margin_roi_net_pct=net_margin_roi,
+        ))
+        i += max_hold_bars + 1
+    return trades
+
+
+def super_risky_metrics(trades: list[Trade]) -> dict:
+    ordered = sorted(trades, key=lambda trade: trade.signal_time)
+    core = _core_metrics(ordered)
+    rois = [t.margin_roi_net_pct for t in ordered if t.margin_roi_net_pct is not None]
+    tp = [t for t in ordered if t.tp1_outcome == "TP"]
+    return {
+        "signals": len(ordered),
+        "longs": sum(t.side == "LONG" for t in ordered),
+        "shorts": sum(t.side == "SHORT" for t in ordered),
+        "single_target_outcomes": {
+            "TP": len(tp),
+            "SL": sum(t.tp1_outcome == "SL" for t in ordered),
+            "TIME": sum(t.tp1_outcome == "TIME" for t in ordered),
+            "CENSORED": sum(t.tp1_outcome == "CENSORED" for t in ordered),
+        },
+        "net_underlying_expectancy_pct": core["tp1_scenario"]["net_expectancy_pct_per_trade"],
+        "underlying_profit_factor": core["tp1_scenario"]["profit_factor"],
+        "block_bootstrap_expectancy_ci_95": _block_bootstrap_expectancy_ci(ordered),
+        "average_hypothetical_margin_roi_pct": round(sum(rois) / len(rois), 5) if rois else None,
+        "median_hypothetical_margin_roi_pct": round(sorted(rois)[len(rois) // 2], 5) if rois else None,
+        "signals_in_requested_12_to_25pct_margin_roi_band": sum(12 <= roi <= 25 for roi in rois),
+        "leverage_distribution": {
+            str(level): sum(t.leverage == level for t in ordered)
+            for level in sorted({t.leverage for t in ordered})
+        },
+        "stop_diagnostics": _stop_diagnostics(ordered),
+        "limitations": [
+            "The 0.5% MMR and 50x contract cap are hypothetical sensitivity inputs, not verified TheTrueTrade tiers.",
+            "Historical spread and funding are not modeled; fees and adverse slippage are modeled.",
+            "The leverage ROI is a linear approximation and excludes liquidation/maintenance-margin dynamics.",
+            "Single target only; the three legacy target columns are identical solely for shared report compatibility.",
+            "Research-only; no live signal publishing or order execution."
+        ],
+    }
 
 
 def simulate_5m_research(
@@ -1558,8 +1694,18 @@ async def run_live_historical_backtest() -> dict:
         raise ValueError("HAMIR_BACKTEST_DAYS must be 90 or 120") from exc
     target_history = _backtest_history_targets(history_days)
     research_5m_enabled = os.getenv("HAMIR_BACKTEST_5M_RESEARCH", "").strip().lower() in {"1", "true", "yes", "on"}
+    # A 60-day 5m history requires 44 API pages per contract. Keep this
+    # exploratory pass to the 12 highest-ranked eligible symbols so it can
+    # finish within the workflow budget; 15m/30m/1h still cover the full top 60.
+    research_5m_symbol_set = {
+        contract.market_symbol for contract in candidates[:12]
+    } if research_5m_enabled else set()
     all_trades: list[Trade] = []
     research_5m_trades: list[Trade] = []
+    research_5m_baseline_trades: list[Trade] = []
+    super_risky_5m_trades: list[Trade] = []
+    research_5m_symbols: list[str] = []
+    research_gold_trades: list[Trade] = []
     research_structure_trades: list[Trade] = []
     research_range_rejection_trades: list[Trade] = []
     research_hsltc_relaxed_trades: list[Trade] = []
@@ -1593,12 +1739,17 @@ async def run_live_historical_backtest() -> dict:
         # The optional 5m research fetch must never remove an otherwise valid
         # symbol from the production-path 15m/30m/1h backtest.
         research_5m_error = None
-        if research_5m_enabled:
+        if research_5m_enabled and symbol in research_5m_symbol_set:
             try:
                 histories["5"] = await fetch_limited_history(symbol, "5", 17280)
             except Exception as exc:
                 research_5m_error = str(exc)[:300]
         return symbol, histories, None, research_5m_error
+
+    def gold_backtest_evaluator(c15, _c30, c60, diagnostics=None, _prevalidated=False):
+        # The point-in-time macro calendar is not archived in this backtest;
+        # evaluate the gold price-action engine separately and report this limit.
+        return evaluate_gold_15m(c15, c60)
 
     loaded_results = await asyncio.gather(
         *(load_symbol_history(contract) for contract in candidates)
@@ -1618,6 +1769,11 @@ async def run_live_historical_backtest() -> dict:
             }
             for key, value in histories.items()
         }
+        if _asset_group(symbol) == "GOLD":
+            research_gold_trades.extend(simulate_symbol(
+                symbol, histories["15"], histories["30"], histories["60"],
+                strategy_evaluator=gold_backtest_evaluator,
+            ))
         symbol_rejections: dict[str, int] = {}
         all_trades.extend(simulate_symbol(
             symbol, histories["15"], histories["30"], histories["60"],
@@ -1648,8 +1804,20 @@ async def run_live_historical_backtest() -> dict:
         range_rejection_diagnostics_by_symbol[symbol] = range_rejections
         rejection_diagnostics_by_symbol[symbol] = symbol_rejections
         if research_5m_enabled and "5" in histories:
+            # Compare the 5m research against HSLTC on the exact same 60-day
+            # window and symbol set, not against the 90/120-day baseline.
+            research_5m_symbols.append(symbol)
+            research_5m_baseline_trades.extend(simulate_symbol(
+                symbol,
+                histories["15"][-60 * 96:],
+                histories["30"][-60 * 48:],
+                histories["60"][-60 * 24:],
+            ))
             research_5m_trades.extend(simulate_5m_research(
                 symbol, histories["5"], histories["15"], histories["30"], histories["60"]
+            ))
+            super_risky_5m_trades.extend(simulate_super_risky_5m(
+                symbol, histories["5"]
             ))
     rejection_totals: dict[str, int] = {}
     for symbol_counts in rejection_diagnostics_by_symbol.values():
@@ -1779,6 +1947,32 @@ async def run_live_historical_backtest() -> dict:
             "metrics": metrics(research_range_rejection_trades),
             "trades": [asdict(t) for t in research_range_rejection_trades],
         },
+        "research_gold_15m": {
+            "enabled": True,
+            "status": "research_only_separate_from_crypto_hsltc",
+            "strategy": "GOLD_15M_SWEEP_RECLAIM",
+            "max_holding_bars": 4,
+            "fee_bps_per_side": 6,
+            "slippage_bps_per_side": 3,
+            "limitations": [
+                "point-in-time macro news calendar is not archived or applied to historical entries",
+                "historical spread and funding are not modeled; live spread must be checked separately",
+                "results are technical-engine research only and do not approve live gold signals"
+            ],
+            "metrics": metrics(research_gold_trades),
+            "by_symbol": _group_metrics(research_gold_trades, "symbol"),
+            "trades": [asdict(t) for t in research_gold_trades],
+        },
+        "super_risky_5m": {
+            "enabled": research_5m_enabled,
+            "status": "research_only_not_live_approved",
+            "strategy": "M5_EMA200_SWEEP_RECLAIM",
+            "timeframe": "5m",
+            "max_holding_bars": 3,
+            "one_target_one_stop": True,
+            "metrics": super_risky_metrics(super_risky_5m_trades),
+            "trades": [asdict(t) for t in super_risky_5m_trades],
+        },
         "research_5m": {
             "status": "research_only_not_used_for_live_signals" if research_5m_enabled else "disabled_by_default_enable_with_HAMIR_BACKTEST_5M_RESEARCH=true",
             "enabled": research_5m_enabled,
@@ -1798,6 +1992,13 @@ async def run_live_historical_backtest() -> dict:
                 "historical spread and funding are not modeled; live spread must be checked separately",
                 "this research branch does not publish signals or place orders"
             ],
+            "symbols_requested_for_5m": sorted(research_5m_symbol_set),
+            "symbols_with_5m_history": research_5m_symbols,
+            "same_window_60d_comparison": {
+                "baseline_hsltc_15m_30m": metrics(research_5m_baseline_trades),
+                "five_minute_impulse": metrics(research_5m_trades),
+                "note": "Both strategies cover the same symbols with available 5m history and the same final 60 calendar days."
+            },
             "metrics": metrics(research_5m_trades),
             "trades": [asdict(t) for t in research_5m_trades],
         },

@@ -1,0 +1,168 @@
+"""Research-only, single-target 5m super-risky scalper.
+
+This module is deliberately not imported by the production publisher.
+It requires venue-specific maintenance margin and friction inputs before it
+will even propose a 30x-50x paper leverage tier.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import isfinite
+
+from hamir_ai.exchange.models import Candle
+from hamir_ai.indicators import atr, ema
+
+
+@dataclass(frozen=True)
+class SuperRiskyCandidate:
+    side: str
+    entry_reference: float
+    stop: float
+    target: float
+    risk_reward: float
+    leverage: int
+    estimated_margin_roi_pct: float
+    setup_type: str = "M5_EMA200_SWEEP_RECLAIM"
+    timeframe: str = "5m"
+    max_holding_bars: int = 3
+    reasons: tuple[str, ...] = ()
+
+
+def _valid_5m(candles: list[Candle], minimum: int = 220) -> bool:
+    if len(candles) < minimum:
+        return False
+    times = [c.timestamp for c in candles]
+    if times != sorted(times) or len(times) != len(set(times)):
+        return False
+    if any(timestamp % 300 != 0 for timestamp in times):
+        return False
+    if any(b - a != 300 for a, b in zip(times, times[1:])):
+        return False
+    for c in candles:
+        if not all(isfinite(v) for v in (c.open, c.high, c.low, c.close, c.volume)):
+            return False
+        if (min(c.open, c.high, c.low, c.close) <= 0 or c.volume < 0
+                or c.high < max(c.open, c.close, c.low)
+                or c.low > min(c.open, c.close, c.high)):
+            return False
+    return True
+
+
+def _safe_leverage(
+    stop_pct: float,
+    maintenance_margin_rate: float,
+    round_trip_cost_bps: float,
+    *,
+    min_leverage: int = 30,
+    max_leverage: int = 50,
+) -> int | None:
+    if not (0 < stop_pct < 1 and 0 <= maintenance_margin_rate < 1
+            and round_trip_cost_bps >= 0 and 1 <= min_leverage <= max_leverage <= 50):
+        return None
+    friction = round_trip_cost_bps / 10_000
+    required_headroom = stop_pct + friction
+    # Deliberately reserve half of theoretical margin headroom. The exact
+    # exchange liquidation formula/risk tier must replace this approximation
+    # before any production use.
+    for leverage in range(max_leverage, min_leverage - 1, -1):
+        theoretical = (1.0 / leverage) - maintenance_margin_rate
+        if theoretical > 0 and required_headroom <= 0.5 * theoretical:
+            return leverage
+    return None
+
+
+def evaluate_super_risky_5m(
+    candles_5m: list[Candle],
+    *,
+    asof_timestamp: int,
+    maintenance_margin_rate: float | None,
+    contract_max_leverage: int | None,
+    round_trip_cost_bps: float,
+    min_risk_reward: float = 1.0,
+    sweep_lookback: int = 12,
+) -> SuperRiskyCandidate | None:
+    """Return one single-target 5m candidate, or None; never places orders.
+
+    The caller must pass only fully closed 5m candles from one venue. A live
+    caller must replace entry_reference with a fresh executable quote and rerun
+    spread, drift, precision and order-book freshness checks.
+    """
+    if (maintenance_margin_rate is None or contract_max_leverage is None
+            or contract_max_leverage < 30 or not _valid_5m(candles_5m)):
+        return None
+    candle_close_time = candles_5m[-1].timestamp + 300
+    if candle_close_time > asof_timestamp or asof_timestamp - candle_close_time > 300:
+        return None
+    if sweep_lookback < 5 or len(candles_5m) < max(220, sweep_lookback + 5):
+        return None
+
+    closes = [c.close for c in candles_5m]
+    ema200 = ema(closes, 200)
+    atr14 = atr(candles_5m[-100:], 14)
+    if atr14 <= 0:
+        return None
+
+    last = candles_5m[-1]
+    prior = candles_5m[-(sweep_lookback + 3):-3]
+    micro = candles_5m[-3:-1]
+    if len(prior) != sweep_lookback or len(micro) != 2:
+        return None
+    prior_low = min(c.low for c in prior)
+    prior_high = max(c.high for c in prior)
+    micro_high = max(c.high for c in micro)
+    micro_low = min(c.low for c in micro)
+    pad = max(0.10 * atr14, last.close * 0.00015)
+
+    side: str | None = None
+    sweep_extreme: float | None = None
+    ema_regime = "above" if last.close >= ema200 else "below"
+    if (last.low < prior_low and last.close > prior_low and last.close > last.open
+            and last.close > micro_high):
+        side, sweep_extreme = "LONG", last.low
+    elif (last.high > prior_high and last.close < prior_high and last.close < last.open
+            and last.close < micro_low):
+        side, sweep_extreme = "SHORT", last.high
+    if side is None or sweep_extreme is None:
+        return None
+
+    entry = last.close
+    if side == "LONG":
+        stop = sweep_extreme - pad
+        target = prior_high
+        risk = entry - stop
+        reward = target - entry
+    else:
+        stop = sweep_extreme + pad
+        target = prior_low
+        risk = stop - entry
+        reward = entry - target
+    if risk <= 0 or reward <= 0 or risk >= entry * 0.02:
+        return None
+    rr = reward / risk
+    if rr < min_risk_reward:
+        return None
+
+    leverage = _safe_leverage(
+        risk / entry, maintenance_margin_rate, round_trip_cost_bps,
+        max_leverage=min(50, contract_max_leverage),
+    )
+    if leverage is None:
+        return None
+    net_price_return = max(0.0, reward / entry - round_trip_cost_bps / 10_000)
+    margin_roi = net_price_return * leverage * 100
+    return SuperRiskyCandidate(
+        side=side,
+        entry_reference=entry,
+        stop=stop,
+        target=target,
+        risk_reward=rr,
+        leverage=leverage,
+        estimated_margin_roi_pct=margin_roi,
+        reasons=(
+            "closed 5m liquidity sweep and reclaim",
+            f"EMA200 local context: price closed {ema_regime} the 200-period average; local sweep/structure trigger has priority",
+            "two-bar micro-structure break",
+            "single structural target and sweep-extreme stop",
+            "leverage capped by venue maintenance-margin headroom",
+        ),
+    )

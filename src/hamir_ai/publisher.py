@@ -37,6 +37,29 @@ def _save_state(keys: set[str]) -> None:
     STATE_PATH.write_text(json.dumps(sorted(keys)[-5000:], ensure_ascii=False), encoding="utf-8")
 
 
+
+def _signal_engine(signal: str) -> str:
+    lines = signal.splitlines()
+    first = lines[0].split("|", 1) if lines else ["", ""]
+    symbol = first[0].strip().upper()
+    if symbol in {"XAUUSDT", "PAXGUSDT"}:
+        return "gold"
+    setup = next(
+        (line.split(":", 1)[1].strip().upper() for line in lines[1:] if line.startswith("Setup:")),
+        "",
+    )
+    if setup.startswith("M5_") or "SUPER_RISKY" in setup:
+        return "super_risky"
+    return "crypto"
+
+
+def _approved_signals(
+    signals: list[str], *, crypto: bool, gold: bool, super_risky: bool
+) -> list[str]:
+    approved = {"crypto": crypto, "gold": gold, "super_risky": super_risky}
+    return [signal for signal in signals if approved[_signal_engine(signal)]]
+
+
 def _format_signal_message(signal: str) -> str:
     lines = signal.splitlines()
     first = lines[0].split("|", 1) if lines else ["UNKNOWN", "UNKNOWN"]
@@ -74,8 +97,13 @@ def _format_signal_message(signal: str) -> str:
 
 async def publish_once() -> int:
     news_enabled = os.getenv("TELEGRAM_NEWS_ENABLED", "false").strip().lower() == "true"
-    approved = os.getenv("TELEGRAM_STRATEGY_APPROVED", "false").strip().lower() == "true"
-    signals_enabled = settings.telegram_publish_enabled and approved
+    crypto_approved = os.getenv("TELEGRAM_STRATEGY_APPROVED", "false").strip().lower() == "true"
+    gold_approved = os.getenv("TELEGRAM_GOLD_STRATEGY_APPROVED", "false").strip().lower() == "true"
+    # Reserved independent release gate; the super-risky evaluator is not yet
+    # connected to _scan_market and therefore cannot publish any signal.
+    super_risky_approved = os.getenv("TELEGRAM_SUPER_RISKY_APPROVED", "false").strip().lower() == "true"
+    # Super-Risky has its own future gate, but is not part of the scan output yet.
+    signals_enabled = settings.telegram_publish_enabled and (crypto_approved or gold_approved)
     if not news_enabled and not signals_enabled:
         log.info("News disabled and signal publishing is locked")
         return 0
@@ -90,12 +118,18 @@ async def publish_once() -> int:
             except Exception:
                 log.exception("Gold macro news publishing failed")
         if not signals_enabled:
-            log.info("Signal publishing remains locked; informational news may still be sent")
+            log.info("All signal engines remain locked; informational news may still be sent")
             return 0
 
         signals, _ = await _scan_market()
+        approved_signals = _approved_signals(
+            signals,
+            crypto=crypto_approved,
+            gold=gold_approved,
+            super_risky=super_risky_approved,
+        )
         seen = _load_state()
-        for signal in signals:
+        for signal in approved_signals:
             key = signal_key(signal)
             if key in seen:
                 continue
@@ -108,7 +142,7 @@ async def publish_once() -> int:
             published += 1
         _save_state(seen)
 
-    log.info("Published %s new signals; %s candidates scanned", published, len(signals))
+    log.info("Published %s approved signals; %s candidates scanned", published, len(signals))
     return published
 
 

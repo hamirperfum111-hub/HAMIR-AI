@@ -146,3 +146,42 @@ def test_live_scan_freshness_boundary_is_exactly_20_minutes():
     candles = [type("CandleStub", (), {"timestamp": 10 * 3600})()]
     assert _decision_candle_is_fresh(candles, 10 * 3600 + 15 * 60 + 20 * 60)
     assert not _decision_candle_is_fresh(candles, 10 * 3600 + 15 * 60 + 20 * 60 + 1)
+
+
+def test_publisher_release_gates_are_independent_for_crypto_gold_and_super_risky():
+    from hamir_ai.publisher import _approved_signals
+
+    crypto = "BTCUSDT | LONG\nSetup: SWEEP_FVG\nEntry: 100"
+    gold = "XAUUSDT | SHORT\nSetup: GOLD_15M_SWEEP_RECLAIM\nEntry: 2000"
+    risky = "ETHUSDT | LONG\nSetup: M5_EMA200_SWEEP_RECLAIM\nEntry: 3000"
+    signals = [crypto, gold, risky]
+
+    assert _approved_signals(signals, crypto=False, gold=True, super_risky=False) == [gold]
+    assert _approved_signals(signals, crypto=True, gold=False, super_risky=False) == [crypto]
+    assert _approved_signals(signals, crypto=False, gold=False, super_risky=True) == [risky]
+    assert _approved_signals(signals, crypto=False, gold=False, super_risky=False) == []
+
+
+
+
+def test_telegram_bot_filters_crypto_and_gold_with_separate_release_gates(monkeypatch):
+    from hamir_ai.telegram_bot import _channel_signal_approved
+
+    crypto = "BTCUSDT | LONG\nSetup: SWEEP_FVG"
+    gold = "XAUUSDT | SHORT\nSetup: GOLD_15M_SWEEP_RECLAIM"
+    monkeypatch.setenv("TELEGRAM_STRATEGY_APPROVED", "false")
+    monkeypatch.setenv("TELEGRAM_GOLD_STRATEGY_APPROVED", "true")
+    assert _channel_signal_approved(crypto) is False
+    assert _channel_signal_approved(gold) is True
+
+
+def test_super_risky_gate_does_not_enable_channel_publisher_alone(monkeypatch):
+    from hamir_ai import telegram_bot
+
+    monkeypatch.setattr(telegram_bot.settings, "telegram_publish_enabled", True)
+    monkeypatch.setenv("TELEGRAM_STRATEGY_APPROVED", "false")
+    monkeypatch.setenv("TELEGRAM_GOLD_STRATEGY_APPROVED", "false")
+    monkeypatch.setenv("TELEGRAM_SUPER_RISKY_APPROVED", "true")
+    assert telegram_bot._channel_publishing_enabled() is False
+
+

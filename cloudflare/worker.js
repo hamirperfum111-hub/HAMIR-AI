@@ -58,11 +58,11 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
     await sendText(
       env,
       chatId,
-      "وضعیت Hamir Sniper\n• موتور تحلیل: آزمایشی و فقط‌خواندنی\n• اتصال صرافی: هنگام اسکن بررسی می‌شود\n• انتشار سیگنال: قفل ایمنی فعال\n• معامله خودکار: غیرفعال؛ هیچ سفارشی ارسال نمی‌شود."
+      "وضعیت Hamir Sniper\n• سیگنال لحظه‌ای: HSLTC مستقل | 15m/30m با زمینه 1h\n• موتور طلا: مستقل | ستاپ 15m + فیلتر خبر و سشن\n• سوپرریسکی: موتور 5m با EMA200 | فقط تحقیق و تست کاغذی\n• انتشار سیگنال کانال: قفل تا اعتبارسنجی\n• معامله خودکار: غیرفعال؛ هیچ سفارشی ارسال نمی‌شود."
     );
     return;
   }
-  if (action !== "scan" && action !== "report") {
+  if (action !== "scan" && action !== "gold_scan" && action !== "super_risky_scan" && action !== "report") {
     await sendText(env, chatId, "این عملیات در نسخه فعلی پشتیبانی نمی‌شود.");
     return;
   }
@@ -70,12 +70,20 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
     await sendText(env, chatId, "برای امنیت، Live Signal و گزارش فقط در گفت‌وگوی خصوصی با ربات اجرا می‌شوند.");
     return;
   }
+  if (action === "super_risky_scan") {
+    await sendText(
+      env,
+      chatId,
+      "موتور سوپرریسکی فعلاً فقط در مرحله تحقیق و تست کاغذی است؛ تا تکمیل بک‌تست مستقل و تأیید مارجین نگهداری و فرمول لیکوییدیشن هر قرارداد، سیگنال یا لوریج ۳۰ تا ۵۰ صادر نمی‌کند."
+    );
+    return;
+  }
   const admin = isAdmin(userId, env);
   if (action === "report" && !admin) {
     await sendText(env, chatId, "گزارش مدیریتی فقط برای مدیر ربات فعال است.");
     return;
   }
-  if (action === "scan" && !admin) {
+  if ((action === "scan" || action === "gold_scan") && !admin) {
     const now = Date.now();
     const previous = await env.UPDATES.prepare(
       "SELECT last_scan_at FROM panel_scan_limits WHERE user_id=?"
@@ -91,15 +99,19 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
       "INSERT INTO panel_scan_limits (user_id,last_scan_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET last_scan_at=excluded.last_scan_at"
     ).bind(String(userId), now).run();
   }
-  const symbols = Array.isArray(details.symbols) ? details.symbols : [];
+  const symbols = action === "gold_scan"
+    ? ["XAUUSDT", "PAXGUSDT"]
+    : Array.isArray(details.symbols) ? details.symbols : [];
   const mode = details.mode === "smart" ? "smart" : "manual";
-  await dispatchWorkflow(env, chatId, action, { symbols, mode });
+  await dispatchWorkflow(env, chatId, action === "report" ? "report" : "scan", { symbols, mode });
   await sendText(
     env,
     chatId,
-    action === "scan"
-      ? "درخواست اسکن ثبت شد. پس از پایان بررسی بازار، نتیجه همین‌جا ارسال می‌شود."
-      : "درخواست گزارش معاملات آزمایشی ثبت شد. گزارش پس از اجرای پایش ارسال می‌شود."
+    action === "report"
+      ? "درخواست گزارش معاملات آزمایشی ثبت شد. گزارش پس از اجرای پایش ارسال می‌شود."
+      : action === "gold_scan"
+        ? "درخواست موتور اختصاصی طلا ثبت شد؛ پس از بررسی داده و خبرهای رسمی، نتیجه همین‌جا ارسال می‌شود."
+        : "درخواست اسکن ثبت شد. پس از پایان بررسی بازار، نتیجه همین‌جا ارسال می‌شود."
   );
 }
 
