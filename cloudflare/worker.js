@@ -84,27 +84,30 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
     await sendText(env, chatId, "گزارش مدیریتی فقط برای مدیر ربات فعال است.");
     return;
   }
-  if ((action === "scan" || action === "gold_scan") && !admin) {
-    const now = Date.now();
+  const scanRequest = action === "scan" || action === "gold_scan";
+  if (scanRequest) {
     const previous = await env.UPDATES.prepare(
       "SELECT last_scan_at FROM panel_scan_limits WHERE user_id=?"
     ).bind(String(userId)).first();
     const lastScanAt = Number(previous?.last_scan_at || 0);
     const cooldownMs = 5 * 60 * 1000;
+    const now = Date.now();
     if (lastScanAt && now - lastScanAt < cooldownMs) {
-      const remaining = Math.ceil((cooldownMs - (now - lastScanAt)) / 60000);
-      await sendText(env, chatId, `درخواست بعدی Live Signal حدود ${remaining} دقیقه دیگر امکان‌پذیر است.`);
+      const remaining = Math.max(1, Math.ceil((cooldownMs - (now - lastScanAt)) / 60000));
+      await sendText(env, chatId, `درخواست قبلی هنوز در حال بررسی یا ثبت نتیجه است؛ برای جلوگیری از اجرای تکراری، ${remaining} دقیقه دیگر دوباره درخواست بده.`);
       return;
     }
-    await env.UPDATES.prepare(
-      "INSERT INTO panel_scan_limits (user_id,last_scan_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET last_scan_at=excluded.last_scan_at"
-    ).bind(String(userId), now).run();
   }
   const symbols = action === "gold_scan"
     ? ["XAUUSDT", "PAXGUSDT"]
     : Array.isArray(details.symbols) ? details.symbols : [];
   const mode = details.mode === "smart" ? "smart" : "manual";
   await dispatchWorkflow(env, chatId, action === "report" ? "report" : action === "gold_scan" ? "gold_scan" : "scan", { symbols, mode });
+  if (scanRequest) {
+    await env.UPDATES.prepare(
+      "INSERT INTO panel_scan_limits (user_id,last_scan_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET last_scan_at=excluded.last_scan_at"
+    ).bind(String(userId), Date.now()).run();
+  }
   await sendText(
     env,
     chatId,
