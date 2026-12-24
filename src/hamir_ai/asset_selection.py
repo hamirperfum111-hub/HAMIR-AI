@@ -156,7 +156,7 @@ class DiscoveryRankedContract:
     contract: Contract
     score: float
     direction: str
-    confidence: float
+    coverage: float
     components: dict[str, float | None]
     quality_score: float
 
@@ -258,7 +258,7 @@ def rank_discovery_contracts(
                 contract=contract,
                 score=round(50.0 * 0.75 + quality_score * 0.25, 2),
                 direction="NEUTRAL",
-                confidence=0.25,
+                coverage=0.25,
                 components={
                     "trend_persistence": None,
                     "relative_strength_6h": None,
@@ -289,7 +289,7 @@ def rank_discovery_contracts(
                 contract=contract,
                 score=round(score, 2),
                 direction=side,
-                confidence=round(coverage, 3),
+                coverage=round(coverage, 3),
                 components={name: None if value is None else round(value, 2)
                             for name, value in parts.items()},
                 quality_score=quality_score,
@@ -299,12 +299,12 @@ def rank_discovery_contracts(
     best_by_symbol: dict[str, DiscoveryRankedContract] = {}
     for item in ranked:
         current = best_by_symbol.get(item.contract.market_symbol)
-        if current is None or (item.score, item.confidence, item.direction == "LONG") > (
-            current.score, current.confidence, current.direction == "LONG"
+        if current is None or (item.score, item.coverage, item.direction == "LONG") > (
+            current.score, current.coverage, current.direction == "LONG"
         ):
             best_by_symbol[item.contract.market_symbol] = item
     return sorted(
         best_by_symbol.values(),
-        key=lambda item: (-item.score, -item.confidence,
+        key=lambda item: (-item.score, -item.coverage,
                           item.contract.market_symbol),
     )
