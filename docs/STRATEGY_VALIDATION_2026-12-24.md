@@ -57,6 +57,8 @@ The 4-bar default is visibly short for the current structural targets: it produc
 
 The 16-bar TP3 scenario is exploratory: 32 trades only, with 22 in-sample trades (+0.0452%, PF 1.072) and 10 OOS trades (+0.2247%, PF 1.471). It does not meet the overall PF >1.20 gate, lacks a dedicated confidence interval and friction-stress proof, and excludes historical funding. It must remain research-only. Do not silently change the live holding rule based on this small sample.
 
+**Root-cause clue:** TP1 sat at a median 1.46R from entry (range 1.42R–2.43R). During the baseline four-bar observation window, only 1 of 32 trades reached a favorable excursion of at least 1R. This helps explain why none reached the current structural targets before the four-bar timeout. The 8/12/16-bar scenarios are useful follow-up hypotheses, but extending time alone is not validated alpha.
+
 Timeout attribution: 31 baseline time exits comprised 14 profitable time exits, 6 adverse-pressure/no-follow-through, 5 no-follow-through, 5 mixed-price-action, and 1 partial-favorable-progress case. These are diagnostic labels only, not a validated new exit rule.
 
 ## Alternative engines — rejected for now
