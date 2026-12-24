@@ -37,7 +37,7 @@ def test_report_command_sends_paper_ledger_report(monkeypatch):
             assert path == "data/test-paper.sqlite3"
         def report(self):
             return {"open": 0}
-    async def send(chat_id, message):
+    async def send(chat_id, message, **kwargs):
         sent.append((chat_id, message))
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "777")
     monkeypatch.setenv("TELEGRAM_COMMAND", "report")
