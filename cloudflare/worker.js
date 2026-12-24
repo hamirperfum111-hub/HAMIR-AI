@@ -191,8 +191,8 @@ async function handleMessage(env, message) {
     }
     const result = await env.UPDATES.prepare("SELECT update_id,received_at,error FROM telegram_updates WHERE status='failed' ORDER BY received_at DESC LIMIT 10").all();
     const rows = result.results || [];
-    const report = rows.length ? rows.map(row => "#" + row.update_id + " | " + new Date(Number(row.received_at)).toISOString() + "\\n" + String(row.error || "خطای نامشخص").slice(0, 220)).join("\\n\\n") : "خطای ثبت‌شده‌ای در وب‌هوک وجود ندارد.";
-    await sendText(env, chatId, "آخرین خطاهای وب‌هوک\\n" + report);
+    const report = rows.length ? rows.map(row => "#" + row.update_id + " | " + new Date(Number(row.received_at)).toISOString() + "\n" + String(row.error || "خطای نامشخص").replace(/(?:bot)?\d{8,}:[A-Za-z0-9_-]{20,}/g, "[REDACTED]").slice(0, 220)).join("\n\n") : "خطای ثبت‌شده‌ای در وب‌هوک وجود ندارد.";
+    await sendText(env, chatId, "آخرین خطاهای وب‌هوک\n" + report);
   } else if (command === "/status") {
     await handleAction(env, chatId, userId, "status", message.chat.type);
   } else if (command === "/scan") {
