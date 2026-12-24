@@ -113,11 +113,12 @@ def evaluate_super_risky_5m(
 
     side: str | None = None
     sweep_extreme: float | None = None
+    ema_regime = "above" if last.close >= ema200 else "below"
     if (last.low < prior_low and last.close > prior_low and last.close > last.open
-            and last.close > micro_high and last.close >= ema200):
+            and last.close > micro_high):
         side, sweep_extreme = "LONG", last.low
     elif (last.high > prior_high and last.close < prior_high and last.close < last.open
-            and last.close < micro_low and last.close <= ema200):
+            and last.close < micro_low):
         side, sweep_extreme = "SHORT", last.high
     if side is None or sweep_extreme is None:
         return None
@@ -156,7 +157,7 @@ def evaluate_super_risky_5m(
         estimated_margin_roi_pct=margin_roi,
         reasons=(
             "closed 5m liquidity sweep and reclaim",
-            "EMA200 local regime reclaim/rejection",
+            f"EMA200 local context: price closed {ema_regime} the 200-period average; local sweep/structure trigger has priority",
             "two-bar micro-structure break",
             "single structural target and sweep-extreme stop",
             "leverage capped by venue maintenance-margin headroom",
