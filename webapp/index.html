@@ -199,7 +199,7 @@ async function sendAction(action,extra={}){
 }
 async function pollPanelScan(requestId){
  const box=document.getElementById('analysisLatest');
- for(let attempt=0;attempt<80;attempt++){
+ for(let attempt=0;attempt<180;attempt++){
   await new Promise(resolve=>setTimeout(resolve,2500));
   const response=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/scan-result?request_id='+encodeURIComponent(requestId),{headers:{Authorization:'tma '+tg.initData}});
   const data=await response.json();
