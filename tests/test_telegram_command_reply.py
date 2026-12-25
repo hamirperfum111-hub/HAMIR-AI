@@ -56,3 +56,28 @@ def test_command_reply_rejects_missing_chat_or_unknown_command(monkeypatch):
     monkeypatch.setenv("TELEGRAM_COMMAND", "publish")
     with pytest.raises(ValueError):
         asyncio.run(reply.main())
+
+
+def test_panel_scan_runs_without_telegram_chat_id(monkeypatch):
+    sent = []
+    async def scan(selected_symbols=None, *, smart=False, engine=None):
+        assert selected_symbols == ["BTCUSDT"]
+        assert smart is True
+        assert engine == "crypto"
+        return [], "panel scan summary"
+    async def send(chat_id, message, **kwargs):
+        sent.append((chat_id, message, kwargs))
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+    monkeypatch.setenv("TELEGRAM_PANEL_REQUEST_ID", "00000000-0000-4000-8000-000000000001")
+    monkeypatch.setenv("TELEGRAM_COMMAND", "scan")
+    monkeypatch.setenv("TELEGRAM_SCAN_MODE", "smart")
+    monkeypatch.setenv("TELEGRAM_SELECTED_SYMBOLS", '["BTCUSDT"]')
+    monkeypatch.setattr(reply, "_scan_market", scan)
+    monkeypatch.setattr(reply, "_send", send)
+
+    asyncio.run(reply.main())
+
+    assert len(sent) == 1
+    assert sent[0][0] == ""
+    assert "سیگنال معتبر: 0" in sent[0][1]
+    assert sent[0][2]["signals"] == []
