@@ -59,8 +59,9 @@ async def _send(chat_id: str, text: str, *, signals: list[str] | None = None) ->
 async def main() -> None:
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     command = os.environ.get("TELEGRAM_COMMAND", "").strip().lower()
-    if not chat_id or command not in {"scan", "gold_scan", "report"}:
-        raise ValueError("TELEGRAM_CHAT_ID and a supported TELEGRAM_COMMAND are required")
+    request_id = os.environ.get("TELEGRAM_PANEL_REQUEST_ID", "").strip()
+    if (not chat_id and not request_id) or command not in {"scan", "gold_scan", "report"}:
+        raise ValueError("A Telegram chat ID or panel request ID and a supported command are required")
 
     if command in {"scan", "gold_scan"}:
         started = datetime.now(timezone.utc)
