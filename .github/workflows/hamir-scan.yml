@@ -192,11 +192,19 @@ jobs:
               if (channel.type !== "channel" || (channel.username || "").toLowerCase() !== "hamir_ai_signal") {
                 throw new Error("Configured Telegram destination is not the expected @Hamir_Ai_signal channel.");
               }
-              // Some channels do not expose their administrator list through the Bot API.
-              // Do not mistake that API limitation for missing rights: the actual publisher
-              // will validate posting permission against Telegram's sendMessage response.
+              const membership = await telegram("getChatMember", { chat_id: channel.id, user_id: bot.id });
+              if (!membership.response.ok || !membership.data.ok) {
+                throw new Error("getChatMember failed: " + (membership.data.description || membership.response.status));
+              }
+              const member = membership.data.result;
+              console.log("Bot channel membership: status=" + member.status + ", can_post_messages=" + String(member.can_post_messages));
+              const isAdmin = member.status === "creator" || member.status === "administrator";
+              const canPost = member.status === "creator" || member.can_post_messages === true;
+              if (!isAdmin || !canPost) {
+                throw new Error("Bot must be channel administrator with Post Messages permission.");
+              }
               ready = true;
-              console.log("Bot and destination identities verified. No test message sent; Telegram will confirm posting rights on the next real publication.");
+              console.log("Bot identity, channel identity, administrator role, and Post Messages permission verified.");
             } catch (error) {
               console.warn("Telegram channel identity verification failed: " + String(error));
             }
