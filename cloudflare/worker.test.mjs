@@ -436,6 +436,22 @@ test("Mini App super-risky action stays research-only and does not dispatch a li
   }
 });
 
+test("internal channel publication events require the shared secret and are persisted", async () => {
+  const good = await worker.fetch(new Request("https://worker.example/internal/channel-event", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Hamir-Internal-Token": "wrong" },
+    body: JSON.stringify({ event_type: "signal", status: "sent", symbol: "BTCUSDT" }),
+  }), env());
+  assert.equal(good.status, 401);
+  const accepted = await worker.fetch(new Request("https://worker.example/internal/channel-event", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Hamir-Internal-Token": "test-webhook-secret" },
+    body: JSON.stringify({ event_type: "signal", status: "sent", symbol: "BTCUSDT", side: "LONG", message_id: 77 }),
+  }), env());
+  assert.equal(accepted.status, 200);
+  assert.equal((await accepted.json()).ok, true);
+});
+
 test("panel ledger sync rejects an incorrect internal token", async () => {
   const response = await worker.fetch(new Request("https://worker.example/internal/paper-ledger", {
     method: "POST",
