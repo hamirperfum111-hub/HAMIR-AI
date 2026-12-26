@@ -157,7 +157,7 @@ test("private non-admin can request a Live Signal scan", async () => {
   }
 });
 
-test("non-admin Live Signal requests are rate-limited per user", async () => {
+test("Live Signal requests are not blocked by a fixed cooldown after completion", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url, options) => {
@@ -174,8 +174,8 @@ test("non-admin Live Signal requests are rate-limited per user", async () => {
       }), e);
       assert.equal(response.status, 200);
     }
-    assert.equal(calls.filter(url => url.includes("api.github.com")).length, 1);
-    assert.equal(e.UPDATES.scanLimits.get("88888").last_scan_at > 0, true);
+    assert.equal(calls.filter(url => url.includes("api.github.com")).length, 2);
+    assert.equal(e.UPDATES.scanLimits.has("88888"), false);
   } finally {
     globalThis.fetch = originalFetch;
   }
