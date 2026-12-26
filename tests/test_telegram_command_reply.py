@@ -7,10 +7,11 @@ import hamir_ai.telegram_command_reply as reply
 
 def test_scan_command_sends_private_scan_summary(monkeypatch):
     sent = []
-    async def scan(selected_symbols=None, *, smart=False, engine=None):
+    async def scan(selected_symbols=None, *, smart=False, engine=None, discovery_only=False):
         assert selected_symbols == ["BTCUSDT"]
         assert smart is True
         assert engine == "crypto"
+        assert discovery_only is False
         return [], "scan summary"
     async def send(chat_id, message, **kwargs):
         sent.append((chat_id, message))
@@ -64,6 +65,7 @@ def test_panel_scan_runs_without_telegram_chat_id(monkeypatch):
         assert selected_symbols == ["BTCUSDT"]
         assert smart is True
         assert engine == "crypto"
+        assert discovery_only is False
         return [], "panel scan summary"
     async def send(chat_id, message, **kwargs):
         sent.append((chat_id, message, kwargs))
@@ -80,4 +82,30 @@ def test_panel_scan_runs_without_telegram_chat_id(monkeypatch):
     assert len(sent) == 1
     assert sent[0][0] == ""
     assert "سیگنال معتبر: 0" in sent[0][1]
+    assert sent[0][2]["signals"] == []
+
+
+def test_discovery_command_returns_candidate_ranking_without_running_signal_engine(monkeypatch):
+    sent = []
+    async def scan(selected_symbols=None, *, smart=False, engine=None, discovery_only=False):
+        assert selected_symbols is None
+        assert smart is True
+        assert engine == "crypto"
+        assert discovery_only is True
+        return [], "discovery ranking"
+    async def send(chat_id, message, **kwargs):
+        sent.append((chat_id, message, kwargs))
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+    monkeypatch.setenv("TELEGRAM_PANEL_REQUEST_ID", "00000000-0000-4000-8000-000000000002")
+    monkeypatch.setenv("TELEGRAM_COMMAND", "discover")
+    monkeypatch.setenv("TELEGRAM_SCAN_MODE", "smart")
+    monkeypatch.setenv("TELEGRAM_SELECTED_SYMBOLS", "[]")
+    monkeypatch.setattr(reply, "_scan_market", scan)
+    monkeypatch.setattr(reply, "_send", send)
+
+    asyncio.run(reply.main())
+
+    assert len(sent) == 1
+    assert "کشف بازار" in sent[0][1]
+    assert "discovery ranking" in sent[0][1]
     assert sent[0][2]["signals"] == []
