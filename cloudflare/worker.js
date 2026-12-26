@@ -167,10 +167,29 @@ async function handleMessage(env, message) {
     return;
   }
   if (command === "/start" || command === "/help") {
-    const menu = message.chat.type === "private" && env.WEBAPP_URL
+    const webAppUrl = message.chat.type === "private" && env.WEBAPP_URL
+      ? env.WEBAPP_URL + "?startapp=live"
+      : "";
+    if (webAppUrl) {
+      // Telegram's menu button appears beside the message composer (near the sticker icon).
+      // Failure to configure it must not block /start or the reply-keyboard entry.
+      try {
+        await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/setChatMenuButton`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            chat_id: chatId,
+            menu_button: { type: "web_app", text: "ورود به سیگنال", web_app: { url: webAppUrl } },
+          }),
+        });
+      } catch (error) {
+        console.error("setChatMenuButton failed", String(error?.message || error).slice(0, 180));
+      }
+    }
+    const menu = webAppUrl
       ? {
           keyboard: [
-            [{ text: "⚡ Live Signal", web_app: { url: env.WEBAPP_URL + "?startapp=live" } }],
+            [{ text: "🚀 ورود به ربات", web_app: { url: webAppUrl } }],
             [{ text: "🔐 Verification · Coming Soon" }],
             [{ text: "🆘 Support" }],
           ],
@@ -181,7 +200,7 @@ async function handleMessage(env, message) {
     await sendText(
       env,
       chatId,
-      "🤖 Hamir Sniper\nبرای شروع، یکی از گزینه‌های زیر را انتخاب کن.\nتحلیل فقط‌خواندنی است و هیچ سفارش معاملاتی ارسال نمی‌شود.",
+      "🤖 Hamir Sniper\nبرای ورود به بخش سیگنال و تحلیل، از دکمه «ورود به ربات» یا دکمه «ورود به سیگنال» کنار کادر پیام استفاده کن.\nتحلیل فقط‌خواندنی است و هیچ سفارش معاملاتی ارسال نمی‌شود.",
       menu
     );
     return;
