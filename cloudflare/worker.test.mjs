@@ -789,6 +789,30 @@ test("authenticated Mini App scan dispatches a correlated request without Telegr
   }
 });
 
+test("authenticated Mini App smart discovery dispatches a discovery-only command", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), options });
+    if (String(url).includes("api.github.com")) return new Response(null, { status: 204 });
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const e = env();
+    const response = await worker.fetch(new Request("https://worker.example/api/scan", {
+      method: "POST",
+      headers: { "content-type": "application/json", Authorization: "tma " + signedInitData(12345) },
+      body: JSON.stringify({ command: "discover", mode: "smart", symbols: [] }),
+    }), e);
+    assert.equal(response.status, 202);
+    const dispatch = calls.find(call => call.url.includes("api.github.com"));
+    const inputs = JSON.parse(dispatch.options.body).inputs;
+    assert.equal(inputs.command, "discover");
+    assert.equal(inputs.scan_mode, "smart");
+    assert.equal(inputs.request_id, (await response.json()).request_id);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("admin can publish a completed panel signal to the configured Telegram channel", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
