@@ -359,6 +359,23 @@ async function handlePanelApi(request, env, url) {
     if (!row) return panelJson({ ok: false, error: "request_not_found" }, 404);
     return panelJson({ ok: true, request: row });
   }
+  if (url.pathname === "/internal/channel-event" && request.method === "POST") {
+    const expected = String(env.WEBHOOK_SECRET || "");
+    if (!expected || request.headers.get("X-Hamir-Internal-Token") !== expected) return panelJson({ ok: false, error: "unauthorized" }, 401);
+    let payload;
+    try { payload = await request.json(); } catch { return panelJson({ ok: false, error: "invalid_json" }, 400); }
+    if (!["signal","news","test"].includes(payload?.event_type) || !["sent","failed"].includes(payload?.status)) return panelJson({ ok: false, error: "invalid_channel_event" }, 400);
+    const eventId = String(payload.event_id || crypto.randomUUID()).slice(0, 160);
+    await env.UPDATES.prepare("INSERT OR REPLACE INTO telegram_channel_events (event_id,event_type,status,created_at,message_id,signal_key,symbol,side,error,details_json) VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .bind(eventId, payload.event_type, payload.status, Date.now(),
+        payload.message_id == null ? null : String(payload.message_id).slice(0, 80),
+        payload.signal_key == null ? null : String(payload.signal_key).slice(0, 240),
+        payload.symbol == null ? null : String(payload.symbol).slice(0, 32),
+        payload.side == null ? null : String(payload.side).slice(0, 8),
+        payload.error == null ? null : String(payload.error).slice(0, 500),
+        JSON.stringify(payload.details || {}).slice(0, 2000)).run();
+    return panelJson({ ok: true, event_id: eventId });
+  }
   if (url.pathname === "/internal/scan-result" && request.method === "POST") {
     const expected = String(env.WEBHOOK_SECRET || "");
     if (!expected || request.headers.get("X-Hamir-Internal-Token") !== expected) return panelJson({ ok: false, error: "unauthorized" }, 401);
@@ -447,11 +464,12 @@ async function handlePanelApi(request, env, url) {
     }
     const user = telegramUserFromInitData(initData);
     if (!user || !isAdmin(user.id, env)) return panelJson({ ok: false, error: "admin_required" }, 403);
-    const [users, failures, stops, signals] = await Promise.all([
+    const [users, failures, stops, signals, channelEvents] = await Promise.all([
       env.UPDATES.prepare("SELECT user_id,chat_id,username,first_name,last_name,language_code,first_seen,last_seen,blocked FROM panel_users ORDER BY last_seen DESC LIMIT 100").all(),
       env.UPDATES.prepare("SELECT update_id,received_at,completed_at,error FROM telegram_updates WHERE status='failed' ORDER BY received_at DESC LIMIT 30").all(),
       env.UPDATES.prepare("SELECT symbol,side,signal_time,entry,stop,exit_price,net_return_pct,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason FROM paper_signals WHERE status='SL' ORDER BY exit_time DESC LIMIT 50").all(),
       env.UPDATES.prepare("SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,net_return_pct,bars_held,max_favorable_r,max_adverse_r,stop_reason FROM paper_signals ORDER BY signal_time DESC LIMIT 500").all(),
+      env.UPDATES.prepare("SELECT event_id,event_type,status,created_at,message_id,signal_key,symbol,side,error FROM telegram_channel_events ORDER BY created_at DESC LIMIT 100").all(),
     ]);
     let channel = { configured: Boolean(env.TELEGRAM_CHAT_ID), checked: false, status: "not_configured", can_post_messages: false, error: null };
     if (env.TELEGRAM_CHAT_ID && env.TELEGRAM_BOT_TOKEN) {
@@ -482,6 +500,7 @@ async function handlePanelApi(request, env, url) {
       failures: failures.results || [],
       stops: stops.results || [],
       signals: signals.results || [],
+      channelEvents: channelEvents.results || [],
       channel,
       admin: { user_id: String(user.id), user_count: (users.results || []).length },
     });
