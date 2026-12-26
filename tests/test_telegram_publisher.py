@@ -1,6 +1,40 @@
 from hamir_ai.publisher import signal_key
 
 
+def test_channel_event_logger_persists_publication_result(monkeypatch):
+    import json
+    from hamir_ai import publisher
+
+    monkeypatch.setenv("TELEGRAM_PANEL_API_URL", "https://worker.example")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "test-secret")
+    captured = {}
+
+    class Response:
+        status = 200
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["headers"] = dict(request.header_items())
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        captured["timeout"] = timeout
+        return Response()
+
+    monkeypatch.setattr(publisher.urllib.request, "urlopen", fake_urlopen)
+    publisher._log_channel_event(
+        event_type="signal", status="sent", signal_key_value="BTCUSDT|LONG",
+        symbol="BTCUSDT", side="LONG", message_id=42,
+    )
+    assert captured["url"] == "https://worker.example/internal/channel-event"
+    assert captured["payload"]["event_type"] == "signal"
+    assert captured["payload"]["status"] == "sent"
+    assert captured["payload"]["message_id"] == "42"
+    assert captured["headers"]["X-hamir-internal-token"] == "test-secret"
+
+
 def test_signal_key_uses_symbol_direction_and_closed_bar_timestamp():
     signal = "NOTUSDT | LONG\nEntry: 0.0004\nSignal candle: 1800000000"
     assert signal_key(signal) == "NOTUSDT | LONG|Signal candle: 1800000000"
