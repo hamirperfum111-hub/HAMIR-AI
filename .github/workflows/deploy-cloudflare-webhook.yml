@@ -210,7 +210,7 @@ jobs:
       - name: Check Telegram channel admin and posting permission
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
+          TELEGRAM_CHANNEL_ID: "-1004323412269"
         run: |
           node --input-type=module <<'NODE'
           const token = process.env.TELEGRAM_BOT_TOKEN;
