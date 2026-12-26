@@ -5,6 +5,9 @@ import asyncio
 import json
 import logging
 import os
+import urllib.error
+import urllib.request
+import uuid
 from pathlib import Path
 
 from telegram import Bot
@@ -58,6 +61,49 @@ def _approved_signals(
 ) -> list[str]:
     approved = {"crypto": crypto, "gold": gold, "super_risky": super_risky}
     return [signal for signal in signals if approved[_signal_engine(signal)]]
+
+
+def _log_channel_event(
+    *,
+    event_type: str,
+    status: str,
+    signal_key_value: str | None = None,
+    symbol: str | None = None,
+    side: str | None = None,
+    message_id: int | str | None = None,
+    error: str | None = None,
+) -> None:
+    base_url = os.getenv("TELEGRAM_PANEL_API_URL", "").strip().rstrip("/")
+    secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if not base_url or not secret:
+        log.warning("Channel event ledger is not configured; publication event was not persisted")
+        return
+    payload = {
+        "event_id": str(uuid.uuid4()),
+        "event_type": event_type,
+        "status": status,
+        "signal_key": signal_key_value,
+        "symbol": symbol,
+        "side": side,
+        "message_id": str(message_id) if message_id is not None else None,
+        "error": (error or "")[:500] or None,
+    }
+    request = urllib.request.Request(
+        base_url + "/internal/channel-event",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "X-Hamir-Internal-Token": secret,
+            "User-Agent": "Hamir-Sniper-Publisher",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            if response.status >= 300:
+                raise RuntimeError(f"channel event ledger HTTP {response.status}")
+    except (urllib.error.URLError, TimeoutError, RuntimeError) as exc:
+        log.warning("Could not persist Telegram channel event: %s", str(exc)[:240])
 
 
 def _format_signal_message(signal: str) -> str:
@@ -141,10 +187,34 @@ async def publish_once() -> int:
             key = signal_key(signal)
             if key in seen:
                 continue
-            await bot.send_message(
-                chat_id=settings.telegram_channel_id,
-                text=_format_signal_message(signal),
-                disable_web_page_preview=True,
+            first = signal.splitlines()[0].split("|", 1) if signal.splitlines() else ["", ""]
+            symbol = first[0].strip().upper() if first else None
+            side = first[1].strip().upper() if len(first) > 1 else None
+            try:
+                message = await bot.send_message(
+                    chat_id=settings.telegram_channel_id,
+                    text=_format_signal_message(signal),
+                    disable_web_page_preview=True,
+                )
+            except Exception as exc:
+                await asyncio.to_thread(
+                    _log_channel_event,
+                    event_type="signal",
+                    status="failed",
+                    signal_key_value=key,
+                    symbol=symbol,
+                    side=side,
+                    error=str(exc),
+                )
+                raise
+            await asyncio.to_thread(
+                _log_channel_event,
+                event_type="signal",
+                status="sent",
+                signal_key_value=key,
+                symbol=symbol,
+                side=side,
+                message_id=getattr(message, "message_id", None),
             )
             seen.add(key)
             published += 1
