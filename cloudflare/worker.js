@@ -330,21 +330,73 @@ async function handlePanelApi(request, env, url) {
     const mode = payload?.mode === "smart" ? "smart" : "manual";
     const symbols = command === "gold_scan" ? ["XAUUSDT", "PAXGUSDT"] : payload?.symbols;
     if (!Array.isArray(symbols) || symbols.length > 60 || symbols.some(s => typeof s !== "string" || !/^[A-Z0-9]{2,24}USDT$/.test(s))) return panelJson({ ok: false, error: "invalid_symbols" }, 400);
-    const previous = await env.UPDATES.prepare("SELECT last_scan_at FROM panel_scan_limits WHERE user_id=?").bind(String(user.id)).first();
-    const last = Number(previous?.last_scan_at || 0);
-    if (last && Date.now() - last < 5 * 60 * 1000) return panelJson({ ok: false, error: "scan_cooldown", retry_after: Math.ceil((5 * 60 * 1000 - (Date.now() - last))/1000) }, 429);
+    const pending = await env.UPDATES.prepare("SELECT request_id FROM panel_scan_requests WHERE user_id=? AND status='queued' ORDER BY created_at DESC LIMIT 1").bind(String(user.id)).first();
+    if (pending) return panelJson({ ok: false, error: "scan_in_progress", request_id: pending.request_id }, 409);
     const requestId = crypto.randomUUID();
     await env.UPDATES.prepare("INSERT INTO panel_scan_requests (request_id,user_id,command,status,created_at) VALUES (?,?,?,'queued',?)")
       .bind(requestId, String(user.id), command, Date.now()).run();
     try {
       await dispatchWorkflow(env, "", command, { symbols, mode, requestId });
-      await env.UPDATES.prepare("INSERT INTO panel_scan_limits (user_id,last_scan_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET last_scan_at=excluded.last_scan_at")
-        .bind(String(user.id), Date.now()).run();
       return panelJson({ ok: true, request_id: requestId, status: "queued" }, 202);
     } catch (error) {
       await env.UPDATES.prepare("UPDATE panel_scan_requests SET status='failed',error=?,completed_at=? WHERE request_id=?")
         .bind(String(error?.message || error).slice(0,300), Date.now(), requestId).run();
       return panelJson({ ok: false, error: "dispatch_failed" }, 502);
+    }
+  }
+  if (url.pathname === "/api/publish-signal" && request.method === "POST") {
+    const authorization = request.headers.get("Authorization") || "";
+    const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
+    if (!(await verifyTelegramInitData(initData, env.TELEGRAM_BOT_TOKEN))) return panelJson({ ok: false, error: "telegram_auth_required" }, 401);
+    const user = telegramUserFromInitData(initData);
+    if (!user || !isAdmin(user.id, env)) return panelJson({ ok: false, error: "admin_required" }, 403);
+    if (!env.TELEGRAM_CHAT_ID || !env.TELEGRAM_BOT_TOKEN) return panelJson({ ok: false, error: "channel_not_configured" }, 503);
+    let payload;
+    try { payload = await request.json(); } catch { return panelJson({ ok: false, error: "invalid_json" }, 400); }
+    const requestId = String(payload?.request_id || "");
+    const signalIndex = Number(payload?.signal_index);
+    if (!/^[0-9a-f-]{36}$/i.test(requestId) || !Number.isInteger(signalIndex) || signalIndex < 0 || signalIndex > 19) return panelJson({ ok: false, error: "invalid_signal_reference" }, 400);
+    const scan = await env.UPDATES.prepare("SELECT signals_json FROM panel_scan_requests WHERE request_id=? AND user_id=? AND status='completed'").bind(requestId, String(user.id)).first();
+    if (!scan) return panelJson({ ok: false, error: "completed_scan_not_found" }, 404);
+    let signals;
+    try { signals = JSON.parse(scan.signals_json || "[]"); } catch { return panelJson({ ok: false, error: "stored_signals_invalid" }, 500); }
+    const raw = signals[signalIndex];
+    if (typeof raw !== "string") return panelJson({ ok: false, error: "signal_not_found" }, 404);
+    const get = pattern => { const match = raw.match(pattern); return match ? match[1].trim() : null; };
+    const symbol = get(/^([A-Z0-9]{2,24}USDT)\s*\|/m);
+    const side = get(/\|\s*(LONG|SHORT)\s*$/m);
+    const entry = get(/^Entry \(order book\):\s*([0-9.eE+-]+)/m);
+    const stop = get(/^SL:\s*([0-9.eE+-]+)/m);
+    const targets = get(/^TP1\/2\/3:\s*([^\n]+)/m);
+    const setup = get(/^Setup:\s*([^|\n]+)/m);
+    if (!symbol || !side || !entry || !stop || !targets || !setup) return panelJson({ ok: false, error: "signal_fields_incomplete" }, 422);
+    const tp = targets.split("/").map(v => Number(v.trim()));
+    const prices = [Number(entry), Number(stop), ...tp];
+    if (tp.length !== 3 || !prices.every(Number.isFinite) || prices.some(v => v <= 0)) return panelJson({ ok: false, error: "signal_prices_invalid" }, 422);
+    const signalKey = [symbol, side, entry, stop, targets].join("|");
+    const prior = await env.UPDATES.prepare("SELECT event_id,message_id FROM telegram_channel_events WHERE signal_key=? AND status='sent' LIMIT 1").bind(signalKey).first();
+    if (prior) return panelJson({ ok: false, error: "signal_already_published", message_id: prior.message_id }, 409);
+    const text = [
+      "🎯 HAMIR SNIPER | سیگنال با تأیید مدیر",
+      symbol + " · " + side,
+      "Entry: " + entry,
+      "Stop Loss: " + stop,
+      "TP1: " + tp[0] + " · TP2: " + tp[1] + " · TP3: " + tp[2],
+      "Setup: " + setup,
+      "⏱ " + (get(/^Signal candle:\s*(.+)$/m) || "—"),
+      "",
+      "⚠️ تحلیل خودکار؛ پیش از ورود، قیمت و شرایط اجرای فعلی را بررسی کنید. معامله خودکار انجام نمی‌شود."
+    ].join("\n");
+    const eventId = crypto.randomUUID();
+    try {
+      const sent = await telegram(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID, text, disable_web_page_preview: true });
+      await env.UPDATES.prepare("INSERT INTO telegram_channel_events (event_id,event_type,status,created_at,message_id,signal_key,symbol,side,error,details_json) VALUES (?,?,?,?,?,?,?,?,?,?)")
+        .bind(eventId, "signal", "sent", Date.now(), String(sent.message_id), signalKey, symbol, side, null, JSON.stringify({ request_id: requestId, approved_by: String(user.id) })).run();
+      return panelJson({ ok: true, message_id: sent.message_id, symbol, side });
+    } catch (error) {
+      await env.UPDATES.prepare("INSERT INTO telegram_channel_events (event_id,event_type,status,created_at,message_id,signal_key,symbol,side,error,details_json) VALUES (?,?,?,?,?,?,?,?,?,?)")
+        .bind(eventId, "signal", "failed", Date.now(), null, signalKey, symbol, side, String(error?.message || error).slice(0,500), JSON.stringify({ request_id: requestId, approved_by: String(user.id) })).run();
+      return panelJson({ ok: false, error: "telegram_publish_failed", detail: String(error?.message || error).slice(0,240) }, 502);
     }
   }
   if (url.pathname === "/api/scan-result" && request.method === "GET") {
