@@ -329,7 +329,6 @@ function renderScanResult(result){
  let html='<div class="listrow"><b>تحلیل بازار تکمیل شد</b><span class="gold">بدون ستاپ ورود تأییدشده</span></div>';
  if(top){
   html+='<div class="notice glass"><b>بهترین کاندیدای کشف‌شده: '+escapeHtml(top.symbol)+'</b><br>جهت اولیه: '+escapeHtml(top.direction)+' · امتیاز اولویت: '+fa(top.score)+' از ۱۰۰ · پوشش داده: '+escapeHtml(top.coverage)+'<br>این رتبه‌بندی به‌تنهایی سیگنال ورود نیست؛ هنوز شرایط ورود مستقل تأیید نشده است.</div><div class="signal-chart" id="scanCandleChart">در حال دریافت نمودار واقعی '+escapeHtml(top.symbol)+'...</div><button class="btn secondary full" onclick="reanalyzeCandidate(\''+escapeHtml(top.symbol)+'\')">بررسی دقیق همین ارز</button>';
-  loadCandidateCandles(top.symbol,'scanCandleChart');
  }else{
   html+='<div class="empty">داده بازار دریافت شد، اما کاندیدای قابل رتبه‌بندی با پوشش کافی پیدا نشد.</div>';
  }
@@ -345,11 +344,11 @@ async function loadSignalCandlesForTarget(signal,targetId){
 async function loadCandidateCandles(symbol,targetId){
  const target=document.getElementById(targetId);if(!target)return;
  const initData=await getTelegramInitData();if(!initData)return;
- try{const response=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111-hub.workers.dev/api/candles?symbol='+encodeURIComponent(symbol)+'&resolution=15&countback=80',{headers:{Authorization:'tma '+initData}});const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||'candles_unavailable');target.innerHTML=candleSvg(data.candles,null,data.live_candle)}catch(error){target.innerHTML='<div class="empty">دریافت نمودار واقعی ممکن نشد.</div>'}
+ try{const response=await fetch('https://hamir-sniper-telegram-webhook.hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/candles?symbol='+encodeURIComponent(symbol)+'&resolution=15&countback=80',{headers:{Authorization:'tma '+initData}});const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||'candles_unavailable');target.innerHTML=candleSvg(data.candles,null,data.live_candle)}catch(error){target.innerHTML='<div class="empty">دریافت نمودار واقعی ممکن نشد.</div>'}
 }
 async function publishScanSignal(index){
  const button=document.getElementById('publishApprovedSignal');if(button){button.disabled=true;button.textContent='در حال ارسال به کانال...'}
- try{const initData=await getTelegramInitData();const response=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111-hub.workers.dev/api/publish-signal',{method:'POST',headers:{Authorization:'tma '+initData,'Content-Type':'application/json'},body:JSON.stringify({request_id:activePanelRequestId,signal_index:index})});const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error==='signal_already_published'?'این سیگنال قبلاً به کانال ارسال شده است.':data.detail||data.error||'ارسال به کانال ناموفق بود.');if(button){button.textContent='✓ با موفقیت به کانال ارسال شد';button.classList.add('secondary')}toast('سیگنال '+data.symbol+' با موفقیت به کانال ارسال شد.')}catch(error){if(button){button.disabled=false;button.textContent='📣 تأیید و ارسال سیگنال به کانال'}toast(error.message||'خطا در ارسال کانال')}
+ try{const initData=await getTelegramInitData();const response=await fetch('https://hamir-sniper-telegram-webhook.hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/publish-signal',{method:'POST',headers:{Authorization:'tma '+initData,'Content-Type':'application/json'},body:JSON.stringify({request_id:activePanelRequestId,signal_index:index})});const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error==='signal_already_published'?'این سیگنال قبلاً به کانال ارسال شده است.':data.detail||data.error||'ارسال به کانال ناموفق بود.');if(button){button.textContent='✓ با موفقیت به کانال ارسال شد';button.classList.add('secondary')}toast('سیگنال '+data.symbol+' با موفقیت به کانال ارسال شد.')}catch(error){if(button){button.disabled=false;button.textContent='📣 تأیید و ارسال سیگنال به کانال'}toast(error.message||'خطا در ارسال کانال')}
 }
 function reanalyzeCandidate(symbol){sendAction('scan',{symbols:[symbol]})}
 function requestScan(){const symbols=[...selected];if(symbols.length===0){toast('ابتدا حداقل یک نماد را انتخاب کن.');return}sendAction('scan',{symbols:symbols.map(s=>s+'USDT')});}
@@ -374,7 +373,7 @@ function candleSvg(candles,signal,liveCandle){
  let min=Math.min(...prices),max=Math.max(...prices);if(!(max>min)){min*=.999;max*=1.001}
  const y=v=>pad.t+(max-v)/(max-min)*plotH;
  const step=plotW/Math.max(1,displayCandles.length),bodyW=Math.max(2,Math.min(8,step*.58));
- let svg='<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="نمودار کندل‌های واقعی '+escapeHtml(signal.symbol)+'">';
+ let svg='<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="نمودار کندل‌های واقعی '+escapeHtml(signal?.symbol||'بازار')+'">';
  for(let i=0;i<4;i++){const gy=pad.t+i*plotH/3;svg+='<line x1="'+pad.l+'" y1="'+gy+'" x2="'+(width-pad.r)+'" y2="'+gy+'" stroke="#ffffff18"/>'}
  const levels=signal?[['TP3',Number(signal.tp3),'#9be9c8'],['TP2',Number(signal.tp2),'#6ee7b7'],['TP1',Number(signal.tp1),'#42d6a0'],['ENTRY',Number(signal.entry),'#e8c477'],['SL',Number(signal.stop),'#ff747c']]:[];
  for(const [label,value,color] of levels){if(!Number.isFinite(value)||value<=0)continue;const ly=y(value);svg+='<line x1="'+pad.l+'" y1="'+ly+'" x2="'+(width-pad.r+5)+'" y2="'+ly+'" stroke="'+color+'" stroke-width="1.5" stroke-dasharray="6 4"/><text x="'+(width-6)+'" y="'+(ly-4)+'" fill="'+color+'" text-anchor="end" font-size="11">'+label+'</text>'}
