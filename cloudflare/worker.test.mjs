@@ -94,13 +94,19 @@ test("start shows the exact private Live Signal, Verification and Support menu",
       message: { from: { id: 12345 }, chat: { id: 777, type: "private" }, text: "/start" },
     }), env());
     assert.equal(response.status, 200);
-    assert.equal(calls.length, 1);
-    const menu = calls[0].body.reply_markup.keyboard;
-    assert.equal(menu[0][0].text, "⚡ Live Signal");
+    assert.equal(calls.length, 2);
+    assert.ok(calls[0].url.endsWith("/setChatMenuButton"));
+    assert.deepEqual(calls[0].body.menu_button, {
+      type: "web_app",
+      text: "ورود به سیگنال",
+      web_app: { url: "https://example.pages.dev/?startapp=live" },
+    });
+    const menu = calls[1].body.reply_markup.keyboard;
+    assert.equal(menu[0][0].text, "🚀 ورود به ربات");
     assert.equal(menu[0][0].web_app.url, "https://example.pages.dev/?startapp=live");
     assert.equal(menu[1][0].text, "🔐 Verification · Coming Soon");
     assert.equal(menu[2][0].text, "🆘 Support");
-    assert.equal(calls[0].body.reply_markup.is_persistent, true);
+    assert.equal(calls[1].body.reply_markup.is_persistent, true);
   } finally {
     globalThis.fetch = originalFetch;
   }
