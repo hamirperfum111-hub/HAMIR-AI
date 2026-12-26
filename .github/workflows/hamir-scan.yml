@@ -43,7 +43,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: hamir-sniper-market-scan
+  # User-initiated Mini App scans must not wait behind the 10-minute
+  # scheduled paper monitor. Keep scheduled/background scans serialized,
+  # while each authenticated panel request gets its own execution lane.
+  group: ${{ inputs.request_id != '' && format('hamir-sniper-panel-{0}', inputs.request_id) || 'hamir-sniper-market-scan' }}
   cancel-in-progress: false
 
 jobs:
