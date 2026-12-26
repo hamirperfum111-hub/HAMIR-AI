@@ -319,6 +319,34 @@ async def _scan_market(
     enrichment_errors = len(enrichment_failures)
     funnel["orderbook_errors"] = enrichment_errors
     funnel["orderbooks_ok"] = len(valid := [item for item in enriched if not isinstance(item, Exception)])
+    # Explain why an otherwise successful book cannot enter the eligible universe.
+    quote_missing = sum(item.bid is None or item.ask is None for item in valid)
+    crossed_books = sum(item.bid is not None and item.ask is not None and item.ask <= item.bid for item in valid)
+    price_or_volume_missing = sum(
+        item.last_price is None or item.last_price <= 0 or item.target_volume is None or item.target_volume <= 0
+        for item in valid
+    )
+    spread_values = [
+        ((item.ask - item.bid) / ((item.ask + item.bid) / 2)) * 100
+        for item in valid
+        if item.bid is not None and item.ask is not None and item.bid > 0 and item.ask > item.bid
+    ]
+    spread_too_wide = sum(value > settings.scanner_max_spread_pct for value in spread_values)
+    funnel["quote_missing"] = quote_missing
+    funnel["crossed_books"] = crossed_books
+    funnel["price_or_volume_missing"] = price_or_volume_missing
+    funnel["spread_too_wide"] = spread_too_wide
+    if valid:
+        log.info(
+            "Order-book eligibility diagnostics: missing_quotes=%s crossed=%s missing_price_or_volume=%s wide_spread=%s max_spread_pct=%.4f sample=%s",
+            quote_missing, crossed_books, price_or_volume_missing, spread_too_wide,
+            settings.scanner_max_spread_pct,
+            [
+                {"symbol": item.market_symbol, "bid": item.bid, "ask": item.ask,
+                 "last": item.last_price, "quote_volume": item.target_volume}
+                for item in valid[:5]
+            ],
+        )
     for symbol, error in enrichment_failures:
         log.error("Order-book enrichment failed for %s: %s", symbol, error)
     selected = eligible_contracts(
