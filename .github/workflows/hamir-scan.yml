@@ -18,6 +18,7 @@ on:
         type: choice
         options:
           - scan
+          - discover
           - gold_scan
           - report
       selected_symbols:
