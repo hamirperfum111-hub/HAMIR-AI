@@ -61,7 +61,7 @@ def test_command_reply_rejects_missing_chat_or_unknown_command(monkeypatch):
 
 def test_panel_scan_runs_without_telegram_chat_id(monkeypatch):
     sent = []
-    async def scan(selected_symbols=None, *, smart=False, engine=None):
+    async def scan(selected_symbols=None, *, smart=False, engine=None, discovery_only=False):
         assert selected_symbols == ["BTCUSDT"]
         assert smart is True
         assert engine == "crypto"
