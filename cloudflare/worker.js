@@ -86,15 +86,9 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
   }
   const scanRequest = action === "scan" || action === "gold_scan";
   if (scanRequest) {
-    const previous = await env.UPDATES.prepare(
-      "SELECT last_scan_at FROM panel_scan_limits WHERE user_id=?"
-    ).bind(String(userId)).first();
-    const lastScanAt = Number(previous?.last_scan_at || 0);
-    const cooldownMs = 5 * 60 * 1000;
-    const now = Date.now();
-    if (lastScanAt && now - lastScanAt < cooldownMs) {
-      const remaining = Math.max(1, Math.ceil((cooldownMs - (now - lastScanAt)) / 60000));
-      await sendText(env, chatId, `درخواست قبلی هنوز در حال بررسی یا ثبت نتیجه است؛ برای جلوگیری از اجرای تکراری، ${remaining} دقیقه دیگر دوباره درخواست بده.`);
+    const pending = await env.UPDATES.prepare("SELECT request_id FROM panel_scan_requests WHERE user_id=? AND status='queued' ORDER BY created_at DESC LIMIT 1").bind(String(userId)).first();
+    if (pending) {
+      await sendText(env, chatId, "یک تحلیل هنوز در حال اجراست؛ پس از تکمیل آن می‌توانی درخواست بعدی را فوراً ثبت کنی.");
       return;
     }
   }
@@ -103,11 +97,6 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
     : Array.isArray(details.symbols) ? details.symbols : [];
   const mode = details.mode === "smart" ? "smart" : "manual";
   await dispatchWorkflow(env, chatId, action === "report" ? "report" : action === "gold_scan" ? "gold_scan" : "scan", { symbols, mode });
-  if (scanRequest) {
-    await env.UPDATES.prepare(
-      "INSERT INTO panel_scan_limits (user_id,last_scan_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET last_scan_at=excluded.last_scan_at"
-    ).bind(String(userId), Date.now()).run();
-  }
   await sendText(
     env,
     chatId,
