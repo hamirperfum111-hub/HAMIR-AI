@@ -76,3 +76,18 @@ CREATE TABLE IF NOT EXISTS panel_scan_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_panel_scan_requests_user_created
   ON panel_scan_requests(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS telegram_channel_events (
+  event_id TEXT PRIMARY KEY,
+  event_type TEXT NOT NULL CHECK(event_type IN ('signal','news','test')),
+  status TEXT NOT NULL CHECK(status IN ('sent','failed')),
+  created_at INTEGER NOT NULL,
+  message_id TEXT,
+  signal_key TEXT,
+  symbol TEXT,
+  side TEXT,
+  error TEXT,
+  details_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_telegram_channel_events_created
+  ON telegram_channel_events(created_at DESC);
