@@ -157,7 +157,7 @@ async function handleMessage(env, message) {
   }
   if (command === "/start" || command === "/help") {
     const webAppUrl = message.chat.type === "private" && env.WEBAPP_URL
-      ? env.WEBAPP_URL + "?startapp=live"
+      ? env.WEBAPP_URL + "?startapp=home"
       : "";
     if (webAppUrl) {
       // Telegram's menu button appears beside the message composer (near the sticker icon).
