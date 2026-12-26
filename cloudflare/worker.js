@@ -477,11 +477,23 @@ async function handlePanelApi(request, env, url) {
         const meResponse = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getMe");
         const meData = await meResponse.json();
         if (!meResponse.ok || !meData.ok || !meData.result?.id) throw new Error(meData.description || "getMe_failed");
-        const params = new URLSearchParams({ chat_id: String(env.TELEGRAM_CHAT_ID), user_id: String(meData.result.id) });
-        const memberResponse = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getChatMember?" + params.toString());
-        const memberData = await memberResponse.json();
-        if (!memberResponse.ok || !memberData.ok) throw new Error(memberData.description || "getChatMember_failed");
-        const member = memberData.result;
+        const chatParams = new URLSearchParams({ chat_id: String(env.TELEGRAM_CHAT_ID) });
+        const chatResponse = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getChat?" + chatParams.toString());
+        const chatData = await chatResponse.json();
+        if (!chatResponse.ok || !chatData.ok || !chatData.result?.id) throw new Error(chatData.description || "getChat_failed");
+        let member = null;
+        const adminResponse = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getChatAdministrators?" + chatParams.toString());
+        const adminData = await adminResponse.json();
+        if (adminResponse.ok && adminData.ok && Array.isArray(adminData.result)) {
+          member = adminData.result.find(item => String(item.user?.id) === String(meData.result.id)) || null;
+        }
+        if (!member) {
+          const params = new URLSearchParams({ chat_id: String(chatData.result.id), user_id: String(meData.result.id) });
+          const memberResponse = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getChatMember?" + params.toString());
+          const memberData = await memberResponse.json();
+          if (!memberResponse.ok || !memberData.ok) throw new Error(memberData.description || "getChatMember_failed");
+          member = memberData.result;
+        }
         channel = {
           configured: true,
           checked: true,
