@@ -275,7 +275,7 @@ async function sendAction(action,extra={}){
   const data=await response.json();
   if(response.status===409)throw new Error('یک تحلیل دیگر هنوز در حال اجراست.');
   if(!response.ok||!data.ok)throw new Error(data.error||'ثبت درخواست تحلیل ناموفق بود.');
-  activePanelRequestId=data.request_id;toast(action==='discover'?'کشف هوشمند شروع شد؛ بهترین ارز پس از رتبه‌بندی انتخاب می‌شود.':'تحلیل کامل شروع شد؛ نتیجه در صفحه اختصاصی نمایش داده می‌شود.');
+  activePanelRequestId=data.request_id;try{localStorage.setItem('hamir-sniper-pending-scan',data.request_id)}catch{}toast(action==='discover'?'کشف هوشمند شروع شد؛ بهترین ارز پس از رتبه‌بندی انتخاب می‌شود.':'تحلیل کامل شروع شد؛ نتیجه در صفحه اختصاصی نمایش داده می‌شود.');
   await pollPanelScan(data.request_id,initData);
  }catch(error){
   if(box)box.innerHTML='<div class="empty"><div class="emptyico">⚠</div>'+escapeHtml(error.message||'خطا در اجرای تحلیل')+'</div>';
@@ -283,7 +283,7 @@ async function sendAction(action,extra={}){
  }finally{panelScanBusy=false;}
 }
 async function pollPanelScan(requestId,initData){
- const box=document.getElementById('analysisLatest');
+ const box=document.getElementById('scanResultContent');
  for(let attempt=0;attempt<150;attempt++){
   await new Promise(resolve=>setTimeout(resolve,1500));
   let response,lastError;
@@ -300,13 +300,26 @@ async function pollPanelScan(requestId,initData){
   if(result.status==='completed'){
    activePanelRequestId=requestId;
    try{activeScanSignals=JSON.parse(result.signals_json||'[]')}catch{activeScanSignals=[]}
+   try{localStorage.removeItem('hamir-sniper-pending-scan')}catch{}
    renderScanResult(result);
    return;
   }
-  if(result.status==='failed')throw new Error(result.error||'اجرای تحلیل ناموفق بود.');
-  if(box)box.innerHTML='<div class="empty"><div class="emptyico">⌁</div>در حال بررسی بازار... '+fa(attempt+1)+'</div>';
+  if(result.status==='failed'){try{localStorage.removeItem('hamir-sniper-pending-scan')}catch{}throw new Error(result.error||'اجرای تحلیل ناموفق بود.')}
+  if(box)box.innerHTML='<div class="empty"><div class="emptyico">⌁</div>'+(result.status==='queued'?'در صف اجرای امن تحلیل هستیم؛ پنل می‌تواند بسته شود و نتیجه پس از بازگشت بازیابی می‌شود.':'در حال تحلیل داده‌های بازار...')+' · '+fa(attempt+1)+'</div>';
  }
  throw new Error('زمان انتظار نتیجه تمام شد؛ درخواست در سابقه پنل باقی مانده است.');
+}
+async function resumePendingScan(){
+ let requestId='';
+ try{requestId=localStorage.getItem('hamir-sniper-pending-scan')||''}catch{}
+ if(!requestId||panelScanBusy)return;
+ const initData=await getTelegramInitData();if(!initData)return;
+ panelScanBusy=true;activePanelRequestId=requestId;openPage('scanResult');
+ const box=document.getElementById('scanResultContent');
+ if(box)box.innerHTML='<div class="empty"><div class="emptyico">⌁</div>در حال بازیابی درخواست قبلی...</div>';
+ try{await pollPanelScan(requestId,initData)}
+ catch(error){if(box)box.innerHTML='<div class="empty">'+escapeHtml(error.message||'بازیابی درخواست ناموفق بود.')+'</div>';toast(error.message||'بازیابی درخواست ناموفق بود.')}
+ finally{panelScanBusy=false}
 }
 function parseScanSignal(raw){
  if(typeof raw!=='string')return null;
@@ -425,5 +438,5 @@ function renderAdminSignalData(signals){
 async function loadAdminData(){const access=document.getElementById('adminAccessState');try{const initData=await getTelegramInitData();if(!initData)throw new Error('اطلاعات امن تلگرام دریافت نشد.');const response=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/admin-data',{headers:{Authorization:'tma '+initData}});if(response.status===403){access.textContent='فقط مدیر';['adminUsersPanel','adminErrorsPanel','adminStopsPanel','adminControlsPanel'].forEach(id=>document.getElementById(id).style.display='none');return}const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||'admin_api_failed');access.textContent='دسترسی مدیر تأیید شد';renderAdminSignalData(data.signals||[]);const events=Array.isArray(data.channelEvents)?data.channelEvents:[];const posts=document.getElementById('channelPosts');if(posts)posts.innerHTML=events.filter(e=>e.status==='sent').length?events.filter(e=>e.status==='sent').map(e=>'<div class="listrow"><span><b>'+escapeHtml(e.symbol||e.event_type)+'</b><br><small>'+escapeHtml(e.side||'')+' · '+new Date(e.created_at).toLocaleString('fa-IR')+' · پیام '+escapeHtml(e.message_id||'—')+'</small></span><b class="green">ارسال شد</b></div>').join(''):'هنوز رویداد ارسال موفقی در دفتر کانال ثبت نشده است.';const channelStops=document.getElementById('channelStops');if(channelStops)channelStops.innerHTML=events.filter(e=>e.status==='failed').length?events.filter(e=>e.status==='failed').map(e=>'<div class="listrow"><span>'+escapeHtml(e.symbol||e.event_type)+' · '+escapeHtml(e.error||'خطای نامشخص')+'<br><small>'+new Date(e.created_at).toLocaleString('fa-IR')+'</small></span><b class="red">متوقف شد</b></div>').join(''):'خطای ارسال ثبت‌شده‌ای وجود ندارد.';const channel=data.channel||{};const permission=document.getElementById('channelPermissionStatus');if(permission)permission.textContent=channel.can_post_messages?'تأیید شد · '+channel.status:channel.error?'بررسی ناموفق: '+channel.error:channel.configured?'مجوز تأیید نشد · '+channel.status:'شناسه کانال در Worker تنظیم نشده';const publishState=document.getElementById('channelPublishStatus');if(publishState)publishState.textContent=channel.can_post_messages?'مسیر ارسال مجاز است؛ انتشار فقط با تأیید استراتژی':'ارسال کانال هنوز تأیید نشده است';document.getElementById('managementModule').style.display='block';document.getElementById('managementNav').style.display='block';document.getElementById('adminUsers').innerHTML=data.users.length?data.users.map(u=>'<div class="listrow"><span>'+escapeHtml(u.first_name||u.username||'کاربر')+' '+(u.username?'@'+escapeHtml(u.username):'')+'<small>'+new Date(u.last_seen).toLocaleString('fa-IR')+'</small></span><div><b>'+escapeHtml(u.user_id)+'</b> <button class="chip" data-user-toggle="'+escapeHtml(u.user_id)+'" data-blocked="'+(u.blocked?0:1)+'" '+(u.is_admin?'disabled':'')+'>'+(u.is_admin?'مدیر':u.blocked?'فعال‌سازی':'مسدودکردن')+'</button></div></div>').join(''):'هنوز کاربری ثبت نشده است.';document.querySelectorAll('[data-user-toggle]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{const result=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/admin-user',{method:'POST',headers:{Authorization:'tma '+initData,'Content-Type':'application/json'},body:JSON.stringify({user_id:button.dataset.userToggle,blocked:button.dataset.blocked==='1'})});const body=await result.json();if(!result.ok||!body.ok)throw new Error(body.error||'update_failed');await loadAdminData()}catch(error){toast('تغییر دسترسی کاربر انجام نشد.')}finally{button.disabled=false}}));document.getElementById('adminErrors').innerHTML=data.failures.length?data.failures.map(e=>'<div class="listrow"><span>'+escapeHtml(e.error||'خطای نامشخص')+'</span><b>'+new Date(e.received_at).toLocaleString('fa-IR')+'</b></div>').join(''):'خطای ثبت‌شده‌ای وجود ندارد.';document.getElementById('adminStops').innerHTML=data.stops.length?data.stops.map(s=>'<div class="listrow"><span>'+escapeHtml(s.symbol)+' '+escapeHtml(s.side)+' · '+escapeHtml(s.stop_reason|| (s.stop_gap?'GAP_THROUGH':s.same_bar_collision?'SAME_BAR_SL_TP_COLLISION':'ORDINARY_STOP_TOUCH'))+(s.same_bar_collision?' · برخورد هم‌زمان SL/TP':'')+'<br><small>بیشینه حرکت موافق '+Number(s.max_favorable_r||0).toFixed(2)+'R · حرکت مخالف '+Number(s.max_adverse_r||0).toFixed(2)+'R</small></span><b class="red">'+(s.net_return_pct==null?'—':Number(s.net_return_pct).toFixed(3)+'%')+'</b></div>').join(''):'استاپ ثبت‌شده‌ای در دیتابیس وجود ندارد.'}catch(error){access.textContent='اتصال مدیریت در دسترس نیست';document.getElementById('adminUsers').textContent='اطلاعات مدیریتی دریافت نشد.'}}
 async function loadPanelData(){const initData=await getTelegramInitData();if(!initData){document.getElementById('historyContent').innerHTML='<div class="empty">اطلاعات امن تلگرام دریافت نشد. از دکمه ورود به سیگنال باز کن.</div>';return}loadAdminData();try{const response=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/panel-data',{headers:{Authorization:'tma '+initData}});const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||'panel_api_failed');panelSignals=Array.isArray(data.signals)?data.signals:[];panelStats=data.stats||{};renderHistory();renderLatestSignal();renderStats();renderCalendar()}catch(error){document.getElementById('historyContent').innerHTML='<div class="empty">دریافت تاریخچه ممکن نشد. پس از همگام‌سازی دیتابیس دوباره تلاش کن.</div>';document.getElementById('reportNotice').textContent='اتصال امن به داده‌های پنل برقرار نشد.'}}
 
-renderCoins();renderCalendar();loadPanelData();setInterval(loadPanelData,300000);setInterval(()=>{const signal=panelSignals.find(x=>x.status==='OPEN')||panelSignals[0];if(signal)loadSignalCandles(signal)},60000);
+renderCoins();renderCalendar();loadPanelData();resumePendingScan();setInterval(loadPanelData,300000);setInterval(()=>{const signal=panelSignals.find(x=>x.status==='OPEN')||panelSignals[0];if(signal)loadSignalCandles(signal)},60000);
 </script></body></html>
