@@ -402,7 +402,7 @@ async def _scan_market(
         # Discovery is intentionally a separate, fast phase: rank the full
         # eligible universe, return one selected contract, and do not fetch
         # 30m entry candles, run setup engines, or request final quotes yet.
-        ranked_candidates = discovery_priority[:10]
+        ranked_candidates = [\n            item for item in discovery_priority\n            if item.contract.market_symbol in history_cache\n        ][:10]
         if ranked_candidates:
             best = ranked_candidates[0]
             summary = (
