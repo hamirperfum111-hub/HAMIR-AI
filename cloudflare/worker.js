@@ -447,16 +447,42 @@ async function handlePanelApi(request, env, url) {
     }
     const user = telegramUserFromInitData(initData);
     if (!user || !isAdmin(user.id, env)) return panelJson({ ok: false, error: "admin_required" }, 403);
-    const [users, failures, stops] = await Promise.all([
+    const [users, failures, stops, signals] = await Promise.all([
       env.UPDATES.prepare("SELECT user_id,chat_id,username,first_name,last_name,language_code,first_seen,last_seen,blocked FROM panel_users ORDER BY last_seen DESC LIMIT 100").all(),
       env.UPDATES.prepare("SELECT update_id,received_at,completed_at,error FROM telegram_updates WHERE status='failed' ORDER BY received_at DESC LIMIT 30").all(),
       env.UPDATES.prepare("SELECT symbol,side,signal_time,entry,stop,exit_price,net_return_pct,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason FROM paper_signals WHERE status='SL' ORDER BY exit_time DESC LIMIT 50").all(),
+      env.UPDATES.prepare("SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,net_return_pct,bars_held,max_favorable_r,max_adverse_r,stop_reason FROM paper_signals ORDER BY signal_time DESC LIMIT 500").all(),
     ]);
+    let channel = { configured: Boolean(env.TELEGRAM_CHAT_ID), checked: false, status: "not_configured", can_post_messages: false, error: null };
+    if (env.TELEGRAM_CHAT_ID && env.TELEGRAM_BOT_TOKEN) {
+      try {
+        const meResponse = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getMe");
+        const meData = await meResponse.json();
+        if (!meResponse.ok || !meData.ok || !meData.result?.id) throw new Error(meData.description || "getMe_failed");
+        const params = new URLSearchParams({ chat_id: String(env.TELEGRAM_CHAT_ID), user_id: String(meData.result.id) });
+        const memberResponse = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getChatMember?" + params.toString());
+        const memberData = await memberResponse.json();
+        if (!memberResponse.ok || !memberData.ok) throw new Error(memberData.description || "getChatMember_failed");
+        const member = memberData.result;
+        channel = {
+          configured: true,
+          checked: true,
+          status: String(member.status || "unknown"),
+          can_post_messages: ["creator", "administrator"].includes(member.status) &&
+            !(member.status === "administrator" && member.can_post_messages === false),
+          error: null,
+        };
+      } catch (error) {
+        channel = { configured: true, checked: true, status: "check_failed", can_post_messages: false, error: String(error?.message || error).slice(0, 240) };
+      }
+    }
     return panelJson({
       ok: true,
       users: (users.results || []).map(user => ({ ...user, is_admin: isAdmin(user.user_id, env) })),
       failures: failures.results || [],
       stops: stops.results || [],
+      signals: signals.results || [],
+      channel,
       admin: { user_id: String(user.id), user_count: (users.results || []).length },
     });
   }
