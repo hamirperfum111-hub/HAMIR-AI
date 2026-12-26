@@ -218,23 +218,40 @@ jobs:
           if (!token || !channelId) {
             console.warn("WARNING: channel posting permission not checked; bot token/channel identifier missing.");
           } else {
-            const botId = token.split(":")[0];
-            const params = new URLSearchParams({ chat_id: channelId, user_id: botId });
-            try {
-              const response = await fetch("https://api.telegram.org/bot" + token + "/getChatMember?" + params.toString());
+            const botId = Number(token.split(":")[0]);
+            const api = "https://api.telegram.org/bot" + token + "/";
+            const call = async (method, params = {}) => {
+              const response = await fetch(api + method + "?" + new URLSearchParams(params));
               const data = await response.json();
-              if (!response.ok || !data.ok) {
-                console.warn("WARNING: Telegram channel posting is not verified: " + (data.description || response.status));
-              } else {
-                const member = data.result;
-                const canPost = ["administrator", "creator"].includes(member.status) &&
-                  !(member.status === "administrator" && member.can_post_messages === false);
-                console.log(canPost
-                  ? "Telegram channel admin and posting permission verified."
-                  : "WARNING: add @Gold_signal_Hai_Bot as channel administrator with Post Messages permission.");
+              if (!response.ok || !data.ok) throw new Error(data.description || method + "_failed");
+              return data.result;
+            };
+            try {
+              const [bot, chat] = await Promise.all([call("getMe"), call("getChat", { chat_id: channelId })]);
+              if (Number(bot.id) !== botId) throw new Error("Bot token identity mismatch.");
+              console.log("Telegram target resolved: " + JSON.stringify({ id: chat.id, username: chat.username || null, title: chat.title || null, bot: bot.username }));
+              let admin = null;
+              try {
+                const admins = await call("getChatAdministrators", { chat_id: String(chat.id) });
+                admin = admins.find(item => Number(item.user?.id) === botId) || null;
+              } catch (error) {
+                console.warn("getChatAdministrators unavailable: " + String(error.message || error));
               }
+              if (!admin) {
+                try {
+                  const member = await call("getChatMember", { chat_id: String(chat.id), user_id: String(botId) });
+                  if (["administrator", "creator"].includes(member.status)) admin = member;
+                } catch (error) {
+                  console.warn("getChatMember unavailable: " + String(error.message || error));
+                }
+              }
+              const canPost = Boolean(admin) && ["administrator", "creator"].includes(admin.status) &&
+                !(admin.status === "administrator" && admin.can_post_messages === false);
+              console.log(canPost
+                ? "Telegram channel admin and posting permission verified."
+                : "WARNING: target channel resolved, but this bot's Post Messages permission was not confirmed.");
             } catch (error) {
-              console.warn("WARNING: Telegram channel permission check failed: " + String(error));
+              console.warn("WARNING: Telegram channel permission check failed: " + String(error.message || error));
             }
           }
           NODE
