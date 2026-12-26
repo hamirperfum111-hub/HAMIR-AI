@@ -343,13 +343,20 @@ async def _scan_market(
     # This avoids an additional history request per symbol.
     history_cache: dict[str, tuple[list, list]] = {}
 
-    async def fetch_discovery_history(contract):
+    async def fetch_one_history(symbol: str, resolution: str, seconds: int):
         async with semaphore:
-            return await asyncio.gather(
-                client.get_candles(contract.market_symbol, "15", now - 15 * 60 * 220, now, 220),
-                client.get_candles(contract.market_symbol, "60", now - 60 * 60 * 220, now, 220),
-                return_exceptions=True,
+            return await client.get_candles(
+                symbol, resolution, now - seconds * 220, now, 220
             )
+
+    async def fetch_discovery_history(contract):
+        # Bound each HTTP request (not each symbol coroutine) to six concurrent
+        # calls so paired 15m/1h requests cannot silently double the limit.
+        return await asyncio.gather(
+            fetch_one_history(contract.market_symbol, "15", 15 * 60),
+            fetch_one_history(contract.market_symbol, "60", 60 * 60),
+            return_exceptions=True,
+        )
 
     history_results = await asyncio.gather(
         *(fetch_discovery_history(contract) for contract in selected),
