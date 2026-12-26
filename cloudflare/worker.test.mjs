@@ -15,7 +15,8 @@ class FakeD1 {
         db.bindings.push(values);
         return {
           async first() {
-            if (sql.includes("panel_scan_limits")) return db.scanLimits.get(values[0]) || {};
+            if (sql.includes("panel_scan_requests")) return null;
+            if (sql.includes("panel_scan_limits")) return db.scanLimits.get(values[0]) || null;
             return {};
           },
           async run() {
@@ -206,7 +207,7 @@ test("admin scan dispatches the GitHub workflow with the right chat and command"
   }
 });
 
-test("admin repeated Live Signal requests are rate-limited after one dispatch", async () => {
+test("admin can immediately request another scan after the previous dispatch completes", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url, options) => {
@@ -223,9 +224,8 @@ test("admin repeated Live Signal requests are rate-limited after one dispatch", 
       }), e);
       assert.equal(response.status, 200);
     }
-    assert.equal(calls.filter(call => call.url.includes("api.github.com")).length, 1);
-    assert.equal(e.UPDATES.scanLimits.has("12345"), true);
-    assert.ok(calls.some(call => call.body?.text?.includes("برای جلوگیری از اجرای تکراری")));
+    assert.equal(calls.filter(call => call.url.includes("api.github.com")).length, 2);
+    assert.equal(e.UPDATES.scanLimits.has("12345"), false);
   } finally {
     globalThis.fetch = originalFetch;
   }
