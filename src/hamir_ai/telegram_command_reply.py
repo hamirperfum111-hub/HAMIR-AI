@@ -76,7 +76,8 @@ async def main() -> None:
             smart_scan = os.environ.get("TELEGRAM_SCAN_MODE", "manual").strip().lower() == "smart"
             signals, summary = await _scan_market(
                 selected_symbols or None, smart=smart_scan,
-                engine="gold" if command == "gold_scan" else "crypto" if smart_scan else None,\n                discovery_only=command == "discover",
+                engine="gold" if command == "gold_scan" else "crypto" if smart_scan else None,
+                discovery_only=command == "discover",
             )
             elapsed = (datetime.now(timezone.utc) - started).total_seconds()
             mode_label = "هوشمند" if smart_scan else "انتخاب نماد"
