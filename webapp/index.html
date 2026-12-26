@@ -290,7 +290,7 @@ async function pollPanelScan(requestId,initData){
   let response,lastError;
   for(let retry=0;retry<3;retry++){
    try{
-    response=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/scan-result?request_id='+encodeURIComponent(requestId),{headers:{Authorization:'tma '+initData},signal:AbortSignal.timeout(12000)});
+    response=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/scan-result?request_id='+encodeURIComponent(requestId),{headers:{Authorization:'tma '+initData},cache:'no-store',signal:AbortSignal.timeout(12000)});
     break;
    }catch(error){lastError=error;if(retry<2)await new Promise(resolve=>setTimeout(resolve,600*(retry+1)));}
   }
