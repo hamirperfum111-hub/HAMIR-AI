@@ -103,3 +103,14 @@ def test_admin_panel_load_is_independent_from_paper_history_api():
     loader = html[start:end]
     assert "loadAdminData();try{" in loader
     assert "renderCalendar();loadAdminData()" not in loader
+
+def test_scan_result_polling_reuses_captured_telegram_init_data():
+    from pathlib import Path
+
+    html = Path("webapp/index.html").read_text(encoding="utf-8")
+    start = html.index("async function pollPanelScan(")
+    end = html.index("\nfunction requestScan()", start)
+    poller = html[start:end]
+    assert "async function pollPanelScan(requestId,initData)" in poller
+    assert "Authorization:'tma '+initData" in poller
+    assert "Authorization:'tma '+tg.initData" not in poller
