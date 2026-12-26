@@ -4,7 +4,7 @@ import { createHmac } from "node:crypto";
 import worker from "./worker.js";
 
 class FakeD1 {
-  constructor() { this.values = new Map(); this.sql = []; this.bindings = []; this.scanLimits = new Map(); this.paperSignals = []; }
+  constructor() { this.values = new Map(); this.sql = []; this.bindings = []; this.scanLimits = new Map(); this.paperSignals = []; this.scanRequests = new Map(); this.channelEvents = new Map(); }
   prepare(sql) {
     const db = this;
     db.sql.push(sql);
@@ -15,7 +15,8 @@ class FakeD1 {
         db.bindings.push(values);
         return {
           async first() {
-            if (sql.includes("panel_scan_requests")) return null;
+            if (sql.includes("panel_scan_requests")) return db.scanRequests.get(values[0]) || null;
+            if (sql.includes("telegram_channel_events")) return db.channelEvents.get(values[0]) || null;
             if (sql.includes("panel_scan_limits")) return db.scanLimits.get(values[0]) || null;
             return {};
           },
@@ -23,6 +24,11 @@ class FakeD1 {
             if (sql.startsWith("INSERT INTO panel_scan_limits")) {
               const [userId, lastScanAt] = values;
               db.scanLimits.set(userId, { last_scan_at: lastScanAt });
+              return { success: true, meta: { changes: 1 } };
+            }
+            if (sql.startsWith("INSERT INTO telegram_channel_events")) {
+              const [eventId, eventType, status, createdAt, messageId, signalKey, symbol, side, error, detailsJson] = values;
+              if (signalKey) db.channelEvents.set(signalKey, { event_id: eventId, event_type: eventType, status, created_at: createdAt, message_id: messageId, signal_key: signalKey, symbol, side, error, details_json: detailsJson });
               return { success: true, meta: { changes: 1 } };
             }
             if (sql.startsWith("INSERT OR IGNORE")) {
@@ -781,6 +787,44 @@ test("authenticated Mini App scan dispatches a correlated request without Telegr
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("admin can publish a completed panel signal to the configured Telegram channel", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), body: options?.body ? JSON.parse(options.body) : null });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 456 } }), { status: 200 });
+  };
+  try {
+    const e = env();
+    e.TELEGRAM_CHAT_ID = "-1004323412269";
+    const requestId = "11111111-2222-4333-8444-555555555555";
+    const raw = "BTCUSDT | LONG\nEntry (order book): 90000\nSL: 89000\nTP1/2/3: 91200 / 92500 / 94000\nSetup: LIQUIDITY_SWEEP\nSignal candle: 2026-12-26T07:00:00Z";
+    e.UPDATES.scanRequests.set(requestId, { signals_json: JSON.stringify([raw]) });
+    const response = await worker.fetch(new Request("https://worker.example/api/publish-signal", {
+      method: "POST",
+      headers: { "content-type": "application/json", Authorization: "tma " + signedInitData(12345) },
+      body: JSON.stringify({ request_id: requestId, signal_index: 0 }),
+    }), e);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.ok, true);
+    assert.equal(result.message_id, 456);
+    const sent = calls.find(call => call.url.includes("api.telegram.org"));
+    assert.equal(sent.body.chat_id, "-1004323412269");
+    assert.match(sent.body.text, /BTCUSDT · LONG/);
+    assert.equal(e.UPDATES.channelEvents.size, 1);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("non-admin cannot publish a panel signal to the Telegram channel", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/publish-signal", {
+    method: "POST",
+    headers: { "content-type": "application/json", Authorization: "tma " + signedInitData(99999) },
+    body: JSON.stringify({ request_id: "11111111-2222-4333-8444-555555555555", signal_index: 0 }),
+  }), env());
+  assert.equal(response.status, 403);
 });
 
 test("Mini App scan API rejects invalid Telegram authentication", async () => {
