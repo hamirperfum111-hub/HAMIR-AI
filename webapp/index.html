@@ -264,13 +264,13 @@ async function sendAction(action,extra={}){
  panelScanBusy=true;
  openPage('scanResult');
  const box=document.getElementById('scanResultContent');
- if(box){box.innerHTML='<div class="empty"><div class="emptyico">⌁</div>در حال دریافت داده‌های زنده و بررسی ستاپ‌ها...</div>';}
+ if(box){box.innerHTML='<div class="empty"><div class="emptyico">⌁</div>'+(action==='discover'?'در حال کشف و رتبه‌بندی ارزهای بازار...':'در حال تحلیل عمیق و بررسی ستاپ‌ها...')+'</div>';}
  try{
   const response=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/scan',{method:'POST',headers:{Authorization:'tma '+initData,'Content-Type':'application/json'},body:JSON.stringify({command:action,mode:extra.mode||'manual',symbols:extra.symbols||[]})});
   const data=await response.json();
   if(response.status===409)throw new Error('یک تحلیل دیگر هنوز در حال اجراست.');
   if(!response.ok||!data.ok)throw new Error(data.error||'ثبت درخواست تحلیل ناموفق بود.');
-  activePanelRequestId=data.request_id;toast('تحلیل شروع شد؛ نتیجه در صفحه اختصاصی نمایش داده می‌شود.');
+  activePanelRequestId=data.request_id;toast(action==='discover'?'کشف هوشمند شروع شد؛ بهترین ارز پس از رتبه‌بندی انتخاب می‌شود.':'تحلیل کامل شروع شد؛ نتیجه در صفحه اختصاصی نمایش داده می‌شود.');
   await pollPanelScan(data.request_id,initData);
  }catch(error){
   if(box)box.innerHTML='<div class="empty"><div class="emptyico">⚠</div>'+escapeHtml(error.message||'خطا در اجرای تحلیل')+'</div>';
