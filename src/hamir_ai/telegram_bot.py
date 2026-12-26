@@ -258,7 +258,7 @@ def _universe_priority_line(ranked_priority) -> str:
 
 async def _scan_market(
     selected_symbols: list[str] | None = None, *, smart: bool = False,
-    engine: str | None = None,
+    engine: str | None = None, discovery_only: bool = False,
 ) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
@@ -294,7 +294,9 @@ async def _scan_market(
     liquid = list(liquid_by_symbol.values())
     if requested is not None:
         liquid = [c for c in liquid if c.market_symbol.upper() in requested]
-    semaphore = asyncio.Semaphore(2)
+    # Bounded parallel I/O: six in-flight requests per scan. Keep the cap
+    # conservative until venue rate-limit headers/quotas are documented.
+    semaphore = asyncio.Semaphore(6)
 
     async def enrich(contract):
         async with semaphore:
@@ -344,8 +346,8 @@ async def _scan_market(
     async def fetch_discovery_history(contract):
         async with semaphore:
             return await asyncio.gather(
-                client.get_candles(contract.market_symbol, "15", now - 15 * 60 * 260, now, 260),
-                client.get_candles(contract.market_symbol, "60", now - 60 * 60 * 260, now, 260),
+                client.get_candles(contract.market_symbol, "15", now - 15 * 60 * 220, now, 220),
+                client.get_candles(contract.market_symbol, "60", now - 60 * 60 * 220, now, 220),
                 return_exceptions=True,
             )
 
@@ -396,6 +398,30 @@ async def _scan_market(
             if item.contract.market_symbol in history_cache
         ]
     funnel["history_ready"] = len(selected)
+    if discovery_only:
+        # Discovery is intentionally a separate, fast phase: rank the full
+        # eligible universe, return one selected contract, and do not fetch
+        # 30m entry candles, run setup engines, or request final quotes yet.
+        ranked_candidates = discovery_priority[:10]
+        if ranked_candidates:
+            best = ranked_candidates[0]
+            summary = (
+                "کشف هوشمند بازار تکمیل شد؛ هنوز هیچ ستاپ ورود یا سیگنالی صادر نشده است.\n"
+                f"نامزد منتخب: {best.contract.market_symbol} | {best.direction} | "
+                f"امتیاز اولویت {best.score:.1f}/100 | پوشش {best.coverage:.0%}\n"
+                "رتبه‌بندی کشف روند (امتیاز/جهت/پوشش): "
+                + " | ".join(
+                    f"{item.contract.market_symbol}:{item.score:.1f}/{item.direction}/{item.coverage:.0%}"
+                    for item in ranked_candidates
+                )
+            )
+        else:
+            summary = (
+                "کشف هوشمند انجام شد اما هیچ نامزد دارای تاریخچه کافی و قابل رتبه‌بندی پیدا نشد. "
+                "این نتیجه به معنی سیگنال فروش یا خرید نیست."
+            )
+        summary += "\nمراحل کشف: " + _scan_funnel_line(funnel)
+        return [], summary
     if smart:
         selected = selected[:15]
     log.info(
