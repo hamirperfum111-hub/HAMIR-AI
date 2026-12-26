@@ -266,15 +266,23 @@ async function sendAction(action,extra={}){
  const box=document.getElementById('scanResultContent');
  if(box){box.innerHTML='<div class="empty"><div class="emptyico">⌁</div>'+(action==='discover'?'در حال کشف و رتبه‌بندی ارزهای بازار...':'در حال تحلیل عمیق و بررسی ستاپ‌ها...')+'</div>';}
  try{
-  let response;
-  try{
-   response=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/scan',{method:'POST',headers:{Authorization:'tma '+initData,'Content-Type':'application/json'},body:JSON.stringify({command:action,mode:extra.mode||'manual',symbols:extra.symbols||[]}),signal:AbortSignal.timeout(20000)});
-  }catch(networkError){
-   throw new Error('ارتباط با سرور تحلیل برقرار نشد. اتصال اینترنت را بررسی کن و دوباره تلاش کن؛ اگر درخواست ثبت شده باشد، سابقه آن حفظ می‌شود.');
+  let response,data,lastPostError;
+  for(let retry=0;retry<3;retry++){
+   try{
+    response=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/scan',{method:'POST',headers:{Authorization:'tma '+initData,'Content-Type':'application/json'},body:JSON.stringify({command:action,mode:extra.mode||'manual',symbols:extra.symbols||[]}),signal:AbortSignal.timeout(20000)});
+    data=await response.json();
+    break;
+   }catch(networkError){
+    lastPostError=networkError;
+    if(retry<2)await new Promise(resolve=>setTimeout(resolve,800*(retry+1)));
+   }
   }
-  const data=await response.json();
-  if(response.status===409)throw new Error('یک تحلیل دیگر هنوز در حال اجراست.');
-  if(!response.ok||!data.ok)throw new Error(data.error||'ثبت درخواست تحلیل ناموفق بود.');
+  if(!response||!data)throw new Error('ارتباط با سرور تحلیل برقرار نشد. درخواست دوباره بررسی شد؛ اگر ثبت شده باشد، از اجرای تکراری جلوگیری می‌شود. '+String(lastPostError?.message||''));
+  if(response.status===409&&data.request_id){
+   data={ok:true,request_id:data.request_id,status:'queued'};
+  }
+  if(!response.ok&&!data.ok)throw new Error(data.error||'ثبت درخواست تحلیل ناموفق بود.');
+  if(!data.ok||!data.request_id)throw new Error(data.error||'شناسه درخواست تحلیل دریافت نشد.');
   activePanelRequestId=data.request_id;try{localStorage.setItem('hamir-sniper-pending-scan',data.request_id)}catch{}toast(action==='discover'?'کشف هوشمند شروع شد؛ بهترین ارز پس از رتبه‌بندی انتخاب می‌شود.':'تحلیل کامل شروع شد؛ نتیجه در صفحه اختصاصی نمایش داده می‌شود.');
   await pollPanelScan(data.request_id,initData);
  }catch(error){
