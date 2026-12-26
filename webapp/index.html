@@ -124,13 +124,66 @@ body[data-theme="aurora"] .theme-switch{color:#a6f1e8;border-color:rgba(126,211,
 
 <section class="page" id="management">
 <div class="section-head"><div class="section">مدیریت و پشتیبانی</div><button class="chip" onclick="openPage('home')">بازگشت</button></div>
-<div class="panel glass"><div class="section">وضعیت موتور</div><div class="listrow"><span>تحلیل بازار</span><b>فقط‌خواندنی</b></div><div class="listrow"><span>انتشار سیگنال عمومی</span><b class="gold">قفل ایمنی فعال</b></div><div class="listrow"><span>معامله خودکار</span><b class="green">غیرفعال</b></div><div class="listrow"><span>منبع داده</span><b>The True Trade</b></div><div class="btn-row"><button class="btn secondary" onclick="sendAction('status')">بررسی وضعیت</button><button class="btn secondary" onclick="requestScan()">اجرای اسکن</button></div></div>
-<div class="panel glass" id="adminControlsPanel"><div class="section">گزارش و کنترل</div><button class="btn full" onclick="sendAction('report')">گزارش معاملات آزمایشی</button><div class="listrow"><span>مدیریت کاربران و مجوزها</span><b id="adminAccessState">در حال بررسی دسترسی</b></div><div class="listrow"><span>خطاها و رخدادها</span><b>گزارش زنده</b></div><div class="listrow"><span>کنترل انتشار کانال</span><b>قفل ایمنی حفظ شده</b></div></div>
+<div class="module-grid">
+<button class="module" onclick="openPage('botManagement')"><div class="ico">⚙</div><strong>مدیریت ربات</strong><small>مدیران، کاربران، خطاها و علت توقف عملیات</small></button>
+<button class="module" onclick="openPage('channelManagement')"><div class="ico">◉</div><strong>مدیریت کانال تلگرام</strong><small>مجوز ارسال، توقف‌ها و گزارش انتشار</small></button>
+<button class="module" onclick="openPage('signalPerformance')"><div class="ico">▤</div><strong>عملکرد سیگنال‌ها</strong><small>گزارش سیگنال‌های ثبت‌شده و نتایج</small></button>
+<button class="module" onclick="openPage('strategyPerformance')"><div class="ico">⌁</div><strong>عملکرد استراتژی‌ها</strong><small>ارزیابی موتور و پارامترها با امتیاز مستند</small></button>
+</div>
+<div class="panel glass"><div class="section">وضعیت کلی سامانه</div><div class="listrow"><span>منبع داده</span><b>TheTrueTrade · فقط‌خواندنی</b></div><div class="listrow"><span>اجرای معامله خودکار</span><b class="green">غیرفعال</b></div><div class="listrow"><span>انتشار زنده کانال</span><b class="gold">نیازمند تأیید نهایی</b></div><div class="listrow"><span id="adminAccessState">وضعیت دسترسی مدیر</span><b>در حال بررسی</b></div><button class="btn secondary full" onclick="sendAction('status')">به‌روزرسانی وضعیت</button></div>
 <div class="panel glass" id="adminUsersPanel"><div class="section">کاربران ثبت‌شده</div><div class="muted">کاربرانی که از گفت‌وگوی خصوصی با ربات استفاده کرده‌اند.</div><div id="adminUsers" class="empty">در انتظار دریافت اطلاعات مدیر...</div></div>
 <div class="panel glass" id="adminErrorsPanel"><div class="section">خطاهای اخیر وبهوک</div><div id="adminErrors" class="empty">در انتظار دریافت گزارش...</div></div>
 <div class="panel glass" id="adminStopsPanel"><div class="section">بررسی استاپ‌ها</div><div id="adminStops" class="empty">در انتظار دریافت گزارش...</div></div>
 <div class="panel glass"><div class="section">پشتیبانی</div><div class="muted">برای پیگیری مشکل یا ارسال بازخورد از پشتیبانی تلگرام استفاده کن.</div><button class="btn secondary full" onclick="openSupport()">ارتباط با پشتیبانی</button></div>
 <div class="notice glass">دکمه‌های مدیریتی از سمت سرور نیز کنترل دسترسی می‌شوند؛ نمایش این بخش به‌تنهایی مجوز اجرای عملیات مدیریتی ایجاد نمی‌کند.</div>
+</section>
+
+<section class="page" id="botManagement">
+<div class="section-head"><div class="section">مدیریت ربات</div><button class="chip" onclick="openPage('management')">بازگشت</button></div>
+<div class="panel glass" id="adminControlsPanel"><div class="section">کنترل کاربران و گزارش خطا</div><button class="btn full" onclick="sendAction('report')">گزارش معاملات آزمایشی</button><div id="adminUsersPanel"><div class="section">کاربران ثبت‌شده</div><div class="muted">کاربران و وضعیت دسترسی</div><div id="adminUsers" class="empty">در انتظار دریافت اطلاعات مدیر...</div></div></div>
+<div class="panel glass" id="adminErrorsPanel"><div class="section">خطاهای اخیر ربات</div><div id="adminErrors" class="empty">در انتظار دریافت گزارش...</div></div>
+<div class="panel glass" id="adminStopsPanel"><div class="section">موارد متوقف‌کننده عملیات</div><div id="adminStops" class="empty">در انتظار دریافت گزارش...</div></div>
+</section>
+
+<section class="page" id="channelManagement">
+<div class="section-head"><div class="section">مدیریت کانال تلگرام</div><button class="chip" onclick="openPage('management')">بازگشت</button></div>
+<div class="panel glass"><div class="section">وضعیت دسترسی و انتشار</div><div class="listrow"><span>کانال هدف</span><b>@Hamir_Ai_signal</b></div><div class="listrow"><span>ربات ناشر</span><b>@Gold_signal_Hai_Bot</b></div><div class="listrow"><span>مجوز Post Messages</span><b class="gold">در انتظار تأیید API</b></div><div class="listrow"><span>وضعیت انتشار سیگنال</span><b class="gold">قفل ایمنی استراتژی</b></div><div class="notice glass">وجود ربات در فهرست مدیران از تصویر تأیید می‌شود؛ وضعیت مجوز از API و پاسخ واقعی ارسال باید ثبت شود.</div></div>
+<div class="panel glass"><div class="section">توقف‌ها و خطاهای کانال</div><div id="channelStops" class="empty">گزارش رخدادهای انتشار باید به دفتر ثبت کانال متصل شود؛ تا آن زمان داده‌ای ساختگی نمایش داده نمی‌شود.</div></div>
+<div class="panel glass"><div class="section">گزارش پیام‌های ارسالی</div><div id="channelPosts" class="empty">دفتر ثبت پیام‌های کانال هنوز داده قابل اتکایی در اختیار پنل نگذاشته است.</div></div>
+</section>
+
+<section class="page" id="signalPerformance">
+<div class="section-head"><div class="section">عملکرد سیگنال‌ها</div><button class="chip" onclick="openPage('management')">بازگشت</button></div>
+<div class="stats"><div class="stat glass"><div class="label">کل سیگنال‌ها</div><div class="value" id="adminSignalTotal">—</div></div><div class="stat glass"><div class="label">در حال رصد</div><div class="value" id="adminSignalOpen">—</div></div><div class="stat glass"><div class="label">TP / SL</div><div class="value" id="adminSignalTpSl">—</div></div><div class="stat glass"><div class="label">خروج زمانی</div><div class="value" id="adminSignalTime">—</div></div></div>
+<div class="panel glass"><div class="section">گزارش تفصیلی سیگنال‌ها</div><div id="adminSignalReport" class="empty">در انتظار دریافت دفتر سیگنال...</div></div>
+</section>
+
+<section class="page" id="strategyPerformance">
+<div class="section-head"><div class="section">عملکرد استراتژی‌ها</div><button class="chip" onclick="openPage('management')">بازگشت</button></div>
+<div class="module-grid">
+<button class="module" onclick="openPage('strategyLive')"><div class="ico">⌁</div><strong>استراتژی سیگنال لحظه‌ای</strong><small>HSLTC · عملکرد و پارامترهای موتور اصلی</small></button>
+<button class="module" onclick="openPage('strategyGold')"><div class="ico">✧</div><strong>استراتژی طلا</strong><small>موتور مستقل طلا و فیلتر خبر</small></button>
+<button class="module" onclick="openPage('strategyRisk')"><div class="ico">⚡</div><strong>استراتژی سوپر ریسکی</strong><small>موتور اسکالپ پژوهشی ۵ دقیقه‌ای</small></button>
+</div>
+<div class="notice glass">امتیاز هر پارامتر فقط پس از ثبت داده‌های منتسب به همان پارامتر محاسبه می‌شود؛ تا آن زمان به‌جای نمره ساختگی، کمبود داده نشان داده می‌شود.</div>
+</section>
+
+<section class="page" id="strategyLive">
+<div class="section-head"><div class="section">استراتژی سیگنال لحظه‌ای</div><button class="chip" onclick="openPage('strategyPerformance')">بازگشت</button></div>
+<div class="panel glass" id="liveStrategyMetrics"><div class="listrow"><span>موتور</span><b>HSLTC-1.0 · پژوهشی</b></div><div class="listrow"><span>تایم‌فریم</span><b>15m / 30m · زمینه 1h</b></div><div class="listrow"><span>معیارهای ساختاری</span><b>Liquidity Sweep · Displacement · FVG · Retest</b></div><div class="listrow"><span>وضعیت انتشار</span><b class="gold">قفل تا عبور از معیارهای OOS</b></div><div class="section">عملکرد واقعی</div><div id="liveStrategyData" class="empty">در انتظار داده‌های معاملات ثبت‌شده...</div></div>
+<div class="panel glass"><div class="section">امتیاز پارامترها از ۱۰۰</div><div id="liveParameterScores" class="empty">امتیازدهی تفکیکی پس از ثبت انتساب هر نتیجه به پارامتر و اجرای آزمون حساسیت فعال می‌شود.</div></div>
+</section>
+
+<section class="page" id="strategyGold">
+<div class="section-head"><div class="section">استراتژی طلا</div><button class="chip" onclick="openPage('strategyPerformance')">بازگشت</button></div>
+<div class="panel glass"><div class="listrow"><span>موتور</span><b>Gold 15m Sweep / Reclaim</b></div><div class="listrow"><span>نمادها</span><b>XAUUSDT / PAXGUSDT</b></div><div class="listrow"><span>فیلتر خبر</span><b>تقویم رسمی آمریکا · ساعت تهران</b></div><div class="listrow"><span>وضعیت انتشار</span><b class="gold">پژوهشی</b></div><div id="goldStrategyData" class="empty">داده‌های نتیجه طلا باید مستقل از کریپتو ارزیابی شوند.</div></div>
+<div class="panel glass"><div class="section">امتیاز پارامترها از ۱۰۰</div><div class="empty">Sweep، Reclaim، ATR، خبر و سشن فقط پس از ثبت داده منتسب و نمونه کافی نمره می‌گیرند.</div></div>
+</section>
+
+<section class="page" id="strategyRisk">
+<div class="section-head"><div class="section">استراتژی سوپر ریسکی</div><button class="chip" onclick="openPage('strategyPerformance')">بازگشت</button></div>
+<div class="panel glass"><div class="listrow"><span>موتور</span><b>Super Risky 5m · پژوهشی</b></div><div class="listrow"><span>ساختار</span><b>Sweep · Displacement · ATR Stop · 1 TP</b></div><div class="listrow"><span>حد نگهداری</span><b>حداکثر ۳ کندل ۵m</b></div><div class="listrow"><span>اهرم</span><b>وابسته به MMR و حاشیه لیکویید امن</b></div><div id="riskStrategyData" class="empty">تا زمان تکمیل شبیه‌سازی با MMR واقعی صرافی، این موتور فقط پژوهشی است.</div></div>
+<div class="panel glass"><div class="section">امتیاز پارامترها از ۱۰۰</div><div class="empty">امتیاز فقط پس از اعتبارسنجی با داده واقعی TheTrueTrade و تفکیک اثر پارامترها ارائه می‌شود.</div></div>
 </section>
 <div class="footer">HAMIR SNIPER · PRIVATE CONTROL PANEL</div></main>
 
