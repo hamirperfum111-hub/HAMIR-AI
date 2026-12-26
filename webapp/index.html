@@ -334,7 +334,6 @@ function renderScanResult(result){
  }
  html+='<details style="margin-top:14px"><summary class="chip">جزئیات تشخیص و علت رد ستاپ‌ها</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:10px/2 Tahoma,Arial;color:#cbd5e1">'+escapeHtml(result.summary||'گزارش تشخیصی در دسترس نیست.')+'</pre></details>';
  box.innerHTML=html;
- if(top)loadCandidateCandles(top.symbol,'scanCandleChart');
 }
 async function loadSignalCandlesForTarget(signal,targetId){
  const target=document.getElementById(targetId);if(!target)return;
