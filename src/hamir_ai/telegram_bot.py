@@ -345,8 +345,12 @@ async def _scan_market(
 
     async def fetch_one_history(symbol: str, resolution: str, seconds: int):
         async with semaphore:
+            # The venue's UDF countback endpoint has been observed to
+            # return one fewer closed candle than requested. Ask for one
+            # extra row so the required 220 closed 15m candles remain intact
+            # after the still-forming candle is removed.
             return await client.get_candles(
-                symbol, resolution, now - seconds * 220, now, 220
+                symbol, resolution, now - seconds * 221, now, 221
             )
 
     async def fetch_discovery_history(contract):
