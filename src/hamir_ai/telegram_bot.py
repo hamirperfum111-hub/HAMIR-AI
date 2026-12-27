@@ -230,11 +230,36 @@ def _scan_funnel_line(funnel: dict[str, int]) -> str:
     """Render deterministic scan-stage counts to explain where opportunities disappear."""
     order = (
         "contracts", "orderbooks_ok", "orderbook_errors", "spread_eligible",
-        "history_ready", "symbols_evaluated", "strategy_candidates", "strategy_rejections",
+        "history_ready", "symbols_evaluated", "smart_batches", "smart_fallback_expansions",
+        "smart_candidates_considered", "strategy_candidates", "strategy_rejections",
         "stale_candles", "stale_final_orderbooks", "quote_refresh_failures", "quote_invalid",
         "wide_final_spread", "entry_rejections", "paper_records",
     )
     return " | ".join(f"{key}={funnel.get(key, 0)}" for key in order)
+
+
+async def _evaluate_ranked_batches(candidates, evaluate, batch_size: int = 15):
+    """Evaluate candidates in rank order, widening only when a batch has no valid setup.
+
+    The first batch preserves normal latency. If it has no independently valid
+    signal, the next ranked batch is examined, up to the complete eligible set.
+    A valid signal stops expansion because all later candidates rank lower.
+    """
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
+    results = []
+    batches = 0
+    for offset in range(0, len(candidates), batch_size):
+        batch = candidates[offset:offset + batch_size]
+        batch_results = await asyncio.gather(
+            *(evaluate(candidate) for candidate in batch),
+            return_exceptions=True,
+        )
+        results.extend(batch_results)
+        batches += 1
+        if any(isinstance(item, str) and item for item in batch_results):
+            break
+    return results, batches
 
 
 def _universe_priority_line(ranked_priority) -> str:
@@ -478,8 +503,6 @@ async def _scan_market(
             )
         summary += "\nمراحل کشف: " + _scan_funnel_line(funnel)
         return [], summary
-    if smart:
-        selected = selected[:15]
     log.info(
         "Universe priority (shadow ranking, no exclusions): %s",
         ", ".join(
@@ -496,7 +519,6 @@ async def _scan_market(
                 selected_by_symbol[gold.market_symbol] = gold
     selected = list(selected_by_symbol.values())
     funnel["spread_eligible"] = len(selected)
-    funnel["symbols_evaluated"] = len(selected)
 
     gold_symbols = {c.market_symbol for c in selected} & {"XAUUSDT", "PAXGUSDT"}
     gold_calendar_events: list[dict] = []
@@ -513,6 +535,7 @@ async def _scan_market(
     rejection_counts: dict[str, int] = {}
 
     async def evaluate(contract):
+        funnel["symbols_evaluated"] = funnel.get("symbols_evaluated", 0) + 1
         async with semaphore:
             c30_result = await client.get_candles(
                 contract.market_symbol, "30", now - 30 * 60 * 260, now, 260
@@ -625,7 +648,13 @@ async def _scan_market(
             + f"Signal candle: {signal_candle_time}"
         )
 
-    results = await asyncio.gather(*(evaluate(c) for c in selected), return_exceptions=True)
+    if smart:
+        results, smart_batches = await _evaluate_ranked_batches(selected, evaluate, batch_size=15)
+        funnel["smart_batches"] = smart_batches
+        funnel["smart_fallback_expansions"] = max(0, smart_batches - 1)
+        funnel["smart_candidates_considered"] = len(results)
+    else:
+        results = await asyncio.gather(*(evaluate(c) for c in selected), return_exceptions=True)
     # Candidate.score is a legacy constant, not a calibrated or discriminating
     # measure. Preserve the already-ranked market-quality order instead of
     # pretending every setup has a distinct 90/100 signal-strength score.
