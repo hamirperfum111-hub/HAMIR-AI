@@ -380,3 +380,19 @@ def test_import_legacy_30m_setup_infers_timeframe(tmp_path):
     }])
     assert imported == 1
     assert ledger.export_records()[0]["timeframe"] == "30m"
+
+
+def test_same_symbol_side_and_boundary_can_store_distinct_timeframes(tmp_path):
+    from hamir_ai.paper_ledger import PaperLedger
+
+    ledger = PaperLedger(tmp_path / "distinct-timeframes.sqlite3")
+    base = dict(
+        symbol="BTCUSDT", side="LONG", signal_time=1_800_000_000,
+        entry=100, stop=99, targets=(102, 103, 104),
+    )
+    assert ledger.record_signal(setup_type="SETUP_15M", timeframe="15m", **base)
+    assert ledger.record_signal(setup_type="SETUP_30M", timeframe="30m", **base)
+    assert not ledger.record_signal(setup_type="DUPLICATE_15M", timeframe="15m", **base)
+    rows = ledger.export_records()
+    assert {row["timeframe"] for row in rows} == {"15m", "30m"}
+    assert len({row["signal_id"] for row in rows}) == 2
