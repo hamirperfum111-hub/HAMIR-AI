@@ -231,6 +231,10 @@ class PaperLedger:
                         gap = float(bar.open) < stop if side == "LONG" else float(bar.open) > stop
                         exit_price = min(stop, float(bar.open)) if side == "LONG" else max(stop, float(bar.open))
                         status = "SL"
+                    elif not single_target and stage in (1, 2) and stage_time is not None and ts - int(stage_time) >= 7200:
+                        # The next target must be reached within its own two-hour window.
+                        # A late touch is not allowed to overwrite the already-earned stage.
+                        status, exit_price = "TP", float(trade[f"tp{stage}"])
                     elif target_hit:
                         if single_target:
                             stage, stage_time = 1, ts
@@ -240,8 +244,6 @@ class PaperLedger:
                             stage_time = ts
                             if stage == 3:
                                 status, exit_price = "TP", float(trade["tp3"])
-                    elif stage in (1, 2) and stage_time is not None and ts - int(stage_time) >= 7200:
-                        status, exit_price = "TP", float(trade[f"tp{stage}"])
                     if status is None:
                         db.execute("""UPDATE paper_trades SET bars_held=?,last_processed_time=?,
                             max_favorable_r=?,max_adverse_r=?,target_stage=?,target_stage_time=? WHERE id=?""",
