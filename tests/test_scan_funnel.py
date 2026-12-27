@@ -125,3 +125,24 @@ def test_ranked_backfill_batch_preserves_volume_order_and_skips_checked_symbols(
     assert [item.market_symbol for item in batch] == [
         "COIN2USDT", "COIN3USDT", "COIN5USDT"
     ]
+
+
+
+def test_discovery_component_line_exposes_nonoverlapping_score_roles():
+    from types import SimpleNamespace
+    from hamir_ai.telegram_bot import _discovery_components_line
+
+    item = SimpleNamespace(
+        contract=SimpleNamespace(market_symbol="BTCUSDT"),
+        score=82.0,
+        direction="LONG",
+        coverage=1.0,
+        components={
+            "trend_persistence": 80.0,
+            "relative_strength_6h": 75.0,
+            "impulse_15m": 90.0,
+            "market_quality": 82.0,
+        },
+    )
+    line = _discovery_components_line([item])
+    assert "BTCUSDT:T80.0/RS675.0/IMP1590.0/MQ82.0/C100%" in line
