@@ -61,7 +61,7 @@ def test_long_candidate_uses_ema200_and_returns_one_structural_target():
     assert 30 <= candidate.leverage <= 50
     assert candidate.stop < candidate.entry_reference < candidate.target
     assert candidate.timeframe == "5m"
-    assert candidate.max_holding_bars == 3
+    assert not hasattr(candidate, "max_holding_bars")
 
 
 def test_short_candidate_is_symmetric_and_uses_one_target():
