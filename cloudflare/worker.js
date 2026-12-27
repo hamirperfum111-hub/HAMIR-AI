@@ -437,7 +437,7 @@ async function handlePanelApi(request, env, url) {
     if (!expected || request.headers.get("X-Hamir-Internal-Token") !== expected) return panelJson({ ok: false, error: "unauthorized" }, 401);
     const result = await env.UPDATES.prepare(
       "SELECT e.event_id,e.message_id,e.signal_key,e.symbol,e.side,e.details_json," +
-      "p.status,p.exit_time,p.exit_price,p.net_return_pct,p.signal_id " +
+      "p.status,p.exit_time,p.exit_price,p.net_return_pct,p.signal_id,p.target_stage " +
       "FROM telegram_channel_events e JOIN paper_signals p " +
       "ON p.symbol=e.symbol AND p.side=e.side " +
       "AND p.signal_time=CAST(json_extract(e.details_json,'$.signal_time') AS INTEGER) " +
@@ -469,7 +469,7 @@ async function handlePanelApi(request, env, url) {
     const supplied = request.headers.get("X-Hamir-Internal-Token") || "";
     if (!expected || supplied !== expected) return panelJson({ ok: false, error: "unauthorized" }, 401);
     const result = await env.UPDATES.prepare(
-      "SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,last_processed_time,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason FROM paper_signals ORDER BY signal_time DESC LIMIT 10000"
+      "SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,last_processed_time,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason,target_stage,target_stage_time FROM paper_signals ORDER BY signal_time DESC LIMIT 10000"
     ).all();
     return panelJson({ ok: true, signals: result.results || [] });
   }
@@ -502,15 +502,22 @@ async function handlePanelApi(request, env, url) {
         && (item.max_adverse_r == null || Number.isFinite(item.max_adverse_r))
         && (item.stop_reason == null || typeof item.stop_reason === "string");
       if (!valid) return panelJson({ ok: false, error: "invalid_signal_record" }, 400);
-      const sql = "INSERT INTO paper_signals (signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,last_processed_time,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(signal_id) DO UPDATE SET status=excluded.status,exit_time=excluded.exit_time,exit_price=excluded.exit_price,net_return_pct=excluded.net_return_pct,bars_held=excluded.bars_held,stop_gap=excluded.stop_gap,same_bar_collision=excluded.same_bar_collision,max_favorable_r=excluded.max_favorable_r,max_adverse_r=excluded.max_adverse_r,stop_reason=excluded.stop_reason,updated_at=excluded.updated_at";
+      const legacyTimeExit = item.status === "TIME";
+      const status = legacyTimeExit ? "OPEN" : item.status;
+      const targetStage = legacyTimeExit ? 0 : Math.max(0, Math.min(3, Math.trunc(item.target_stage || 0)));
+      const targetStageTime = legacyTimeExit ? null : (item.target_stage_time ?? null);
+      const exitTime = legacyTimeExit ? null : (item.exit_time ?? null);
+      const exitPrice = legacyTimeExit ? null : (item.exit_price ?? null);
+      const netReturn = legacyTimeExit ? null : (item.net_return_pct ?? null);
+      const sql = "INSERT INTO paper_signals (signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,last_processed_time,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason,target_stage,target_stage_time,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(signal_id) DO UPDATE SET status=excluded.status,exit_time=excluded.exit_time,exit_price=excluded.exit_price,net_return_pct=excluded.net_return_pct,bars_held=excluded.bars_held,stop_gap=excluded.stop_gap,same_bar_collision=excluded.same_bar_collision,max_favorable_r=excluded.max_favorable_r,max_adverse_r=excluded.max_adverse_r,stop_reason=excluded.stop_reason,target_stage=excluded.target_stage,target_stage_time=excluded.target_stage_time,updated_at=excluded.updated_at";
       await env.UPDATES.prepare(sql).bind(
         item.signal_id, item.symbol, item.side, String(item.setup_type || "UNKNOWN"),
         Math.trunc(item.signal_time), item.entry, item.stop, item.tp1, item.tp2, item.tp3,
-        item.status, item.exit_time ?? null, item.exit_price ?? null, item.net_return_pct ?? null,
+        status, exitTime, exitPrice, netReturn,
         Math.max(0, Math.trunc(item.bars_held || 0)), Math.trunc(item.last_processed_time),
         item.stop_gap ? 1 : 0,
         item.same_bar_collision ? 1 : 0, Number(item.max_favorable_r || 0),
-        Number(item.max_adverse_r || 0), item.stop_reason ?? null, Date.now()
+        Number(item.max_adverse_r || 0), item.stop_reason ?? null, targetStage, targetStageTime, Date.now()
       ).run();
       synced++;
     }
@@ -546,7 +553,7 @@ async function handlePanelApi(request, env, url) {
       env.UPDATES.prepare("SELECT user_id,chat_id,username,first_name,last_name,language_code,first_seen,last_seen,blocked FROM panel_users ORDER BY last_seen DESC LIMIT 100").all(),
       env.UPDATES.prepare("SELECT update_id,received_at,completed_at,error FROM telegram_updates WHERE status='failed' ORDER BY received_at DESC LIMIT 30").all(),
       env.UPDATES.prepare("SELECT symbol,side,signal_time,entry,stop,exit_price,net_return_pct,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason FROM paper_signals WHERE status='SL' ORDER BY exit_time DESC LIMIT 50").all(),
-      env.UPDATES.prepare("SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,net_return_pct,bars_held,max_favorable_r,max_adverse_r,stop_reason FROM paper_signals ORDER BY signal_time DESC LIMIT 500").all(),
+      env.UPDATES.prepare("SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,net_return_pct,bars_held,max_favorable_r,max_adverse_r,stop_reason,target_stage,target_stage_time FROM paper_signals ORDER BY signal_time DESC LIMIT 500").all(),
       env.UPDATES.prepare("SELECT event_id,event_type,status,created_at,message_id,signal_key,symbol,side,error FROM telegram_channel_events ORDER BY created_at DESC LIMIT 100").all(),
     ]);
     let channel = { configured: Boolean(env.TELEGRAM_CHAT_ID), checked: false, status: "not_configured", can_post_messages: false, error: null };
@@ -709,7 +716,7 @@ async function handlePanelApi(request, env, url) {
         .bind(String(panelUser.id)).first();
       if (status?.blocked) return panelJson({ ok: false, error: "user_blocked" }, 403);
     }
-    const records = await env.UPDATES.prepare("SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason FROM paper_signals ORDER BY signal_time DESC LIMIT 300").all();
+    const records = await env.UPDATES.prepare("SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason,target_stage,target_stage_time FROM paper_signals ORDER BY signal_time DESC LIMIT 300").all();
     const riskRequests = await env.UPDATES.prepare(
       "SELECT signals_json FROM panel_scan_requests WHERE user_id=? AND command='super_risky_scan' AND status='completed' ORDER BY completed_at DESC LIMIT 50"
     ).bind(String(panelUser?.id || "")).all();
@@ -728,7 +735,7 @@ async function handlePanelApi(request, env, url) {
         const setup = rawSignal.match(/ستاپ:\s*([^\n]+)/)?.[1] || "M5_EMA200_SWEEP_RECLAIM";
         if (!id || !symbol || !side || ![entry, stop, target].every(Number.isFinite)) continue;
         const persisted = await env.UPDATES.prepare(
-          "SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held FROM paper_signals WHERE signal_id=?"
+          "SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,target_stage,target_stage_time FROM paper_signals WHERE signal_id=?"
         ).bind(id).first();
         const signalTime = Number(id.split(":").at(-2));
         riskHistory.push(persisted?.signal_id ? { ...persisted, user_id: String(panelUser.id) } : {
@@ -739,7 +746,7 @@ async function handlePanelApi(request, env, url) {
         });
       }
     }
-    const aggregate = await env.UPDATES.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open_count,SUM(CASE WHEN status='TP' THEN 1 ELSE 0 END) AS tp_count,SUM(CASE WHEN status='SL' THEN 1 ELSE 0 END) AS sl_count,SUM(CASE WHEN status='TIME' THEN 1 ELSE 0 END) AS time_count,SUM(CASE WHEN status!='OPEN' AND net_return_pct>0 THEN 1 ELSE 0 END) AS profitable,SUM(CASE WHEN status!='OPEN' AND net_return_pct<0 THEN 1 ELSE 0 END) AS losing,AVG(CASE WHEN status!='OPEN' THEN net_return_pct END) AS avg_net_return FROM paper_signals").first();
+    const aggregate = await env.UPDATES.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open_count,SUM(CASE WHEN status='TP' THEN 1 ELSE 0 END) AS tp_count,SUM(CASE WHEN status='SL' THEN 1 ELSE 0 END) AS sl_count,SUM(CASE WHEN status!='OPEN' AND net_return_pct>0 THEN 1 ELSE 0 END) AS profitable,SUM(CASE WHEN status!='OPEN' AND net_return_pct<0 THEN 1 ELSE 0 END) AS losing,AVG(CASE WHEN status!='OPEN' THEN net_return_pct END) AS avg_net_return FROM paper_signals").first();
     return panelJson({ ok: true, signals: records.results || [], risk_history: riskHistory, stats: aggregate || {}, updated_at: Date.now() });
   }
   return panelJson({ ok: false, error: "not_found" }, 404);
