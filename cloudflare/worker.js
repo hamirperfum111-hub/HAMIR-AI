@@ -76,7 +76,6 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
     await sendText(env, chatId, "گزارش مدیریتی فقط برای مدیر ربات فعال است.");
     return;
   }
-  const scanRequest = action === "scan" || action === "gold_scan" || action === "super_risky_scan";
   const symbols = action === "gold_scan"
     ? ["XAUUSDT", "PAXGUSDT"]
     : Array.isArray(details.symbols) ? details.symbols : [];
