@@ -372,7 +372,7 @@ function parseDiscovery(summary){
 }
 function renderScanResult(result,pageId='scanResult'){
  const box=document.getElementById(pageId==='goldResult'?'goldResultContent':pageId==='risky'?'riskResearchReport':'scanResultContent');if(!box)return;
- if(pageId==='risky'){const rows=Array.isArray(activeScanSignals)?activeScanSignals:[];box.innerHTML=rows.length?rows.map(s=>'<div class="notice glass"><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:13px/2 Tahoma,Arial">'+escapeHtml(String(s))+'</pre></div>').join(''):'<div class="notice glass">'+escapeHtml(result.summary||'در این چرخه ستاپ ۵ دقیقه‌ای معتبر پیدا نشد.')+'</div>';loadPanelData();return;}
+ if(pageId==='risky'){const rows=Array.isArray(activeScanSignals)?activeScanSignals:[];const note='<div class="notice glass">موتور سوپرریسکی در این پنل در حالت پژوهشی و پایش کاغذی است؛ این خروجی سفارش واقعی یا مجوز انتشار عمومی نیست.</div>';box.innerHTML=note+(rows.length?rows.map(s=>'<div class="notice glass"><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:13px/2 Tahoma,Arial">'+escapeHtml(String(s))+'</pre></div>').join(''):'<div class="notice glass">'+escapeHtml(result.summary||'در این چرخه ستاپ ۵ دقیقه‌ای معتبر پیدا نشد.')+'</div>');loadPanelData();return;}
  const signals=(activeScanSignals||[]).map(parseScanSignal).filter(Boolean);
  if(signals.length){
   const first=signals[0];
