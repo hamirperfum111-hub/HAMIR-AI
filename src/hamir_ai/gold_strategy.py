@@ -30,30 +30,31 @@ def _valid(candles: list[Candle], interval_seconds: int, minimum: int) -> bool:
     )
 
 
-def evaluate_gold_15m(
-    candles_15m: list[Candle], candles_1h: list[Candle]
+def _evaluate_gold_timeframe(
+    candles: list[Candle], candles_1h: list[Candle], *,
+    interval_seconds: int, timeframe: str,
 ) -> SignalCandidate | None:
-    """Find a gold-specific 15m sweep/reclaim with local structure break.
+    """Evaluate the same price-action setup independently on 15m or 30m bars.
 
-    The 1h series is required for context/data-quality audit but is not a hard
-    directional veto: a valid local reversal may form against the 1h regime.
-    Macro blackout/confirmation is handled by the separate gold macro engine.
+    The engine needs 100 execution bars for ATR/structure and only a small
+    validated 1h context sample; requiring 200 hourly bars here was redundant
+    because this evaluator never uses an hourly EMA or hourly direction veto.
     """
-    if not _valid(candles_15m, 900, 220) or not _valid(candles_1h, 3600, 200):
+    if not _valid(candles, interval_seconds, 100) or not _valid(candles_1h, 3600, 3):
         return None
-    last = candles_15m[-1]
-    prior = candles_15m[-15:-3]
-    micro = candles_15m[-3:-1]
+    last = candles[-1]
+    prior = candles[-15:-3]
+    micro = candles[-3:-1]
     if len(prior) != 12 or len(micro) != 2:
         return None
-    atr15 = atr(candles_15m[-100:], 14)
-    if atr15 <= 0:
+    atr_value = atr(candles[-100:], 14)
+    if atr_value <= 0:
         return None
     prior_low = min(c.low for c in prior)
     prior_high = max(c.high for c in prior)
     micro_high = max(c.high for c in micro)
     micro_low = min(c.low for c in micro)
-    pad = max(0.15 * atr15, last.close * 0.0003)
+    pad = max(0.15 * atr_value, last.close * 0.0003)
 
     if (last.low < prior_low and last.close > prior_low
             and last.close > last.open and last.close > micro_high):
@@ -89,13 +90,29 @@ def evaluate_gold_15m(
         entry_reference=entry,
         stop=stop,
         targets=targets,
-        setup_type="GOLD_15M_SWEEP_RECLAIM",
+        setup_type=f"GOLD_{timeframe.upper()}_SWEEP_RECLAIM",
         reasons=(
-            "gold-only 15m liquidity sweep and reclaim",
-            "15m close breaks the preceding two-bar micro structure",
+            f"gold-only {timeframe} liquidity sweep and reclaim",
+            f"{timeframe} close breaks the preceding two-bar micro structure",
             "ATR-normalized stop beyond the sweep extreme",
             "1h context is descriptive and does not veto a confirmed local reversal",
             "official macro blackout and price-reaction overlay evaluated separately",
         ),
-        timeframe="15m",
+        timeframe=timeframe,
+    )
+
+
+def evaluate_gold_15m(
+    candles_15m: list[Candle], candles_1h: list[Candle]
+) -> SignalCandidate | None:
+    return _evaluate_gold_timeframe(
+        candles_15m, candles_1h, interval_seconds=900, timeframe="15m",
+    )
+
+
+def evaluate_gold_30m(
+    candles_30m: list[Candle], candles_1h: list[Candle]
+) -> SignalCandidate | None:
+    return _evaluate_gold_timeframe(
+        candles_30m, candles_1h, interval_seconds=1800, timeframe="30m",
     )

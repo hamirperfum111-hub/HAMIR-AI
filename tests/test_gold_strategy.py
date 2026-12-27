@@ -1,5 +1,5 @@
 from hamir_ai.exchange.models import Candle
-from hamir_ai.gold_strategy import evaluate_gold_15m
+from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m
 
 
 def _series(count, interval, start, down=False):
@@ -68,3 +68,34 @@ def test_gold_short_can_trade_local_reversal_against_1h_uptrend():
     assert candidate.side == "SHORT"
     assert candidate.setup_type == "GOLD_15M_SWEEP_RECLAIM"
     assert candidate.stop > candidate.entry_reference > candidate.targets[0]
+
+
+def test_gold_engine_needs_only_execution_history_not_200_unused_hourly_bars():
+    c15 = _series(100, 900, 1_800_000_000)
+    c15[-15] = c15[-15].model_copy(update={"high": 101.5})
+    c15[-3] = c15[-3].model_copy(update={"high": 100.2})
+    c15[-2] = c15[-2].model_copy(update={"high": 100.2})
+    c15[-1] = Candle(
+        timestamp=c15[-1].timestamp,
+        open=100.1, high=100.8, low=99.79, close=100.5, volume=200,
+    )
+    c1h = _series(3, 3600, 1_800_000_000)
+    candidate = evaluate_gold_15m(c15, c1h)
+    assert candidate is not None
+    assert candidate.timeframe == "15m"
+
+
+def test_gold_engine_supports_independent_30m_sweep_reclaim():
+    c30 = _series(100, 1800, 1_800_000_000)
+    c30[-15] = c30[-15].model_copy(update={"high": 101.5})
+    c30[-3] = c30[-3].model_copy(update={"high": 100.2})
+    c30[-2] = c30[-2].model_copy(update={"high": 100.2})
+    c30[-1] = Candle(
+        timestamp=c30[-1].timestamp,
+        open=100.1, high=100.8, low=99.79, close=100.5, volume=200,
+    )
+    c1h = _series(3, 3600, 1_800_000_000)
+    candidate = evaluate_gold_30m(c30, c1h)
+    assert candidate is not None
+    assert candidate.timeframe == "30m"
+    assert candidate.setup_type == "GOLD_30M_SWEEP_RECLAIM"

@@ -21,7 +21,7 @@ from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes, orderbook_pressure, orderbook_is_fresh
 from hamir_ai.asset_selection import rank_contracts, rank_discovery_contracts
 from hamir_ai.strategy import evaluate_hsltc, evaluate_regime_router_research
-from hamir_ai.gold_strategy import evaluate_gold_15m
+from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
 from hamir_ai.gold_macro import assess_gold_macro, fetch_gold_calendar
@@ -234,6 +234,7 @@ def _scan_funnel_line(funnel: dict[str, int]) -> str:
         "backfill_eligible_added", "spread_eligible", "history_ready", "symbols_evaluated", "smart_batches", "smart_fallback_expansions",
         "smart_candidates_considered", "strategy_candidates", "strategy_rejections",
         "shadow_regime_router_candidates", "shadow_regime_router_rejections", "shadow_paper_records",
+        "gold_shadow_router_candidates", "gold_shadow_router_rejections", "gold_shadow_paper_records",
         "stale_candles", "stale_final_orderbooks", "quote_refresh_failures", "quote_invalid",
         "wide_final_spread", "entry_rejections", "paper_records",
     )
@@ -623,6 +624,8 @@ async def _scan_market(
     rejection_counts: dict[str, int] = {}
     shadow_regime_rejections: dict[str, int] = {}
     shadow_regime_candidates: list[str] = []
+    gold_shadow_rejections: dict[str, int] = {}
+    gold_shadow_candidates: list[str] = []
 
     async def evaluate(contract):
         funnel["symbols_evaluated"] = funnel.get("symbols_evaluated", 0) + 1
@@ -670,7 +673,7 @@ async def _scan_market(
                 rejection_counts[f"GOLD_{macro.status}"] = rejection_counts.get(f"GOLD_{macro.status}", 0) + 1
                 return None
         # Gold uses its own 15m sweep/reclaim engine; crypto HSLTC rules are never reused.
-        candidate = (evaluate_gold_15m(c15, c60) if is_gold
+        candidate = ((evaluate_gold_15m(c15, c60) or evaluate_gold_30m(c30, c60)) if is_gold
                      else evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics))
         if candidate is None:
             funnel["strategy_rejections"] = funnel.get("strategy_rejections", 0) + 1
@@ -679,7 +682,46 @@ async def _scan_market(
             # closed TheTrueTrade candles. A candidate is stored only in the
             # isolated MAGIC_CAT_SHADOW paper bucket after fresh-quote checks;
             # it never changes the primary candidate or reaches the publisher.
-            if not is_gold:
+            if is_gold:
+                # Gold has a separate shadow fallback family so the dedicated
+                # sweep/reclaim engine can be compared with trend/range regimes
+                # without silently promoting an unvalidated strategy.
+                shadow_diagnostics: list[str] = []
+                shadow_candidate = evaluate_regime_router_research(
+                    c15, c30, c60, diagnostics=shadow_diagnostics,
+                )
+                if shadow_candidate is not None and macro is not None and macro.status == "NEWS_AND_PRICE_CONFIRMED" and shadow_candidate.side != macro.bias:
+                    gold_shadow_rejections["GOLD_SHADOW_MACRO_DIRECTION_CONFLICT"] = gold_shadow_rejections.get("GOLD_SHADOW_MACRO_DIRECTION_CONFLICT", 0) + 1
+                    shadow_candidate = None
+                if shadow_candidate is not None:
+                    funnel["gold_shadow_router_candidates"] = funnel.get("gold_shadow_router_candidates", 0) + 1
+                    gold_shadow_candidates.append(
+                        f"{contract.market_symbol}:{shadow_candidate.side}/{shadow_candidate.setup_type}/{shadow_candidate.timeframe}"
+                    )
+                    try:
+                        shadow_book = await client.get_orderbook(contract.market_symbol)
+                        if not orderbook_is_fresh(shadow_book, now=time.time(), max_age_seconds=15):
+                            raise ValueError("gold shadow order book stale or untimestamped")
+                        shadow_bid, shadow_ask = best_executable_quotes(shadow_book)
+                        shadow_levels = _rebase_candidate_to_orderbook(shadow_candidate, shadow_bid, shadow_ask)
+                        if shadow_levels is None:
+                            raise ValueError("gold shadow candidate failed executable-entry or net-RR validation")
+                        shadow_entry, shadow_stop, shadow_targets = shadow_levels
+                        inserted = ledger.record_signal(
+                            symbol=contract.market_symbol, side=shadow_candidate.side,
+                            setup_type=f"GOLD_SHADOW_{shadow_candidate.setup_type}",
+                            signal_time=_paper_entry_boundary(c15), entry=shadow_entry,
+                            stop=shadow_stop, targets=shadow_targets,
+                        )
+                        if inserted:
+                            funnel["gold_shadow_paper_records"] = funnel.get("gold_shadow_paper_records", 0) + 1
+                    except Exception as exc:
+                        reason = f"GOLD_SHADOW_PAPER_ENTRY_REJECTED:{str(exc)[:120]}"
+                        gold_shadow_rejections[reason] = gold_shadow_rejections.get(reason, 0) + 1
+                else:
+                    funnel["gold_shadow_router_rejections"] = funnel.get("gold_shadow_router_rejections", 0) + 1
+                    _record_rejection_counts(gold_shadow_rejections, shadow_diagnostics)
+            else:
                 shadow_diagnostics: list[str] = []
                 shadow_candidate = evaluate_regime_router_research(
                     c15, c30, c60, diagnostics=shadow_diagnostics,
@@ -829,8 +871,8 @@ async def _scan_market(
         summary = "بهترین ارزِ واجد ستاپ از میان نامزدهای رتبه‌بندی‌شده (یک نتیجه؛ رتبه کشف به‌تنهایی سیگنال نیست):\n\n" + "\n\n".join(signals)
     elif not signals:
         summary = (
-            f"اسکن {len(selected)} نماد واجد شرایط انجام شد؛ ستاپ تأییدشده‌ای وجود ندارد.\n"
-            "هیچ سیگنالی صادر یا به کانال ارسال نشد."
+            f"اسکن {len(selected)} نماد واجد شرایط انجام شد؛ در این چرخه ورود قابل دفاعی تأیید نشد.\n"
+            "پایش ادامه دارد؛ هیچ ورود کم‌اعتبار یا قیمت تعقیبی به‌عنوان سیگنال منتشر نمی‌شود."
         )
     else:
         summary = "نتیجه اسکن آزمایشی (بدون انتشار):\n\n" + "\n\n".join(signals)
@@ -847,6 +889,13 @@ async def _scan_market(
         top_shadow = sorted(shadow_regime_rejections.items(), key=lambda item: (-item[1], item[0]))[:6]
         summary += "\nدلایل رد یا عدم ثبت Paper موتور جایگزین: " + " | ".join(
             f"{reason}={count}" for reason, count in top_shadow
+        )
+    if gold_shadow_candidates:
+        summary += "\nنامزدهای جایگزین طلا (فقط تحقیق؛ بدون انتشار): " + " | ".join(gold_shadow_candidates[:8])
+    if gold_shadow_rejections:
+        top_gold_shadow = sorted(gold_shadow_rejections.items(), key=lambda item: (-item[1], item[0]))[:6]
+        summary += "\nدلایل رد/عدم ثبت موتور جایگزین طلا: " + " | ".join(
+            f"{reason}={count}" for reason, count in top_gold_shadow
         )
     summary += _universe_priority_line(ranked_priority)
     if discovery_priority:
