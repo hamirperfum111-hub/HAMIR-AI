@@ -146,3 +146,26 @@ def test_discovery_component_line_exposes_nonoverlapping_score_roles():
     )
     line = _discovery_components_line([item])
     assert "BTCUSDT:T80.0/RS675.0/IMP1590.0/MQ82.0/C100%" in line
+
+
+def test_unique_discovery_candidates_keeps_best_direction_once_per_symbol():
+    from types import SimpleNamespace
+    from hamir_ai.telegram_bot import _unique_discovery_candidates
+
+    def item(symbol, score, direction):
+        return SimpleNamespace(
+            contract=SimpleNamespace(market_symbol=symbol),
+            score=score,
+            direction=direction,
+        )
+
+    ranked = [
+        item("BTCUSDT", 91.0, "LONG"),
+        item("ETHUSDT", 88.0, "SHORT"),
+        item("BTCUSDT", 84.0, "SHORT"),
+        item("XRPUSDT", 82.0, "LONG"),
+    ]
+    unique = _unique_discovery_candidates(ranked)
+    assert [(x.contract.market_symbol, x.direction) for x in unique] == [
+        ("BTCUSDT", "LONG"), ("ETHUSDT", "SHORT"), ("XRPUSDT", "LONG")
+    ]
