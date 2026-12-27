@@ -18,7 +18,7 @@ from dataclasses import asdict, dataclass, field
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, evaluate_modular_research, evaluate_regime_router_research, _directional_bias, _valid_series
+from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_hsltc_sweep_window_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, evaluate_modular_research, evaluate_regime_router_research, _directional_bias, _valid_series
 from hamir_ai.gold_strategy import evaluate_gold_15m
 from hamir_ai.super_risky_strategy import evaluate_super_risky_5m
 from hamir_ai.indicators import ema
@@ -1709,6 +1709,8 @@ async def run_live_historical_backtest() -> dict:
     research_structure_trades: list[Trade] = []
     research_range_rejection_trades: list[Trade] = []
     research_hsltc_relaxed_trades: list[Trade] = []
+    research_hsltc_sweep_window_trades: list[Trade] = []
+    sweep_window_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     research_modular_trend_trades: list[Trade] = []
     research_regime_router_trades: list[Trade] = []
     relaxed_hsltc_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
@@ -1786,6 +1788,13 @@ async def run_live_historical_backtest() -> dict:
             strategy_evaluator=evaluate_hsltc_relaxed_research,
         ))
         relaxed_hsltc_diagnostics_by_symbol[symbol] = relaxed_rejections
+        sweep_window_rejections: dict[str, int] = {}
+        research_hsltc_sweep_window_trades.extend(simulate_symbol(
+            symbol, histories["15"], histories["30"], histories["60"],
+            rejection_counts=sweep_window_rejections,
+            strategy_evaluator=evaluate_hsltc_sweep_window_research,
+        ))
+        sweep_window_diagnostics_by_symbol[symbol] = sweep_window_rejections
         research_modular_trend_trades.extend(simulate_symbol(
             symbol, histories["15"], histories["30"], histories["60"],
             strategy_evaluator=evaluate_modular_research,
@@ -1904,6 +1913,29 @@ async def run_live_historical_backtest() -> dict:
             },
             "metrics": metrics(research_hsltc_relaxed_trades),
             "trades": [asdict(t) for t in research_hsltc_relaxed_trades],
+        },
+        "research_hsltc_sweep_window": {
+            "enabled": True,
+            "status": "research_only_not_used_for_live_signals",
+            "parameters": {
+                "sweep_lookback": 12,
+                "sweep_max_age": 14,
+                "production_sweep_lookback": 20,
+                "production_sweep_max_age": 10,
+                "min_displacement_atr": 0.80,
+                "fvg_reclaim_fraction": 0.50,
+            },
+            "entry": "next 15m candle open with the same adverse slippage and executable-level validation as production",
+            "max_holding_bars": 4,
+            "fee_bps_per_side": 6,
+            "slippage_bps_per_side": 3,
+            "diagnostics": {
+                "evaluations": sum(v.get("EVALUATIONS", 0) for v in sweep_window_diagnostics_by_symbol.values()),
+                "by_symbol": {k: dict(sorted(v.items())) for k, v in sorted(sweep_window_diagnostics_by_symbol.items())},
+            },
+            "metrics": metrics(research_hsltc_sweep_window_trades),
+            "chronological_stability": _chronological_segments(research_hsltc_sweep_window_trades),
+            "trades": [asdict(t) for t in research_hsltc_sweep_window_trades],
         },
         "research_modular_trend_pullback": {
             "enabled": True,
