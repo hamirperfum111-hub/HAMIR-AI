@@ -111,7 +111,7 @@ def test_export_records_returns_json_safe_open_and_closed_signal_snapshots(tmp_p
     )
     records = db.export_records()
     assert len(records) == 1
-    assert records[0]["signal_id"] == "BTCUSDT:LONG:900:15m"
+    assert records[0]["signal_id"] == "BTCUSDT:LONG:900"
     assert records[0]["status"] == "OPEN"
     assert records[0]["entry"] == 100.0
     assert records[0]["exit_time"] is None
