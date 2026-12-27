@@ -423,13 +423,6 @@ async def _scan_market(
         log.error("Order-book enrichment failed for %s: %s", symbol, error)
 
     funnel["spread_eligible"] = len(selected)
-UUSDT", "PAXGUSDT"} and gold.market_symbol not in selected_symbols:
-            if eligible_contracts(
-                [gold], ScannerConfig(max_spread_pct=settings.scanner_max_spread_pct, require_two_sided_book=True)
-            ):
-                selected.append(gold)
-                selected_symbols.add(gold.market_symbol)
-
 
     # Reuse closed 15m/1h history for both discovery ranking and deep analysis.
     # This avoids an additional history request per symbol.
