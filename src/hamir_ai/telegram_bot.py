@@ -616,11 +616,22 @@ async def _scan_market_with_http_client(
         # 30m is an optional independent setup path. Its failure must not
         # disable a valid 15m strategy evaluation.
         c30 = _aggregate_15m_to_30m(c15)
+        min_30m_history = 100 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 220
         try:
-            min_30m_history = 100 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 220
             client.validate_candle_series(c30, "30", minimum=min_30m_history)
         except ValueError:
-            c30 = []
+            # Venue history caps or isolated 15m gaps may leave too few
+            # complete pairs. Fall back to the native 30m endpoint only for
+            # those symbols; normal scans avoid the extra REST request.
+            try:
+                async with semaphore:
+                    c30_raw = await client.get_candles(
+                        contract.market_symbol, "30", now - 30 * 60 * 221, now, 221
+                    )
+                c30 = client.closed_candles(c30_raw, "30", now)
+                client.validate_candle_series(c30, "30", minimum=min_30m_history)
+            except (Exception,):
+                c30 = []
         # Advance prior paper positions only with closed 15m candles.
         ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
         # Each paper record advances only on its own closed timeframe.
