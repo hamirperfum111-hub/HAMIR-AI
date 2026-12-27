@@ -113,6 +113,21 @@ Rank only candidates that independently pass their own hard validity gates. Rank
 
 Do not use an arbitrary high score to hide missing evidence. If two candidates conflict, select neither unless a pre-tested conflict policy resolves it.
 
+### Independent SP2L and multi-engine candidate evaluation (research branch)
+
+A separate `evaluate_sp2l_research` detector has been added. It recognizes a directional impulse, a bounded first pullback, and a second-leg close beyond the pullback candle. It deliberately does not require EMA direction, liquidity sweep, or FVG. ATR is used only for volatility-scaled impulse qualification and stop padding; it is not a directional vote.
+
+The first implementation is intentionally conservative and uses explicit structural conditions:
+- impulse body >= 1.2 ATR and >= 62% of the candle range;
+- impulse close in the outer 25% of its range;
+- pullback retracement between 15% and 65% of the impulse body without breaking the impulse origin;
+- second-leg candle closes beyond the pullback extreme, in the impulse direction, without chasing more than 1 ATR beyond the impulse close;
+- stop beyond the pullback swing, risk < 1.5% of entry, and Magic Cat target bands with >= 1.2R TP1.
+
+A new `evaluate_adaptive_candidates_research` evaluates sweep/reclaim, momentum breakout and SP2L independently on both 15m and 30m. It does not stop after the first candidate and one engine's rejection cannot veto another. It returns all same-direction candidates for subsequent executable quote, friction, freshness and net-RR comparison. If independent engines disagree on direction while higher-timeframe context does not resolve the conflict, it returns no candidate and records `ADAPTIVE_ENGINE_DIRECTION_CONFLICT`.
+
+**Safety status:** both additions are research-only. The live publisher still uses its existing approved path; no research engine is automatically promoted or published. The negative historical trend-pullback and range-edge families remain quarantined. SP2L must pass causal unit tests, broad TheTrueTrade walk-forward tests, per-asset/per-regime checks, cost/funding/slippage modelling, and forward paper tracking before any promotion.
+
 ## Experiment protocol
 
 For every engine, run the same frozen universe, date range, data-quality rules, fee/slippage/funding model, entry timing and stop-first collision convention.
