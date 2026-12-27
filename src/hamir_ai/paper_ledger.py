@@ -197,6 +197,8 @@ class PaperLedger:
                 trade = dict(row)
                 stage = int(trade.get("target_stage") or 0)
                 stage_time = trade.get("target_stage_time")
+                single_target = (timeframe == "5m" and str(trade["setup_type"]).upper().startswith("M5_")
+                                 and float(trade["tp1"]) == float(trade["tp2"]) == float(trade["tp3"]))
                 for bar in ordered:
                     ts = int(bar.timestamp)
                     if ts <= int(trade["last_processed_time"]):
@@ -230,10 +232,14 @@ class PaperLedger:
                         exit_price = min(stop, float(bar.open)) if side == "LONG" else max(stop, float(bar.open))
                         status = "SL"
                     elif target_hit:
-                        stage += 1
-                        stage_time = ts
-                        if stage == 3:
-                            status, exit_price = "TP", float(trade["tp3"])
+                        if single_target:
+                            stage, stage_time = 3, ts
+                            status, exit_price = "TP", float(trade["tp1"])
+                        else:
+                            stage += 1
+                            stage_time = ts
+                            if stage == 3:
+                                status, exit_price = "TP", float(trade["tp3"])
                     elif stage in (1, 2) and stage_time is not None and ts - int(stage_time) >= 7200:
                         status, exit_price = "TP", float(trade[f"tp{stage}"])
                     if status is None:
