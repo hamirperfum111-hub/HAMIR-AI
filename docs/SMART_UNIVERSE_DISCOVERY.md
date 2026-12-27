@@ -45,3 +45,9 @@ Missing optional inputs are neutral in the composite and reduce the reported cov
 - Measure whether the top-ranked set improves the rate of valid setups and net expectancy versus the existing top-volume ordering.
 - Freeze weights before holdout evaluation; do not tune weights on the final holdout.
 - Do not change crypto, gold, or super-risky publishing approval flags based on discovery scores.
+
+
+## Eligible-universe backfill
+
+- Begin with the top 60 crypto futures contracts by reported quote turnover. If order-book or spread checks reject some, backfill from the next highest-volume contracts in bounded batches until 60 eligible symbols are available or the exchange catalogue is exhausted. Dedicated gold contracts remain separately eligible.
+The funnel separately reports the number of backfill contracts checked and the number of additional eligible symbols added. The scan does not silently treat the first 60 volume-ranked tickers as 60 eligible instruments.
