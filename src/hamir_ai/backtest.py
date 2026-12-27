@@ -465,7 +465,10 @@ def simulate_super_risky_5m(
         before_exit = c5[i + 1:i + 1 + details["bars_to_exit"]]
         mae, mfe = _excursions(window, candidate.side, entry)
         mae_exit, mfe_exit = _excursions(before_exit, candidate.side, entry)
-        net_margin_roi = details["net_return_pct"] * candidate.leverage
+        net_margin_roi = (
+            details["net_return_pct"] * candidate.leverage
+            if candidate.leverage is not None else None
+        )
         trades.append(Trade(
             symbol=symbol,
             side=candidate.side,

@@ -18,9 +18,27 @@ def test_5m_series_rejects_gaps_and_duplicates():
     assert not _valid_5m(candles[:-1] + [candles[-1].model_copy(update={"timestamp": candles[-1].timestamp + 600})])
 
 
-def test_candidate_requires_venue_margin_rate():
-    candles = [Candle(timestamp=1_800_000_000 + i * 300, open=100, high=101, low=99, close=100, volume=1) for i in range(220)]
-    assert evaluate_super_risky_5m(candles, asof_timestamp=candles[-1].timestamp + 300, maintenance_margin_rate=None, contract_max_leverage=50, round_trip_cost_bps=10) is None
+def test_candidate_is_not_suppressed_when_venue_margin_metadata_is_unavailable():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    candles[-15] = candles[-15].model_copy(update={"high": 101.5})
+    candles[-3] = candles[-3].model_copy(update={"high": 100.2})
+    candles[-2] = candles[-2].model_copy(update={"high": 100.2})
+    candles[-1] = Candle(
+        timestamp=candles[-1].timestamp,
+        open=100.1, high=100.8, low=99.79, close=100.5, volume=200,
+    )
+    candidate = evaluate_super_risky_5m(
+        candles, asof_timestamp=candles[-1].timestamp + 300,
+        maintenance_margin_rate=None, contract_max_leverage=None,
+        round_trip_cost_bps=10,
+    )
+    assert candidate is not None
+    assert candidate.leverage is None
+    assert candidate.estimated_margin_roi_pct is None
+    assert any("leverage intentionally omitted" in reason for reason in candidate.reasons)
 
 
 def test_long_candidate_uses_ema200_and_returns_one_structural_target():

@@ -21,8 +21,8 @@ class SuperRiskyCandidate:
     stop: float
     target: float
     risk_reward: float
-    leverage: int
-    estimated_margin_roi_pct: float
+    leverage: int | None
+    estimated_margin_roi_pct: float | None
     setup_type: str = "M5_EMA200_SWEEP_RECLAIM"
     timeframe: str = "5m"
     max_holding_bars: int = 3
@@ -88,9 +88,7 @@ def evaluate_super_risky_5m(
     caller must replace entry_reference with a fresh executable quote and rerun
     spread, drift, precision and order-book freshness checks.
     """
-    if (maintenance_margin_rate is None or contract_max_leverage is None
-            or contract_max_leverage < 1 or not _valid_5m(candles_5m)
-            or not isfinite(maintenance_margin_rate)
+    if (not _valid_5m(candles_5m)
             or not isfinite(round_trip_cost_bps)
             or not isfinite(min_risk_reward)
             or round_trip_cost_bps < 0 or min_risk_reward <= 0):
@@ -154,13 +152,31 @@ def evaluate_super_risky_5m(
     if rr < min_risk_reward:
         return None
 
-    leverage = _safe_leverage(
-        risk / entry, maintenance_margin_rate, round_trip_cost_bps,
-        min_leverage=1, max_leverage=min(50, contract_max_leverage),
+    # Setup discovery is independent from leverage approval. If the venue
+    # does not expose verified contract/user risk tiers, keep the setup for
+    # research with leverage deliberately unset rather than suppressing it or
+    # inventing a 0.5% MMR / 50x limit.
+    leverage: int | None = None
+    margin_roi: float | None = None
+    margin_inputs_verified = (
+        maintenance_margin_rate is not None
+        and contract_max_leverage is not None
+        and isfinite(maintenance_margin_rate)
+        and 0 <= maintenance_margin_rate < 1
+        and contract_max_leverage >= 1
     )
-    if leverage is None:
-        return None
-    margin_roi = net_reward_pct * leverage * 100
+    if margin_inputs_verified:
+        leverage = _safe_leverage(
+            risk / entry, maintenance_margin_rate, round_trip_cost_bps,
+            min_leverage=1, max_leverage=min(50, contract_max_leverage),
+        )
+        if leverage is not None:
+            margin_roi = net_reward_pct * leverage * 100
+    leverage_reason = (
+        "venue-specific leverage tier passed conservative margin-headroom check"
+        if leverage is not None
+        else "venue MMR/max leverage unavailable or insufficient; leverage intentionally omitted"
+    )
     return SuperRiskyCandidate(
         side=side,
         entry_reference=entry,
@@ -174,6 +190,6 @@ def evaluate_super_risky_5m(
             f"EMA200 local context: price closed {ema_regime} the 200-period average; local sweep/structure trigger has priority",
             "two-bar micro-structure break",
             "single structural target and sweep-extreme stop",
-            "leverage capped by venue maintenance-margin headroom",
+            leverage_reason,
         ),
     )
