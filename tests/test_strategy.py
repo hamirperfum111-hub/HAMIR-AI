@@ -1,5 +1,5 @@
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import _find_liquidity_setup, _structure_targets, evaluate_hsltc
+from hamir_ai.strategy import _bounded_magic_cat_targets, _find_liquidity_setup, _structure_targets, evaluate_hsltc
 
 
 def make_candles(rows, step=900):
@@ -7,6 +7,35 @@ def make_candles(rows, step=900):
         Candle(timestamp=1_700_000_000 + i * step, open=o, high=h, low=l, close=c, volume=100)
         for i, (o, h, l, c) in enumerate(rows)
     ]
+
+
+
+def test_magic_cat_target_bands_are_unlevered_market_moves_and_ordered():
+    targets = _bounded_magic_cat_targets(
+        100.0, "LONG", (100.005, 100.0065, 100.009),
+    )
+    assert targets is not None
+    moves = tuple((target - 100.0) / 100.0 for target in targets)
+    assert 0.004 <= moves[0] <= 0.007
+    assert 0.006 <= moves[1] <= 0.008
+    assert 0.008 <= moves[2] <= 0.015
+    assert targets[0] < targets[1] < targets[2]
+
+
+def test_magic_cat_target_bands_are_directional_for_shorts():
+    targets = _bounded_magic_cat_targets(
+        100.0, "SHORT", (99.995, 99.9935, 99.991),
+    )
+    assert targets is not None
+    moves = tuple((100.0 - target) / 100.0 for target in targets)
+    assert 0.004 <= moves[0] <= 0.007
+    assert 0.006 <= moves[1] <= 0.008
+    assert 0.008 <= moves[2] <= 0.015
+    assert targets[0] > targets[1] > targets[2]
+
+
+def test_magic_cat_target_bands_fail_closed_when_ordering_is_impossible():
+    assert _bounded_magic_cat_targets(100.0, "LONG", (100.7, 100.6, 100.8)) is None
 
 
 def test_rejects_invalid_target_order():
