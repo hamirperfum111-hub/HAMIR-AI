@@ -926,7 +926,7 @@ async def _scan_market(
         )
         if inserted:
             funnel["paper_records"] = funnel.get("paper_records", 0) + 1
-        return (
+        signal_text = (
             f"{contract.market_symbol} | {candidate.side}\n"
             f"Entry (order book): {entry:.8g}\n"
             + (f"Entry order: {gold_order_type} | spread: {gold_spread_bps:.2f} bps"
@@ -939,6 +939,9 @@ async def _scan_market(
             + (f"Gold macro: {macro.bias} | {macro.status} | {macro.event_name}\n" if macro is not None else "")
             + f"Signal candle: {signal_candle_time}"
         )
+        # Keep unvalidated candidates in the private paper ledger, but do not
+        # expose them as actionable panel results or channel signals.
+        return signal_text if _channel_signal_approved(signal_text) else None
 
     if smart:
         results, smart_batches = await _evaluate_ranked_batches(selected, evaluate, batch_size=15)
@@ -969,10 +972,17 @@ async def _scan_market(
     if smart and signals:
         summary = "بهترین ارزِ واجد ستاپ از میان نامزدهای رتبه‌بندی‌شده (یک نتیجه؛ رتبه کشف به‌تنهایی سیگنال نیست):\n\n" + "\n\n".join(signals)
     elif not signals:
-        summary = (
-            f"اسکن {len(selected)} نماد واجد شرایط انجام شد؛ در این چرخه ورود قابل دفاعی تأیید نشد.\n"
-            "پایش ادامه دارد؛ هیچ ورود کم‌اعتبار یا قیمت تعقیبی به‌عنوان سیگنال منتشر نمی‌شود."
-        )
+        if funnel.get("paper_records", 0):
+            summary = (
+                f"اسکن {len(selected)} نماد انجام شد؛ {funnel['paper_records']} نامزد فقط در دفتر Paper ثبت شد.\n"
+                "هیچ موتور معاملاتی در این نسخه مجوز ارائه سیگنال قابل اقدام به پنل یا کانال را ندارد؛ "
+                "نامزدها تا عبور از اعتبارسنجی مستقل در حالت آزمایشی می‌مانند."
+            )
+        else:
+            summary = (
+                f"اسکن {len(selected)} نماد واجد شرایط انجام شد؛ در این چرخه ورود قابل دفاعی تأیید نشد.\n"
+                "پایش ادامه دارد؛ هیچ ورود کم‌اعتبار یا قیمت تعقیبی به‌عنوان سیگنال منتشر نمی‌شود."
+            )
     else:
         summary = "نتیجه اسکن آزمایشی (بدون انتشار):\n\n" + "\n\n".join(signals)
     if missing_symbols:
