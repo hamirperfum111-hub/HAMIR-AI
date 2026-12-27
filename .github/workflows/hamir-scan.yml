@@ -110,15 +110,19 @@ jobs:
           SCANNER_MAX_SPREAD_PCT: "0.15"
         run: python -m hamir_ai.xrp_live_probe
 
-      - name: Run forward paper monitor (no publishing)
+      - name: Run forward paper monitor and channel outcome replies
         if: github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '' && inputs.request_id == '')
         env:
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
           T3_API_KEY: ${{ secrets.T3_API_KEY }}
           T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: "-1004323412269"
+          TELEGRAM_PANEL_API_URL: https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
           SCANNER_MAX_SPREAD_PCT: "0.15"
           SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
+          HAMIR_PANEL_API_URL: https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev
           HAMIR_PAPER_DB_PATH: data/hamir_paper.sqlite3
           TRADING_ECONOMICS_API_KEY: ${{ secrets.TRADING_ECONOMICS_API_KEY }}
         run: python -m hamir_ai.paper_monitor
