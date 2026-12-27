@@ -11,7 +11,7 @@ log = logging.getLogger("hamir_ai.channel_outcomes")
 
 def _format_outcome(row: dict) -> str:
     status = str(row.get("status") or "").upper()
-    stage = max(0, min(3, int(row.get("target_stage") or 0)))
+    stage = max(1, min(3, int(row.get("target_stage") or 1))) if status == "TP" else 0
     label = (f"🎯 تارگت {stage} ثبت شد" if status == "TP" else "🛑 حد ضرر فعال شد" if status == "SL" else "نتیجه معامله")
     pnl = row.get("net_return_pct")
     pnl_text = "نامشخص" if pnl is None else f"{float(pnl):+.3f}%"
