@@ -118,6 +118,7 @@ def test_ranked_backfill_batch_preserves_volume_order_and_skips_checked_symbols(
         SimpleNamespace(market_symbol=f"COIN{i}USDT")
         for i in range(8)
     ]
+    ranked.insert(5, SimpleNamespace(market_symbol="COIN2USDT"))
     batch = _ranked_backfill_batch(
         ranked, {"COIN0USDT", "COIN1USDT", "COIN4USDT"}, batch_size=3
     )
