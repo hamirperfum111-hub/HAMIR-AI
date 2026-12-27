@@ -263,6 +263,30 @@ async def _evaluate_ranked_batches(candidates, evaluate, batch_size: int = 15):
     return results, batches
 
 
+def _discovery_components_line(ranked_discovery) -> str:
+    """Expose component scores so correlated ranking inputs remain auditable."""
+    top = ranked_discovery[:5]
+    if not top:
+        return ""
+
+    def value(number):
+        return "NA" if number is None else f"{number:.1f}"
+
+    items = []
+    for item in top:
+        parts = item.components
+        items.append(
+            f"{item.contract.market_symbol}:T{value(parts.get('trend_persistence'))}"
+            f"/RS6{value(parts.get('relative_strength_6h'))}"
+            f"/IMP15{value(parts.get('impulse_15m'))}"
+            f"/MQ{value(parts.get('market_quality'))}/C{item.coverage:.0%}"
+        )
+    return (
+        "\nاجزای امتیاز کشف (T=پایداری روند، RS6=قدرت نسبی ۶ساعته، "
+        "IMP15=شتاب ۱۵دقیقه، MQ=کیفیت بازار): " + " | ".join(items)
+    )
+
+
 def _universe_priority_line(ranked_priority) -> str:
     """Persist shadow market-quality, basis and book-pressure diagnostics in reports."""
     top = ranked_priority[:10]
@@ -744,6 +768,7 @@ async def _scan_market(
             f"{item.contract.market_symbol}:{item.score:.1f}/{item.direction}/{item.coverage:.0%}"
             for item in discovery_priority[:10]
         )
+        summary += _discovery_components_line(discovery_priority)
     summary += "\nمراحل اسکن: " + _scan_funnel_line(funnel)
     summary += (
         f"\n\nنمادهای بررسی‌شده: {len(selected)}"
