@@ -252,7 +252,11 @@ class PaperLedger:
             ).fetchall()
         return [
             {
-                "signal_id": f"{row['symbol']}:{row['side']}:{row['signal_time']}:{row['timeframe']}",
+                "signal_id": (
+                    f"{row['symbol']}:{row['side']}:{row['signal_time']}"
+                    if row["timeframe"] == "15m"
+                    else f"{row['symbol']}:{row['side']}:{row['signal_time']}:{row['timeframe']}"
+                ),
                 "symbol": row["symbol"], "side": row["side"],
                 "setup_type": row["setup_type"], "timeframe": row["timeframe"],
                 "signal_time": int(row["signal_time"]),
