@@ -10,7 +10,9 @@ def test_scan_funnel_line_reports_all_stages_in_stable_order():
         "crossed_books": 1,
         "price_or_volume_missing": 2,
         "spread_too_wide": 3,
-        "spread_eligible": 45,
+        "backfill_candidates_checked": 11,
+        "backfill_eligible_added": 8,
+        "spread_eligible": 53,
         "symbols_evaluated": 45,
         "strategy_candidates": 3,
         "strategy_rejections": 42,
@@ -25,6 +27,7 @@ def test_scan_funnel_line_reports_all_stages_in_stable_order():
 
     assert line.startswith("contracts=60 | orderbooks_ok=58 | orderbook_errors=2")
     assert "quote_missing=1 | crossed_books=1 | price_or_volume_missing=2 | spread_too_wide=3" in line
+    assert "backfill_candidates_checked=11 | backfill_eligible_added=8 | spread_eligible=53" in line
     assert "strategy_candidates=3 | strategy_rejections=42" in line
     assert "stale_candles=1 | stale_final_orderbooks=2 | quote_refresh_failures=0" in line
     assert line.endswith("entry_rejections=1 | paper_records=2")
@@ -33,7 +36,8 @@ def test_scan_funnel_line_reports_all_stages_in_stable_order():
 def test_scan_funnel_line_defaults_missing_counts_to_zero():
     assert _scan_funnel_line({}) == (
         "contracts=0 | orderbooks_ok=0 | orderbook_errors=0 | quote_missing=0 | crossed_books=0 | "
-        "price_or_volume_missing=0 | spread_too_wide=0 | spread_eligible=0 | "
+        "price_or_volume_missing=0 | spread_too_wide=0 | backfill_candidates_checked=0 | "
+        "backfill_eligible_added=0 | spread_eligible=0 | "
         "history_ready=0 | symbols_evaluated=0 | smart_batches=0 | smart_fallback_expansions=0 | "
         "smart_candidates_considered=0 | strategy_candidates=0 | strategy_rejections=0 | "
         "stale_candles=0 | stale_final_orderbooks=0 | quote_refresh_failures=0 | quote_invalid=0 | "
@@ -104,3 +108,19 @@ def test_smart_scan_checks_entire_universe_when_no_candidate_passes():
     assert batches == 3
     assert visited == list(range(32))
     assert len(results) == 32
+
+
+def test_ranked_backfill_batch_preserves_volume_order_and_skips_checked_symbols():
+    from types import SimpleNamespace
+    from hamir_ai.telegram_bot import _ranked_backfill_batch
+
+    ranked = [
+        SimpleNamespace(market_symbol=f"COIN{i}USDT")
+        for i in range(8)
+    ]
+    batch = _ranked_backfill_batch(
+        ranked, {"COIN0USDT", "COIN1USDT", "COIN4USDT"}, batch_size=3
+    )
+    assert [item.market_symbol for item in batch] == [
+        "COIN2USDT", "COIN3USDT", "COIN5USDT"
+    ]
