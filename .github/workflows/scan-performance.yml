@@ -44,7 +44,9 @@ jobs:
           .venv-probe/bin/python -c "import sys; assert sys.version_info >= (3, 11)"
           rm -rf .venv-probe
       - name: Install runtime dependencies
-        run: python3 -m pip install -e .
+        run: python3 -m pip install -e ".[dev]"
+      - name: Run unit tests on the panel's runner Python
+        run: python3 -m pytest -q
       - name: Benchmark crypto, gold and Super-Risky scans against the 20s ceiling
         env:
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
