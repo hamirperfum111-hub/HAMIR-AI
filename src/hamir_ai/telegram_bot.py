@@ -401,20 +401,34 @@ async def _scan_market(
             log.warning("Discovery history failed for %s: %s", contract.market_symbol, result)
             continue
         c15_raw, c60_raw = result
-        if isinstance(c15_raw, Exception) or isinstance(c60_raw, Exception):
+        if isinstance(c15_raw, Exception):
             discovery_histories[contract.market_symbol] = (None, None)
-            log.warning("Discovery history incomplete for %s", contract.market_symbol)
+            log.warning("15m discovery history failed for %s: %s", contract.market_symbol, c15_raw)
             continue
         try:
             c15_closed = client.closed_candles(c15_raw, "15", now)
-            c60_closed = client.closed_candles(c60_raw, "60", now)
             client.validate_candle_series(c15_closed, "15", minimum=220)
-            client.validate_candle_series(c60_closed, "60", minimum=200)
-            history_cache[contract.market_symbol] = (c15_raw, c60_raw)
-            discovery_histories[contract.market_symbol] = (c15_closed, c60_closed)
         except ValueError as exc:
             discovery_histories[contract.market_symbol] = (None, None)
-            log.warning("Discovery history rejected for %s: %s", contract.market_symbol, exc)
+            log.warning("Required 15m discovery history rejected for %s: %s", contract.market_symbol, exc)
+            continue
+        # 1h is context, not a mandatory universe gate. Preserve a valid 15m
+        # candidate and let HSLTC route to 30m/15m if the 1h feed is missing,
+        # malformed, or too short. Missing 1h is visible as lower score coverage.
+        c60_closed = []
+        c60_usable = not isinstance(c60_raw, Exception)
+        if c60_usable:
+            try:
+                c60_closed = client.closed_candles(c60_raw, "60", now)
+                client.validate_candle_series(c60_closed, "60", minimum=200)
+            except ValueError as exc:
+                c60_usable = False
+                c60_closed = []
+                log.warning("Optional 1h context unavailable for %s: %s", contract.market_symbol, exc)
+        else:
+            log.warning("Optional 1h context fetch failed for %s: %s", contract.market_symbol, c60_raw)
+        history_cache[contract.market_symbol] = (c15_raw, c60_raw if c60_usable else [])
+        discovery_histories[contract.market_symbol] = (c15_closed, c60_closed if c60_usable else None)
 
     # Keep execution-quality ranking visible as a separate diagnostic.
     # Historical trend/relative-strength ranking controls analysis priority,
@@ -510,7 +524,8 @@ async def _scan_market(
         c15 = client.closed_candles(c15_raw, "15", now)
         c60 = client.closed_candles(c60_raw, "60", now)
         client.validate_candle_series(c15, "15", minimum=220)
-        client.validate_candle_series(c60, "60", minimum=200)
+        if c60:
+            client.validate_candle_series(c60, "60", minimum=200)
         if not _decision_candle_is_fresh(c15, now):
             funnel["stale_candles"] = funnel.get("stale_candles", 0) + 1
             rejection_counts["STALE_15M_DECISION_CANDLE"] = rejection_counts.get(
