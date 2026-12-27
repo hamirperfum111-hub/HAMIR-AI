@@ -676,9 +676,9 @@ async def _scan_market(
             funnel["strategy_rejections"] = funnel.get("strategy_rejections", 0) + 1
             _record_rejection_counts(rejection_counts, diagnostics)
             # Shadow-test the alternative Magic Cat regime router on the same
-            # closed TheTrueTrade candles. It is diagnostic only: never enters
-            # the paper ledger, never changes the selected candidate, and
-            # never reaches the Telegram publisher.
+            # closed TheTrueTrade candles. A candidate is stored only in the
+            # isolated MAGIC_CAT_SHADOW paper bucket after fresh-quote checks;
+            # it never changes the primary candidate or reaches the publisher.
             if not is_gold:
                 shadow_diagnostics: list[str] = []
                 shadow_candidate = evaluate_regime_router_research(
@@ -901,23 +901,41 @@ def _paper_report_text(report: dict) -> str:
             gold_lines.append(
                 f"{symbol}: باز {item['open']} | TP {item['tp']} | SL {item['sl']} | TIME {item['time']} | میانگین {avg}"
             )
-    gold_section = "\n".join(gold_lines) if gold_lines else "هنوز معامله آزمایشی برای طلا ثبت نشده است."
+    gold_section = "\\n".join(gold_lines) if gold_lines else "هنوز معامله آزمایشی برای طلا ثبت نشده است."
     stop_lines = [
         f"{reason}: {item['count']} | MFE میانگین {item['avg_mfe_r']:.2f}R | MAE میانگین {item['avg_mae_r']:.2f}R"
         for reason, item in report.get("stop_diagnostics", {}).items()
     ]
-    stop_section = "\n".join(stop_lines) if stop_lines else "هنوز استاپی برای تحلیل ثبت نشده است."
+    stop_section = "\\n".join(stop_lines) if stop_lines else "هنوز استاپی برای تحلیل ثبت نشده است."
+    engine_labels = (
+        ("live", "کت جادویی"),
+        ("gold", "طلا"),
+        ("super_risky", "سوپرریسکی 🔥"),
+        ("magic_cat_shadow", "کت جادویی · موتور جایگزین پژوهشی"),
+    )
+    engine_lines = []
+    for key, label in engine_labels:
+        item = report.get("by_strategy", {}).get(key)
+        if not item:
+            continue
+        average = item.get("mean_net_return_pct")
+        average_text = "—" if average is None else f"{average:+.4f}%"
+        engine_lines.append(
+            f"{label}: باز {item['open']} | TP {item['tp']} | SL {item['sl']} | "
+            f"TIME {item['time']} | بسته {item['closed']} | میانگین {average_text}"
+        )
+    engine_section = "\\n".join(engine_lines) if engine_lines else "هنوز معامله‌ای برای موتورهای مستقل ثبت نشده است."
     return (
-        "📊 گزارش معاملات آزمایشی Hamir Sniper\n"
-        f"باز: {report['open']} | TP: {report['tp']} | SL: {report['sl']} | TIME: {report['time']}\n"
-        f"خروج مثبت: {report['net_positive']} | خروج منفی: {report['net_negative']}\n"
-        f"میانگین بازده خالص معاملات بسته‌شده: {mean_text}\n"
-        f"گپ استاپ: {report['stop_gaps']} | برخورد هم‌زمان SL/TP: {report['same_bar_collisions']}\n"
-        "علت‌یابی استاپ و MFE/MAE:\n" + stop_section + "\n"
-        "🥇 گزارش اختصاصی طلا:\n" + gold_section + "\n"
+        "📊 گزارش معاملات آزمایشی Hamir Sniper\\n"
+        f"باز: {report['open']} | TP: {report['tp']} | SL: {report['sl']} | TIME: {report['time']}\\n"
+        f"خروج مثبت: {report['net_positive']} | خروج منفی: {report['net_negative']}\\n"
+        f"میانگین بازده خالص معاملات بسته‌شده: {mean_text}\\n"
+        f"گپ استاپ: {report['stop_gaps']} | برخورد هم‌زمان SL/TP: {report['same_bar_collisions']}\\n"
+        "تفکیک عملکرد موتورها:\\n" + engine_section + "\\n"
+        "علت‌یابی استاپ و MFE/MAE:\\n" + stop_section + "\\n"
+        "🥇 گزارش اختصاصی طلا:\\n" + gold_section + "\\n"
         "این گزارش paper است؛ سفارش واقعی ارسال نمی‌شود."
     )
-
 
 async def _report(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not _is_admin(update):

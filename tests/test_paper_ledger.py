@@ -278,3 +278,32 @@ def test_report_groups_paper_outcomes_by_strategy_engine(tmp_path):
     assert report["by_strategy"]["gold"]["tp"] == 0
     assert report["by_strategy"]["super_risky"]["sl"] == 0
     assert report["by_strategy"]["magic_cat_shadow"]["open"] == 1
+
+
+def test_paper_report_text_separates_magic_cat_gold_risky_and_shadow_engines(tmp_path):
+    from hamir_ai.telegram_bot import _paper_report_text
+
+    ledger = PaperLedger(tmp_path / "report-engines.sqlite3")
+    ledger.record_signal(
+        symbol="BTCUSDT", side="LONG", setup_type="LIQUIDITY_SWEEP",
+        signal_time=100, entry=100, stop=99, targets=(102, 103, 104),
+    )
+    ledger.record_signal(
+        symbol="XAUUSDT", side="SHORT", setup_type="GOLD_15M_SWEEP_RECLAIM",
+        signal_time=101, entry=100, stop=101, targets=(98, 97, 96),
+    )
+    ledger.record_signal(
+        symbol="DOGEUSDT", side="LONG", setup_type="M5_EMA200_SWEEP_RECLAIM",
+        signal_time=102, entry=100, stop=99, targets=(101.5, 102, 102.5),
+    )
+    ledger.record_signal(
+        symbol="SOLUSDT", side="SHORT", setup_type="MAGIC_CAT_SHADOW_TREND_PULLBACK",
+        signal_time=103, entry=100, stop=101, targets=(99, 98, 97),
+    )
+
+    report_text = _paper_report_text(ledger.report())
+
+    assert "کت جادویی:" in report_text
+    assert "طلا:" in report_text
+    assert "سوپرریسکی" in report_text
+    assert "موتور جایگزین پژوهشی" in report_text
