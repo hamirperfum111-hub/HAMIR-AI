@@ -5,8 +5,8 @@ These wrappers are deliberately excluded from the live scanner.
 """
 from __future__ import annotations
 
-from hamir_ai.exchange.models import Candle, SignalCandidate
-from hamir_ai.strategy import evaluate_hsltc
+from hamir_ai.exchange.models import Candle
+from hamir_ai.strategy import SignalCandidate, evaluate_hsltc
 
 
 def evaluate_sweep_lookback_12(
