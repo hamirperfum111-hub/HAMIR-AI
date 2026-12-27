@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS panel_scan_limits (
 CREATE TABLE IF NOT EXISTS panel_scan_requests (
   request_id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
-  command TEXT NOT NULL CHECK(command IN ('scan','gold_scan')),
+  command TEXT NOT NULL CHECK(command IN ('scan','gold_scan','discover','super_risky_scan')),
   status TEXT NOT NULL CHECK(status IN ('queued','completed','failed')),
   summary TEXT,
   signals_json TEXT,
