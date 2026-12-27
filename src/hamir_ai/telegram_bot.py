@@ -13,6 +13,8 @@ import os
 import re
 import time
 
+import httpx
+
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup, Update, WebAppInfo
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
@@ -240,7 +242,7 @@ def _scan_funnel_line(funnel: dict[str, int]) -> str:
     order = (
         "contracts", "orderbooks_ok", "orderbook_errors", "quote_missing", "crossed_books",
         "price_or_volume_missing", "spread_too_wide", "backfill_candidates_checked",
-        "backfill_eligible_added", "spread_eligible", "history_ready", "symbols_evaluated", "smart_batches", "smart_fallback_expansions",
+        "backfill_eligible_added", "universe_selected", "spread_eligible", "history_ready", "symbols_evaluated", "smart_batches", "smart_fallback_expansions",
         "smart_candidates_considered", "strategy_candidates", "strategy_rejections",
         "shadow_regime_router_candidates", "shadow_regime_router_rejections", "shadow_paper_records",
         "gold_shadow_router_candidates", "gold_shadow_router_rejections", "gold_shadow_paper_records",
@@ -352,10 +354,27 @@ async def _scan_market(
     selected_symbols: list[str] | None = None, *, smart: bool = False,
     engine: str | None = None, discovery_only: bool = False,
 ) -> tuple[list[str], str]:
+    # Reuse TCP/TLS connections for the complete scan; a new AsyncClient per
+    # request multiplied handshake latency across the 60-symbol universe.
+    limits = httpx.Limits(max_connections=12, max_keepalive_connections=12)
+    async with httpx.AsyncClient(timeout=8.0, limits=limits) as http_client:
+        return await _scan_market_with_http_client(
+            selected_symbols, smart=smart, engine=engine,
+            discovery_only=discovery_only, http_client=http_client,
+        )
+
+
+async def _scan_market_with_http_client(
+    selected_symbols: list[str] | None = None, *, smart: bool = False,
+    engine: str | None = None, discovery_only: bool = False, http_client,
+) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
         api_key=settings.t3_api_key,
         api_secret=settings.t3_api_secret,
+        http_client=http_client,
+        timeout=8.0,
+        request_interval=0.10,
     )
     now = int(time.time())
     contracts = await client.get_contracts()
@@ -386,109 +405,26 @@ async def _scan_market(
     liquid = list(liquid_by_symbol.values())
     if requested is not None:
         liquid = [c for c in liquid if c.market_symbol.upper() in requested]
-    # Bounded parallel I/O: six in-flight requests per scan. Keep the cap
-    # conservative until venue rate-limit headers/quotas are documented.
-    semaphore = asyncio.Semaphore(6)
+    # Rank by turnover first. Do not fetch 60 order books before knowing
+    # whether any symbol has a valid setup; each candidate gets a fresh
+    # executable book only after candle analysis. This preserves the final
+    # spread/drift/freshness gate while removing dozens of wasted requests.
+    selected_by_symbol = {item.market_symbol: item for item in liquid[:MAX_SCAN_SYMBOLS]}
+    for gold in gold_contracts:
+        selected_by_symbol.setdefault(gold.market_symbol, gold)
+    selected = list(selected_by_symbol.values())
+    funnel["orderbooks_ok"] = 0
+    funnel["orderbook_errors"] = 0
+    funnel["quote_missing"] = 0
+    funnel["crossed_books"] = 0
+    funnel["price_or_volume_missing"] = 0
+    funnel["spread_too_wide"] = 0
+    funnel["backfill_candidates_checked"] = 0
+    funnel["backfill_eligible_added"] = 0
+    funnel["universe_selected"] = len(selected)
+    funnel["spread_eligible"] = 0
 
-    async def enrich(contract):
-        async with semaphore:
-            book = await client.get_orderbook(contract.market_symbol)
-        bid, ask = best_executable_quotes(book)
-        pressure = orderbook_pressure(book, depth=5, now=time.time(), max_age_seconds=15)
-        return contract.model_copy(update={
-            "bid": bid,
-            "ask": ask,
-            "book_imbalance_5": pressure.imbalance_5,
-            "microprice_delta_bps": pressure.microprice_delta_bps,
-        })
 
-    valid = []
-    enrichment_failures = []
-    enriched_symbols = {contract.market_symbol for contract in liquid}
-
-    async def enrich_batch(batch):
-        results = await asyncio.gather(
-            *(enrich(contract) for contract in batch),
-            return_exceptions=True,
-        )
-        for contract, result in zip(batch, results):
-            if isinstance(result, Exception):
-                enrichment_failures.append((contract.market_symbol, str(result)[:180]))
-            else:
-                valid.append(result)
-
-    await enrich_batch(liquid)
-    scanner_config = ScannerConfig(
-        max_spread_pct=settings.scanner_max_spread_pct,
-        require_two_sided_book=True,
-    )
-    selected = eligible_contracts(valid, scanner_config)[:MAX_SCAN_SYMBOLS]
-    initial_eligible_symbols = {item.market_symbol for item in selected}
-
-    # Do not stop at the first 60 volume-ranked tickers. If some fail their
-    # executable-book/spread checks, backfill from the next ranked contracts
-    # until 60 eligible symbols are found or the exchange catalogue is exhausted.
-    backfill_candidates_checked = 0
-    if requested is None and engine != "gold":
-        while len(selected) < MAX_SCAN_SYMBOLS:
-            batch = _ranked_backfill_batch(ranked, enriched_symbols, batch_size=6)
-            if not batch:
-                break
-            enriched_symbols.update(contract.market_symbol for contract in batch)
-            backfill_candidates_checked += len(batch)
-            await enrich_batch(batch)
-            selected = eligible_contracts(valid, scanner_config)[:MAX_SCAN_SYMBOLS]
-
-    # Gold instruments remain independently eligible even below the crypto
-    # top-volume cutoff; do not let their volume position suppress their engine.
-    selected_symbols = {item.market_symbol for item in selected}
-    for gold in valid:
-        if gold.market_symbol in {"XAUUSDT", "PAXGUSDT"} and gold.market_symbol not in selected_symbols:
-            if eligible_contracts([gold], scanner_config):
-                selected.append(gold)
-                selected_symbols.add(gold.market_symbol)
-
-    enrichment_errors = len(enrichment_failures)
-    funnel["orderbook_errors"] = enrichment_errors
-    funnel["orderbooks_ok"] = len(valid)
-    funnel["backfill_candidates_checked"] = backfill_candidates_checked
-    funnel["backfill_eligible_added"] = sum(
-        item.market_symbol not in initial_eligible_symbols
-        and item.market_symbol not in {"XAUUSDT", "PAXGUSDT"}
-        for item in selected
-    )
-    # Explain why an otherwise successful book cannot enter the eligible universe.
-    quote_missing = sum(item.bid is None or item.ask is None for item in valid)
-    crossed_books = sum(item.bid is not None and item.ask is not None and item.ask <= item.bid for item in valid)
-    price_or_volume_missing = sum(
-        item.last_price is None or item.last_price <= 0 or item.target_volume is None or item.target_volume <= 0
-        for item in valid
-    )
-    spread_values = [
-        ((item.ask - item.bid) / ((item.ask + item.bid) / 2)) * 100
-        for item in valid
-        if item.bid is not None and item.ask is not None and item.bid > 0 and item.ask > item.bid
-    ]
-    spread_too_wide = sum(value > settings.scanner_max_spread_pct for value in spread_values)
-    funnel["quote_missing"] = quote_missing
-    funnel["crossed_books"] = crossed_books
-    funnel["price_or_volume_missing"] = price_or_volume_missing
-    funnel["spread_too_wide"] = spread_too_wide
-    if valid:
-        log.info(
-            "Order-book eligibility diagnostics: missing_quotes=%s crossed=%s missing_price_or_volume=%s wide_spread=%s max_spread_pct=%.4f sample=%s",
-            quote_missing, crossed_books, price_or_volume_missing, spread_too_wide,
-            settings.scanner_max_spread_pct,
-            [
-                {"symbol": item.market_symbol, "bid": item.bid, "ask": item.ask,
-                 "last": item.last_price, "quote_volume": item.target_volume}
-                for item in valid[:5]
-            ],
-        )
-    for symbol, error in enrichment_failures:
-        log.error("Order-book enrichment failed for %s: %s", symbol, error)
-
-    funnel["spread_eligible"] = len(selected)
 
     # Reuse closed 15m/1h history for both discovery ranking and deep analysis.
     # This avoids an additional history request per symbol.
@@ -611,15 +547,6 @@ async def _scan_market(
             for item in ranked_priority[:10]
         ),
     )
-    selected_by_symbol = {c.market_symbol: c for c in selected}
-    for gold in valid:
-        if gold.market_symbol in {"XAUUSDT", "PAXGUSDT"}:
-            if gold not in selected_by_symbol.values() and gold.market_symbol in history_cache and eligible_contracts(
-                [gold], ScannerConfig(max_spread_pct=settings.scanner_max_spread_pct, require_two_sided_book=True)
-            ):
-                selected_by_symbol[gold.market_symbol] = gold
-    selected = list(selected_by_symbol.values())
-
     gold_symbols = {c.market_symbol for c in selected} & {"XAUUSDT", "PAXGUSDT"}
     gold_calendar_events: list[dict] = []
     gold_calendar_failed = False
@@ -846,6 +773,7 @@ async def _scan_market(
         # for universe screening and may be stale by signal-construction time.
         try:
             fresh_book = await client.get_orderbook(contract.market_symbol)
+            funnel["orderbooks_ok"] = funnel.get("orderbooks_ok", 0) + 1
             if not orderbook_is_fresh(fresh_book, now=time.time(), max_age_seconds=15):
                 funnel["stale_final_orderbooks"] = funnel.get("stale_final_orderbooks", 0) + 1
                 rejection_counts["FINAL_ORDERBOOK_STALE_OR_UNTIMESTAMPED"] = rejection_counts.get(
@@ -854,9 +782,14 @@ async def _scan_market(
                 return None
             fresh_bid, fresh_ask = best_executable_quotes(fresh_book)
         except Exception:
+            funnel["orderbook_errors"] = funnel.get("orderbook_errors", 0) + 1
             funnel["quote_refresh_failures"] = funnel.get("quote_refresh_failures", 0) + 1
             rejection_counts["FINAL_ORDERBOOK_REFRESH_FAILED"] = rejection_counts.get("FINAL_ORDERBOOK_REFRESH_FAILED", 0) + 1
             return None
+        if fresh_bid is None or fresh_ask is None:
+            funnel["quote_missing"] = funnel.get("quote_missing", 0) + 1
+        if fresh_bid is not None and fresh_ask is not None and fresh_bid > 0 and fresh_ask <= fresh_bid:
+            funnel["crossed_books"] = funnel.get("crossed_books", 0) + 1
         if fresh_bid is None or fresh_ask is None or fresh_bid <= 0 or fresh_ask <= fresh_bid:
             funnel["quote_invalid"] = funnel.get("quote_invalid", 0) + 1
             rejection_counts["FINAL_ORDERBOOK_INVALID"] = rejection_counts.get("FINAL_ORDERBOOK_INVALID", 0) + 1
@@ -864,9 +797,11 @@ async def _scan_market(
         fresh_mid = (fresh_bid + fresh_ask) / 2
         fresh_spread_pct = (fresh_ask - fresh_bid) / fresh_mid * 100
         if fresh_spread_pct > settings.scanner_max_spread_pct:
+            funnel["spread_too_wide"] = funnel.get("spread_too_wide", 0) + 1
             funnel["wide_final_spread"] = funnel.get("wide_final_spread", 0) + 1
             rejection_counts["FINAL_SPREAD_TOO_WIDE"] = rejection_counts.get("FINAL_SPREAD_TOO_WIDE", 0) + 1
             return None
+        funnel["spread_eligible"] = funnel.get("spread_eligible", 0) + 1
         candidate_options = gold_candidates if is_gold else [candidate]
         rebased = None
         selected_candidate = None
