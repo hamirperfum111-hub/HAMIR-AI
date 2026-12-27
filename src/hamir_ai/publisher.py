@@ -183,6 +183,7 @@ async def publish_once() -> int:
     news_enabled = os.getenv("TELEGRAM_NEWS_ENABLED", "false").strip().lower() == "true"
     crypto_approved = engine_release_approved("crypto")
     gold_approved = engine_release_approved("gold")
+    super_risky_approved = engine_release_approved("super_risky")
     # Super-Risky has an independent release gate and isolated 5m scanner.
     signals_enabled = settings.telegram_publish_enabled and (crypto_approved or gold_approved or super_risky_approved)
     if not news_enabled and not signals_enabled:
