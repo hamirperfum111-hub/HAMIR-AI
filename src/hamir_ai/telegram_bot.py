@@ -351,24 +351,6 @@ def _ranked_backfill_batch(ranked, enriched_symbols: set[str], batch_size: int =
     return batch
 
 
-def _aggregate_15m_to_30m(candles: list[Candle]) -> list[Candle]:
-    """Build aligned 30m bars from adjacent, fully closed 15m bars."""
-    aggregated: list[Candle] = []
-    for index in range(len(candles) - 1):
-        first, second = candles[index], candles[index + 1]
-        if first.timestamp % 1800 != 0 or second.timestamp != first.timestamp + 900:
-            continue
-        aggregated.append(Candle(
-            timestamp=first.timestamp,
-            open=first.open,
-            high=max(first.high, second.high),
-            low=min(first.low, second.low),
-            close=second.close,
-            volume=first.volume + second.volume,
-        ))
-    return aggregated
-
-
 async def _scan_market(
     selected_symbols: list[str] | None = None, *, smart: bool = False,
     engine: str | None = None, discovery_only: bool = False,
@@ -393,7 +375,7 @@ async def _scan_market_with_http_client(
         api_secret=settings.t3_api_secret,
         http_client=http_client,
         timeout=8.0,
-        request_interval=0.10,
+        request_interval=0.09,
     )
     now = int(time.time())
     contracts = await client.get_contracts()
@@ -466,11 +448,12 @@ async def _scan_market_with_http_client(
             )
 
     async def fetch_discovery_history(contract):
-        # Fetch 15m + 1h only. The 30m execution series is aggregated from
-        # 15m data, eliminating one REST history request per symbol without
-        # changing candle boundaries or using unfinished candles.
+        # Fetch 15m, 30m and 1h histories concurrently. The UDF endpoint
+        # caps 15m history below the 440 bars required to derive 220 complete
+        # 30m bars, so use native 30m data rather than a sequential fallback.
         return await asyncio.gather(
-            fetch_one_history(contract.market_symbol, "15", 15 * 60, 441),
+            fetch_one_history(contract.market_symbol, "15", 15 * 60, 221),
+            fetch_one_history(contract.market_symbol, "30", 30 * 60, 221),
             fetch_one_history(contract.market_symbol, "60", 60 * 60, 221),
             return_exceptions=True,
         )
@@ -485,7 +468,7 @@ async def _scan_market_with_http_client(
             discovery_histories[contract.market_symbol] = (None, None)
             log.warning("Discovery history failed for %s: %s", contract.market_symbol, result)
             continue
-        c15_raw, c60_raw = result
+        c15_raw, c30_raw, c60_raw = result
         if isinstance(c15_raw, Exception):
             discovery_histories[contract.market_symbol] = (None, None)
             log.warning("15m discovery history failed for %s: %s", contract.market_symbol, c15_raw)
@@ -514,7 +497,7 @@ async def _scan_market_with_http_client(
                 log.warning("Optional 1h context unavailable for %s: %s", contract.market_symbol, exc)
         else:
             log.warning("Optional 1h context fetch failed for %s: %s", contract.market_symbol, c60_raw)
-        history_cache[contract.market_symbol] = (c15_raw, c60_raw if c60_usable else [])
+        history_cache[contract.market_symbol] = (c15_raw, c30_raw, c60_raw if c60_usable else [])
         discovery_histories[contract.market_symbol] = (c15_closed, c60_closed if c60_usable else None)
 
     # Keep execution-quality ranking visible as a separate diagnostic.
@@ -596,11 +579,19 @@ async def _scan_market_with_http_client(
         cached_history = history_cache.get(contract.market_symbol)
         if cached_history is None:
             raise ValueError("15m/1h discovery history unavailable")
-        c15_raw, c60_raw = cached_history
+        c15_raw, c30_raw, c60_raw = cached_history
         c15 = client.closed_candles(c15_raw, "15", now)
-        c60 = client.closed_candles(c60_raw, "60", now)
+        c60 = client.closed_candles(c60_raw, "60", now) if c60_raw else []
+        c30 = []
         min_15m_history = 100 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 220
         client.validate_candle_series(c15, "15", minimum=min_15m_history)
+        min_30m_history = 100 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 220
+        if not isinstance(c30_raw, Exception):
+            try:
+                c30 = client.closed_candles(c30_raw, "30", now)
+                client.validate_candle_series(c30, "30", minimum=min_30m_history)
+            except ValueError:
+                c30 = []
         if c60:
             # Gold's technical sweep engine uses 1h only as validated context,
             # not as a 200-period directional veto. Macro surprise confirmation
@@ -613,25 +604,6 @@ async def _scan_market_with_http_client(
                 "STALE_15M_DECISION_CANDLE", 0
             ) + 1
             return None
-        # 30m is an optional independent setup path. Its failure must not
-        # disable a valid 15m strategy evaluation.
-        c30 = _aggregate_15m_to_30m(c15)
-        min_30m_history = 100 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 220
-        try:
-            client.validate_candle_series(c30, "30", minimum=min_30m_history)
-        except ValueError:
-            # Venue history caps or isolated 15m gaps may leave too few
-            # complete pairs. Fall back to the native 30m endpoint only for
-            # those symbols; normal scans avoid the extra REST request.
-            try:
-                async with semaphore:
-                    c30_raw = await client.get_candles(
-                        contract.market_symbol, "30", now - 30 * 60 * 221, now, 221
-                    )
-                c30 = client.closed_candles(c30_raw, "30", now)
-                client.validate_candle_series(c30, "30", minimum=min_30m_history)
-            except Exception:
-                c30 = []
         # Advance prior paper positions only with closed 15m candles.
         ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
         # Each paper record advances only on its own closed timeframe.
