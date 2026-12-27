@@ -303,7 +303,7 @@ async function handlePanelApi(request, env, url) {
     if (blocked?.blocked) return panelJson({ ok: false, error: "user_blocked" }, 403);
     let payload;
     try { payload = await request.json(); } catch { return panelJson({ ok: false, error: "invalid_json" }, 400); }
-    const command = payload?.command === "gold_scan" ? "gold_scan" : payload?.command === "discover" ? "discover" : "scan";
+    const command = payload?.command === "gold_scan" ? "gold_scan" : payload?.command === "super_risky_scan" ? "super_risky_scan" : payload?.command === "discover" ? "discover" : "scan";
     const mode = command === "discover" ? "smart" : payload?.mode === "smart" ? "smart" : "manual";
     const symbols = command === "gold_scan" ? ["XAUUSDT", "PAXGUSDT"] : payload?.symbols;
     if (!Array.isArray(symbols) || symbols.length > 60 || symbols.some(s => typeof s !== "string" || !/^[A-Z0-9]{2,24}USDT$/.test(s))) return panelJson({ ok: false, error: "invalid_symbols" }, 400);
