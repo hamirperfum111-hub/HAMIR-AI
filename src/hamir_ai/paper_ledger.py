@@ -178,7 +178,7 @@ class PaperLedger:
             return cur.rowcount == 1
 
     def process_candles(self, symbol: str, candles: Iterable[object], *,
-                        timeframe: str = "15m", max_hold_bars: int = 4,
+                        timeframe: str = "15m",
                         fee_bps_per_side: float = 6.0,
                         slippage_bps_per_side: float = 3.0) -> int:
         """Track TP1, TP2 and TP3; no timeout applies before TP1.
