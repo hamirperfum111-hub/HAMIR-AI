@@ -294,10 +294,12 @@ class PaperLedger:
                     side = str(item["side"]).upper()
                     setup_type = str(item.get("setup_type") or "UNKNOWN")
                     raw_timeframe = item.get("timeframe")
-                    legacy_timeframe = raw_timeframe is None
+                    signal_id = str(item.get("signal_id") or "").lower()
+                    has_timeframe_identity = signal_id.endswith((":30m", ":5m"))
+                    legacy_timeframe = raw_timeframe is None and not has_timeframe_identity
                     timeframe = str(raw_timeframe or (
-                        "30m" if "30M" in setup_type.upper() else
-                        "5m" if "5M" in setup_type.upper() else "15m"
+                        "30m" if signal_id.endswith(":30m") or "30M" in setup_type.upper() else
+                        "5m" if signal_id.endswith(":5m") or "5M" in setup_type.upper() else "15m"
                     )).lower()
                     if timeframe not in {"5m", "15m", "30m"}:
                         continue
