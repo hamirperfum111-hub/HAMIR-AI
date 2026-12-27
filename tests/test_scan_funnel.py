@@ -59,3 +59,41 @@ def test_universe_priority_line_is_empty_when_no_contracts():
     from hamir_ai.telegram_bot import _universe_priority_line
 
     assert _universe_priority_line([]) == ""
+
+
+def test_smart_scan_expands_ranked_batches_until_a_valid_candidate_is_found():
+    import asyncio
+    from hamir_ai.telegram_bot import _evaluate_ranked_batches
+
+    visited = []
+
+    async def evaluate(candidate):
+        visited.append(candidate)
+        return "VALID" if candidate == 18 else None
+
+    results, batches = asyncio.run(
+        _evaluate_ranked_batches(list(range(35)), evaluate, batch_size=15)
+    )
+
+    assert batches == 2
+    assert visited == list(range(30))
+    assert results[18] == "VALID"
+
+
+def test_smart_scan_checks_entire_universe_when_no_candidate_passes():
+    import asyncio
+    from hamir_ai.telegram_bot import _evaluate_ranked_batches
+
+    visited = []
+
+    async def evaluate(candidate):
+        visited.append(candidate)
+        return None
+
+    results, batches = asyncio.run(
+        _evaluate_ranked_batches(list(range(32)), evaluate, batch_size=15)
+    )
+
+    assert batches == 3
+    assert visited == list(range(32))
+    assert len(results) == 32
