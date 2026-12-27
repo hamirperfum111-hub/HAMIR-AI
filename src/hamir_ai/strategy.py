@@ -584,8 +584,8 @@ def evaluate_hsltc(
         if diagnostics is not None:
             diagnostics.append(reason)
 
-    if not candles_15m or not candles_1h:
-        reject("MISSING_15M_OR_1H_CANDLES")
+    if not candles_15m:
+        reject("MISSING_15M_CANDLES")
         return None
     if atr_stop_multiple <= 0:
         raise ValueError("invalid stop parameter")
@@ -599,10 +599,13 @@ def evaluate_hsltc(
             0 < tp1_pct < tp2_pct <= tp3_pct < 0.1
         ):
             raise ValueError("invalid legacy target ordering")
-    if not _prevalidated and (not _valid_series(candles_15m) or not _valid_series(candles_1h)):
+    if not _prevalidated and (
+        not _valid_series(candles_15m)
+        or (candles_1h and not _valid_series(candles_1h))
+    ):
         reject("INVALID_CANDLE_SERIES")
         return None
-    if len(candles_15m) < 220 or len(candles_1h) < 200:
+    if len(candles_15m) < 220 or (candles_1h and len(candles_1h) < 200):
         reject(f"INSUFFICIENT_HISTORY:15m={len(candles_15m)},1h={len(candles_1h)}")
         return None
     if candles_30m and len(candles_30m) < 220:
@@ -615,8 +618,11 @@ def evaluate_hsltc(
     # Adaptive regime hierarchy: 1h first, then 30m, then 15m.
     # A neutral higher timeframe is not an automatic veto; a lower timeframe
     # may provide a valid local regime, but the setup must still align with it.
-    bias = _directional_bias(candles_1h, prevalidated=_prevalidated)
-    bias_timeframe = "1h"
+    bias = (
+        _directional_bias(candles_1h, prevalidated=_prevalidated)
+        if len(candles_1h) >= 200 else "NEUTRAL"
+    )
+    bias_timeframe = "1h" if bias != "NEUTRAL" else "NEUTRAL"
     if bias == "NEUTRAL" and candles_30m:
         bias = _directional_bias(candles_30m, prevalidated=_prevalidated)
         if bias != "NEUTRAL":
