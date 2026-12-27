@@ -283,13 +283,20 @@ def _universe_priority_line(ranked_priority) -> str:
 
 
 def _ranked_backfill_batch(ranked, enriched_symbols: set[str], batch_size: int = 6):
-    """Return the next highest-volume contracts not yet order-book checked."""
+    """Return the next unique, highest-volume contracts not yet order-book checked."""
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
-    return [
-        contract for contract in ranked
-        if contract.market_symbol not in enriched_symbols
-    ][:batch_size]
+    seen = set(enriched_symbols)
+    batch = []
+    for contract in ranked:
+        symbol = contract.market_symbol
+        if symbol in seen:
+            continue
+        seen.add(symbol)
+        batch.append(contract)
+        if len(batch) >= batch_size:
+            break
+    return batch
 
 
 async def _scan_market(
