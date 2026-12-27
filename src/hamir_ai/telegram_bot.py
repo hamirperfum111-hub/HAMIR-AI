@@ -676,9 +676,24 @@ async def _scan_market(
             if macro.status not in {"NO_FRESH_HIGH_IMPACT_RELEASE", "NEWS_AND_PRICE_CONFIRMED", "NO_MEASURABLE_SURPRISE"}:
                 rejection_counts[f"GOLD_{macro.status}"] = rejection_counts.get(f"GOLD_{macro.status}", 0) + 1
                 return None
-        # Gold uses its own 15m sweep/reclaim engine; crypto HSLTC rules are never reused.
-        candidate = ((evaluate_gold_15m(c15, c60) or evaluate_gold_30m(c30, c60)) if is_gold
-                     else evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics))
+        # Gold uses independent 15m and 30m sweep/reclaim candidates; crypto
+        # HSLTC rules are never reused. Keep both candidates until live quote
+        # validation so a stale 15m entry cannot suppress a valid 30m entry.
+        gold_candidates = []
+        if is_gold:
+            for gold_candidate in (
+                evaluate_gold_15m(c15, c60),
+                evaluate_gold_30m(c30, c60),
+            ):
+                if gold_candidate is None:
+                    continue
+                if macro is not None and macro.status == "NEWS_AND_PRICE_CONFIRMED" and gold_candidate.side != macro.bias:
+                    rejection_counts["GOLD_MACRO_TECHNICAL_DIRECTION_CONFLICT"] = rejection_counts.get("GOLD_MACRO_TECHNICAL_DIRECTION_CONFLICT", 0) + 1
+                    continue
+                gold_candidates.append(gold_candidate)
+            candidate = gold_candidates[0] if gold_candidates else None
+        else:
+            candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
         if candidate is None:
             funnel["strategy_rejections"] = funnel.get("strategy_rejections", 0) + 1
             _record_rejection_counts(rejection_counts, diagnostics)
@@ -784,10 +799,8 @@ async def _scan_market(
                     _record_rejection_counts(shadow_regime_rejections, shadow_diagnostics)
             return None
         funnel["strategy_candidates"] = funnel.get("strategy_candidates", 0) + 1
-        if is_gold and macro is not None and macro.status == "NEWS_AND_PRICE_CONFIRMED":
-            if candidate.side != macro.bias:
-                rejection_counts["GOLD_MACRO_TECHNICAL_DIRECTION_CONFLICT"] = rejection_counts.get("GOLD_MACRO_TECHNICAL_DIRECTION_CONFLICT", 0) + 1
-                return None
+        # Gold macro direction was applied independently to every timeframe
+        # candidate above; a conflicting 15m candidate does not veto a valid 30m one.
         # Refresh the quote after candle analysis; the earlier quote was only
         # for universe screening and may be stale by signal-construction time.
         try:
@@ -813,11 +826,21 @@ async def _scan_market(
             funnel["wide_final_spread"] = funnel.get("wide_final_spread", 0) + 1
             rejection_counts["FINAL_SPREAD_TOO_WIDE"] = rejection_counts.get("FINAL_SPREAD_TOO_WIDE", 0) + 1
             return None
-        rebased = _rebase_candidate_to_orderbook(candidate, fresh_bid, fresh_ask)
+        candidate_options = gold_candidates if is_gold else [candidate]
+        rebased = None
+        selected_candidate = None
+        for candidate_option in candidate_options:
+            trial = _rebase_candidate_to_orderbook(candidate_option, fresh_bid, fresh_ask)
+            if trial is not None:
+                candidate = candidate_option
+                selected_candidate = candidate_option
+                rebased = trial
+                break
         if rebased is None:
             funnel["entry_rejections"] = funnel.get("entry_rejections", 0) + 1
             rejection_counts["STALE_OR_INVALID_EXECUTABLE_ENTRY"] = rejection_counts.get("STALE_OR_INVALID_EXECUTABLE_ENTRY", 0) + 1
             return None
+        candidate = selected_candidate or candidate
         entry, stop, targets = rebased
         gold_order_type = None
         gold_spread_bps = None
