@@ -418,11 +418,12 @@ test("Mini App gold action dispatches only the two gold contracts to the scan wo
   }
 });
 
-test("Mini App super-risky action stays research-only and does not dispatch a live scan", async () => {
+test("Mini App Super-Risky action dispatches its isolated 5m research workflow", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url, options) => {
     calls.push({ url: String(url), body: JSON.parse(options.body) });
+    if (String(url).includes("api.github.com")) return new Response(null, { status: 204 });
     return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
   };
   try {
@@ -434,9 +435,12 @@ test("Mini App super-risky action stays research-only and does not dispatch a li
       },
     }), env());
     assert.equal(response.status, 200);
-    assert.equal(calls.filter(call => call.url.includes("api.github.com")).length, 0);
-    assert.match(calls[0].body.text, /تحقیق و تست کاغذی/);
-    assert.match(calls[0].body.text, /لوریج ۳۰ تا ۵۰/);
+    const dispatch = calls.find(call => call.url.includes("api.github.com"));
+    assert.ok(dispatch);
+    assert.equal(dispatch.body.inputs.command, "super_risky_scan");
+    assert.equal(dispatch.body.inputs.chat_id, "777");
+    assert.match(calls.find(call => call.url.includes("api.telegram.org")).body.text, /۵ دقیقه‌ای/);
+    assert.match(calls.find(call => call.url.includes("api.telegram.org")).body.text, /بدون معامله واقعی/);
   } finally {
     globalThis.fetch = originalFetch;
   }
