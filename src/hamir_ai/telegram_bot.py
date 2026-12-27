@@ -26,6 +26,7 @@ from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
 from hamir_ai.gold_macro import assess_gold_macro, fetch_gold_calendar
 from hamir_ai.release_policy import engine_release_approved
+from hamir_ai.super_risky_strategy import evaluate_super_risky_5m
 
 log = logging.getLogger("hamir_ai.telegram")
 MAX_SCAN_SYMBOLS = 60
@@ -1175,6 +1176,130 @@ async def _webapp_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         )
     else:
         await message.reply_text("این عملیات در نسخه فعلی پنل پشتیبانی نمی‌شود.")
+
+
+async def _scan_super_risky_market(selected_symbols: list[str] | None = None) -> tuple[list[str], str]:
+    """Run the isolated 5m Super-Risky research engine on fresh TheTrueTrade data.
+
+    This path records paper candidates only. It never submits orders or bypasses
+    the independent release gate used by the public Telegram channel publisher.
+    """
+    client = TheTrueTradeClient(
+        base_url=settings.t3_api_base_url,
+        api_key=settings.t3_api_key,
+        api_secret=settings.t3_api_secret,
+    )
+    now = int(time.time())
+    contracts = await client.get_contracts()
+    requested = normalize_requested_symbols(selected_symbols)
+    contracts = [
+        item for item in contracts
+        if item.market_symbol not in {"XAUUSDT", "PAXGUSDT"}
+        and (requested is None or item.market_symbol.upper() in requested)
+    ]
+    eligible = eligible_contracts(
+        contracts,
+        ScannerConfig(
+            max_spread_pct=settings.scanner_max_spread_pct,
+            require_two_sided_book=True,
+        ),
+    )
+    universe = eligible[:MAX_SCAN_SYMBOLS]
+    semaphore = asyncio.Semaphore(6)
+    ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
+    signals: list[str] = []
+    rejected: dict[str, int] = {}
+
+    def reject(reason: str) -> None:
+        rejected[reason] = rejected.get(reason, 0) + 1
+
+    async def evaluate(contract) -> str | None:
+        async with semaphore:
+            try:
+                raw, book = await asyncio.gather(
+                    client.get_candles(
+                        contract.market_symbol, "5", now - 5 * 60 * 260, now, 260
+                    ),
+                    client.get_orderbook(contract.market_symbol),
+                )
+                candles = client.closed_candles(raw, "5", now)
+                client.validate_candle_series(candles, "5", minimum=220)
+                candidate = evaluate_super_risky_5m(
+                    candles,
+                    asof_timestamp=now,
+                    maintenance_margin_rate=contract.maintenance_margin_rate,
+                    contract_max_leverage=contract.max_leverage,
+                    round_trip_cost_bps=10.0,
+                )
+                if candidate is None:
+                    reject("NO_VALID_5M_SWEEP_RECLAIM")
+                    return None
+                if not orderbook_is_fresh(book, now=time.time(), max_age_seconds=15):
+                    reject("STALE_OR_UNTIMESTAMPED_ORDERBOOK")
+                    return None
+                bid, ask = best_executable_quotes(book)
+                if bid is None or ask is None:
+                    reject("NO_EXECUTABLE_TWO_SIDED_QUOTE")
+                    return None
+                entry = ask if candidate.side == "LONG" else bid
+                original_risk = (
+                    candidate.entry_reference - candidate.stop
+                    if candidate.side == "LONG"
+                    else candidate.stop - candidate.entry_reference
+                )
+                if original_risk <= 0 or abs(entry - candidate.entry_reference) > 0.20 * original_risk:
+                    reject("ENTRY_DRIFT_EXCEEDED")
+                    return None
+                stop, target = candidate.stop, candidate.target
+                valid = stop < entry < target if candidate.side == "LONG" else stop > entry > target
+                risk = abs(entry - stop)
+                reward = abs(target - entry)
+                if not valid or risk <= 0 or risk >= entry * 0.02:
+                    reject("INVALID_EXECUTABLE_LEVELS")
+                    return None
+                midpoint = (ask + bid) / 2
+                friction = (ask - bid) / midpoint + 10.0 / 10000
+                net_rr = (reward / entry - friction) / (risk / entry + friction)
+                if net_rr < 1.0:
+                    reject("NET_RR_BELOW_1R_AFTER_SPREAD_AND_COSTS")
+                    return None
+                signal_time = int(candles[-1].timestamp)
+                inserted = ledger.record_signal(
+                    symbol=contract.market_symbol,
+                    side=candidate.side,
+                    setup_type=candidate.setup_type,
+                    signal_time=signal_time,
+                    entry=entry,
+                    stop=stop,
+                    targets=(target, target, target),
+                    timeframe="5m",
+                )
+                if not inserted:
+                    reject("DUPLICATE_PAPER_SIGNAL")
+                    return None
+                leverage = f"\nاهرم محاسباتی محافظه‌کارانه: {candidate.leverage}x" if candidate.leverage else "\nاهرم: اعلام نمی‌شود؛ داده معتبر MMR/حداکثر اهرم کافی نیست."
+                return (
+                    f"🧪 سوپرریسکی | فقط آزمایشی و بدون معامله واقعی\n"
+                    f"{contract.market_symbol} | {candidate.side}\n"
+                    f"تایم‌فریم: 5m\nورود اجرایی بررسی‌شده: {entry:.10g}\n"
+                    f"حد ضرر: {stop:.10g}\nهدف ساختاری: {target:.10g}\n"
+                    f"نسبت سود به ریسک خالص: {net_rr:.2f}R"
+                    f"{leverage}\nشناسه: {contract.market_symbol}:{candidate.side}:{signal_time}:5m"
+                )
+            except Exception as exc:
+                reject(f"DATA_OR_VALIDATION_ERROR:{type(exc).__name__}")
+                log.warning("Super-Risky 5m candidate rejected for %s: %s", contract.market_symbol, str(exc)[:180])
+                return None
+
+    results = await asyncio.gather(*(evaluate(item) for item in universe))
+    signals = [item for item in results if item]
+    summary = (
+        f"موتور مستقل ۵ دقیقه‌ای بررسی شد. قراردادهای واجد شرایط: {len(universe)} | "
+        f"ستاپ‌های ثبت‌شده آزمایشی: {len(signals)} | "
+        "انتشار عمومی و معامله واقعی غیرفعال است.\n"
+        "دلایل رد: " + (", ".join(f"{key}={value}" for key, value in sorted(rejected.items())) or "بدون رد")
+    )
+    return signals, summary
 
 
 def _format_channel_signal(signal: str) -> str:
