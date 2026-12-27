@@ -87,13 +87,8 @@ def _gold_strategy_approved() -> bool:
 
 
 def _shadow_router_enabled() -> bool:
-    """Keep historically loss-making experimental routers quarantined by default.
-
-    They remain available to dedicated backtests, but live scanning must not
-    keep creating shadow paper records from families with negative expectancy.
-    Explicit opt-in is reserved for controlled research runs only.
-    """
-    return os.getenv("HAMIR_ENABLE_SHADOW_ROUTER", "false").strip().lower() == "true"
+    """Production scan quarantine: weak experimental routers run offline only."""
+    return False
 
 
 def _signal_engine(signal: str) -> str:
