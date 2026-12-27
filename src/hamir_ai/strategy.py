@@ -1226,3 +1226,163 @@ def evaluate_regime_router_research(
     if diagnostics is not None:
         diagnostics.append("TRANSITION_REGIME_ABSTAIN")
     return None
+
+
+def evaluate_sp2l_research(
+    candles: list[Candle], *, timeframe: str = "15m",
+    _prevalidated: bool = False,
+) -> SignalCandidate | None:
+    """Independent Spike -> Pullback -> Second-Leg continuation detector.
+
+    This is deliberately separate from sweep/FVG and EMA logic. It uses only
+    the impulse candle, the first pullback, the second-leg trigger, and ATR for
+    volatility-scaled risk. Research-only until cost-aware OOS validation.
+    """
+    interval = 900 if timeframe == "15m" else 1800 if timeframe == "30m" else 0
+    if not interval or len(candles) < 40:
+        return None
+    if any(right.timestamp - left.timestamp != interval for left, right in zip(candles, candles[1:])):
+        return None
+    if not _prevalidated and not _valid_series(candles):
+        return None
+
+    spike, pullback, trigger = candles[-3], candles[-2], candles[-1]
+    atr_value = atr(candles[-100:], 14) if len(candles) >= 100 else atr(candles, 14)
+    if atr_value <= 0:
+        return None
+
+    spike_range = spike.high - spike.low
+    spike_body = abs(spike.close - spike.open)
+    if spike_range <= 0 or spike_body < 1.2 * atr_value:
+        return None
+    if spike_body / spike_range < 0.62:
+        return None
+
+    pad = max(0.15 * atr_value, trigger.close * 0.0003)
+    side: str
+    if spike.close > spike.open:
+        close_location = (spike.close - spike.low) / spike_range
+        retracement = (spike.close - pullback.low) / spike_body
+        valid_pullback = (
+            close_location >= 0.75
+            and 0.15 <= retracement <= 0.65
+            and pullback.close > spike.open
+            and pullback.low > spike.low
+        )
+        second_leg = (
+            trigger.close > trigger.open
+            and trigger.close > pullback.high
+            and trigger.close - spike.close <= 1.0 * atr_value
+        )
+        side = "LONG"
+        stop = min(pullback.low, spike.open) - pad
+    else:
+        close_location = (spike.high - spike.close) / spike_range
+        retracement = (pullback.high - spike.close) / spike_body
+        valid_pullback = (
+            close_location >= 0.75
+            and 0.15 <= retracement <= 0.65
+            and pullback.close < spike.open
+            and pullback.high < spike.high
+        )
+        second_leg = (
+            trigger.close < trigger.open
+            and trigger.close < pullback.low
+            and spike.close - trigger.close <= 1.0 * atr_value
+        )
+        side = "SHORT"
+        stop = max(pullback.high, spike.open) + pad
+
+    if not (valid_pullback and second_leg):
+        return None
+
+    entry = trigger.close
+    risk = entry - stop if side == "LONG" else stop - entry
+    if risk <= 0 or risk >= entry * 0.015:
+        return None
+    structural = _structure_targets(candles, side, entry, risk)
+    targets = _bounded_magic_cat_targets(entry, side, structural)
+    if targets is None:
+        return None
+    reward_r = [abs(target - entry) / risk for target in targets]
+    if reward_r[0] < 1.2 or any(b <= a for a, b in zip(reward_r, reward_r[1:])):
+        return None
+
+    return SignalCandidate(
+        side=side,
+        score=82,
+        entry_reference=entry,
+        stop=stop,
+        targets=targets,
+        setup_type=f"SP2L_SPIKE_PULLBACK_SECOND_LEG_{timeframe.upper()}_RESEARCH",
+        reasons=(
+            "independent SP2L: directional impulse with >=1.2 ATR body and >=62% body/range",
+            "first pullback retraces 15%-65% of impulse body without invalidating its origin",
+            "second leg confirms by closing beyond the pullback candle",
+            "EMA, sweep and FVG are not prerequisites; stop is beyond pullback structure",
+            "targets obey Magic Cat unlevered target bands and >=1.2R TP1",
+        ),
+        timeframe=timeframe,
+    )
+
+
+def evaluate_adaptive_candidates_research(
+    candles_15m: list[Candle],
+    candles_30m: list[Candle],
+    candles_1h: list[Candle],
+    *,
+    diagnostics: list[str] | None = None,
+    _prevalidated: bool = False,
+) -> list[SignalCandidate]:
+    """Evaluate independent setup families; no single engine can veto another.
+
+    Returns every structurally valid candidate for later live-quote, friction,
+    and conflict checks. This function does not publish signals and does not
+    use indicator voting or the unvalidated legacy trend-pullback family.
+    """
+    regime = classify_market_regime(
+        candles_15m, candles_30m, candles_1h, _prevalidated=_prevalidated,
+    )
+    candidates: list[SignalCandidate] = []
+    engines = (
+        ("SWEEP_RECLAIM", evaluate_sweep_reclaim_research),
+        ("MOMENTUM_BREAKOUT", evaluate_momentum_breakout_research),
+        ("SP2L", evaluate_sp2l_research),
+    )
+    timeframes = (("15m", candles_15m), ("30m", candles_30m))
+    for engine_name, evaluator in engines:
+        for timeframe, bars in timeframes:
+            if not bars:
+                continue
+            engine_diagnostics: list[str] = []
+            if engine_name == "SWEEP_RECLAIM":
+                candidate = evaluator(
+                    bars, timeframe=timeframe, diagnostics=engine_diagnostics,
+                    _prevalidated=_prevalidated,
+                )
+            elif engine_name == "MOMENTUM_BREAKOUT":
+                candidate = evaluator(bars, timeframe=timeframe, _prevalidated=_prevalidated)
+            else:
+                candidate = evaluator(bars, timeframe=timeframe, _prevalidated=_prevalidated)
+
+            if diagnostics is not None:
+                diagnostics.append(f"{engine_name}_{timeframe.upper()}_EVALUATED")
+                diagnostics.extend(engine_diagnostics)
+            if candidate is None:
+                continue
+            if regime.direction in {"LONG", "SHORT"} and candidate.side != regime.direction:
+                if diagnostics is not None:
+                    diagnostics.append(f"{engine_name}_{timeframe.upper()}_CONTEXT_DIRECTION_CONFLICT")
+                continue
+            candidates.append(candidate)
+
+    directions = {candidate.side for candidate in candidates}
+    if len(directions) > 1:
+        if diagnostics is not None:
+            diagnostics.append("ADAPTIVE_ENGINE_DIRECTION_CONFLICT")
+        return []
+    if diagnostics is not None:
+        diagnostics.append(f"ADAPTIVE_VALID_CANDIDATES:{len(candidates)}")
+        if not candidates:
+            diagnostics.append(f"ADAPTIVE_NO_CANDIDATE_REGIME_{regime.label}")
+    return candidates
