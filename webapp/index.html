@@ -100,7 +100,7 @@ body[data-theme="aurora"] .theme-switch{color:#a6f1e8;border-color:rgba(126,211,
 <section class="page" id="risky">
 <div class="section-head"><div class="section">سوپر ریسکی</div><button class="chip" onclick="openPage('home')">بازگشت</button></div>
 <div class="hero glass"><div class="eyebrow">HIGH VOLATILITY WATCH</div><h2>فرصت‌های پرریسک</h2><p>موتور مستقل اسکالپ ۵دقیقه‌ای با EMA200، شکار نقدینگی و شکست ساختار کوتاه‌مدت؛ جهت یک‌ساعته مانع قطعی برگشت معتبر نیست. فقط یک تارگت ساختاری و یک استاپ.</p></div>
-<div class="panel glass"><div class="listrow"><span>تایم‌فریم فعلی</span><b>۵m | زمینه ۱۵m در مرحله بعد</b></div><div class="listrow"><span>پارامتر محوری</span><b>EMA200</b></div><div class="listrow"><span>هدف و استاپ</span><b>یک TP ساختاری + یک SL</b></div><div class="listrow"><span>اهرم هدف</span><b>۳۰x تا ۵۰x فقط با حاشیه لیکویید امن</b></div><div class="empty"><div class="emptyico">⚡</div>موتور در حال تحقیق و تست تاریخی است؛ هنوز سیگنال زنده صادر نمی‌کند.</div><button class="btn full" onclick="requestRiskScan()">مشاهده وضعیت تست موتور</button></div>
+<div class="panel glass"><div class="listrow"><span>تایم‌فریم فعلی</span><b>۵m | زمینه ۱۵m در مرحله بعد</b></div><div class="listrow"><span>پارامتر محوری</span><b>EMA200</b></div><div class="listrow"><span>هدف و استاپ</span><b>یک TP ساختاری + یک SL</b></div><div class="listrow"><span>اهرم هدف</span><b>۳۰x تا ۵۰x فقط با حاشیه لیکویید امن</b></div><div class="empty"><div class="emptyico">⚡</div>موتور در حال تحقیق و تست تاریخی است؛ هنوز سیگنال زنده صادر نمی‌کند.</div><button class="btn full" onclick="requestRiskScan()">به‌روزرسانی گزارش پژوهشی موتور</button></div>
 <div class="notice glass"><b>هشدار:</b> این بخش به معنی توصیه به اهرم بالا نیست. اگر نقدشوندگی یا قیمت اجرایی معتبر نباشد، سیگنال رد می‌شود.</div>
 </section>
 
@@ -395,7 +395,7 @@ function reanalyzeCandidate(symbol){selectCandidate(symbol)}
 function requestScan(){const symbols=[...selected];if(symbols.length===0){toast('ابتدا حداقل یک نماد را انتخاب کن.');return}sendAction('scan',{symbols:symbols.map(s=>s+'USDT')});}
 function requestSmartScan(){sendAction('discover',{mode:'smart',symbols:[]});}
 function requestGoldScan(){sendAction('gold_scan');}
-function requestRiskScan(){toast('موتور سوپرریسکی فعلاً فقط پژوهشی و paper است.');}
+async function requestRiskScan(){openPage('strategyRisk');const box=document.getElementById('riskStrategyData');if(box)box.innerHTML='<div class="empty">در حال دریافت آخرین رکوردهای آزمایشی موتور سوپرریسکی...</div>';await loadAdminData();toast('گزارش موتور سوپرریسکی به‌روزرسانی شد؛ این موتور همچنان پژوهشی است و سیگنال زنده منتشر نمی‌کند.');}
 function openSupport(){if(tg?.openTelegramLink)tg.openTelegramLink('https://t.me/Hamir_Ai_signal');else toast('پشتیبانی: @Hamir_Ai_signal')}
 document.getElementById('coinSearch').addEventListener('input',renderCoins);
 document.querySelectorAll('#filters .chip').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('#filters .chip').forEach(x=>x.classList.remove('active'));b.classList.add('active');filter=b.dataset.filter;renderCoins()}));
