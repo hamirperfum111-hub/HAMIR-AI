@@ -1114,15 +1114,23 @@ async def _webapp_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 async def _scan_super_risky_market(selected_symbols: list[str] | None = None) -> tuple[list[str], str]:
-    """Run the isolated 5m Super-Risky research engine on fresh TheTrueTrade data.
+    limits = httpx.Limits(max_connections=12, max_keepalive_connections=12)
+    async with httpx.AsyncClient(timeout=8.0, limits=limits) as http_client:
+        return await _scan_super_risky_market_with_http_client(
+            selected_symbols, http_client=http_client,
+        )
 
-    This path records paper candidates only. It never submits orders or bypasses
-    the independent release gate used by the public Telegram channel publisher.
-    """
+
+async def _scan_super_risky_market_with_http_client(
+    selected_symbols: list[str] | None = None, *, http_client,
+) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
         api_key=settings.t3_api_key,
         api_secret=settings.t3_api_secret,
+        http_client=http_client,
+        timeout=8.0,
+        request_interval=0.10,
     )
     now = int(time.time())
     contracts = await client.get_contracts()
@@ -1132,26 +1140,14 @@ async def _scan_super_risky_market(selected_symbols: list[str] | None = None) ->
         if item.market_symbol not in {"XAUUSDT", "PAXGUSDT"}
         and (requested is None or item.market_symbol.upper() in requested)
     ]
-    prefilter_semaphore = asyncio.Semaphore(6)
-
-    async def enrich_contract(contract):
-        async with prefilter_semaphore:
-            try:
-                book = await client.get_orderbook(contract.market_symbol)
-                bid, ask = best_executable_quotes(book)
-                return contract.model_copy(update={"bid": bid, "ask": ask})
-            except Exception:
-                return None
-
-    enriched = await asyncio.gather(*(enrich_contract(item) for item in contracts))
-    eligible = eligible_contracts(
-        [item for item in enriched if item is not None],
-        ScannerConfig(
-            max_spread_pct=settings.scanner_max_spread_pct,
-            require_two_sided_book=True,
-        ),
-    )
-    universe = eligible[:MAX_SCAN_SYMBOLS]
+    # Candle patterns are inexpensive to evaluate. Fetch a fresh executable
+    # book only for a symbol that actually forms a valid 5m candidate.
+    universe = sorted(
+        (item for item in contracts if item.last_price and item.last_price > 0
+         and item.target_volume and item.target_volume > 0),
+        key=lambda item: item.target_volume or 0,
+        reverse=True,
+    )[:MAX_SCAN_SYMBOLS]
     semaphore = asyncio.Semaphore(6)
     ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
     signals: list[str] = []
@@ -1163,11 +1159,8 @@ async def _scan_super_risky_market(selected_symbols: list[str] | None = None) ->
     async def evaluate(contract) -> str | None:
         async with semaphore:
             try:
-                raw, book = await asyncio.gather(
-                    client.get_candles(
-                        contract.market_symbol, "5", now - 5 * 60 * 260, now, 260
-                    ),
-                    client.get_orderbook(contract.market_symbol),
+                raw = await client.get_candles(
+                    contract.market_symbol, "5", now - 5 * 60 * 260, now, 260
                 )
                 candles = client.closed_candles(raw, "5", now)
                 client.validate_candle_series(candles, "5", minimum=220)
@@ -1183,6 +1176,7 @@ async def _scan_super_risky_market(selected_symbols: list[str] | None = None) ->
                 if candidate is None:
                     reject("NO_VALID_5M_SWEEP_RECLAIM")
                     return None
+                book = await client.get_orderbook(contract.market_symbol)
                 if not orderbook_is_fresh(book, now=time.time(), max_age_seconds=15):
                     reject("STALE_OR_UNTIMESTAMPED_ORDERBOOK")
                     return None
