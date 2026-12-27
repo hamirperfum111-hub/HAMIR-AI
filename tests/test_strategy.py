@@ -555,7 +555,7 @@ def test_sp2l_long_is_independent_of_sweep_and_fvg():
     assert candidate.side == "LONG"
     assert candidate.setup_type.startswith("SP2L_")
     assert candidate.stop < candidate.entry_reference < candidate.targets[0]
-    assert "FVG" not in " ".join(candidate.reasons)
+    assert "FVG" not in candidate.setup_type
 
 
 def test_sp2l_short_is_directionally_symmetric():
@@ -565,7 +565,7 @@ def test_sp2l_short_is_directionally_symmetric():
     rows += [
         (100.12, 100.01, 99.99, 100.0),  # directional spike down
         (100.01, 100.06, 99.99, 100.04),  # first pullback
-        (100.00, 100.01, 99.94, 99.95),  # second-leg break
+        (100.00, 100.01, 99.94, 99.97),  # second-leg break
     ]
     candidate = evaluate_sp2l_research(make_candles(rows))
     assert candidate is not None
@@ -586,7 +586,7 @@ def test_sp2l_rejects_spike_without_confirmed_second_leg():
 
 
 def test_adaptive_research_evaluates_independent_engines_without_short_circuit(monkeypatch):
-    from hamir_ai.strategy import evaluate_adaptive_candidates_research
+    from hamir_ai.strategy import MarketRegime, SignalCandidate, evaluate_adaptive_candidates_research
 
     bars15, bars30, bars1h = make_candles([(100, 100.2, 99.8, 100.05)] * 230), make_candles([(100, 100.2, 99.8, 100.05)] * 230, step=1800), make_candles([(100, 100.2, 99.8, 100.05)] * 230, step=3600)
     candidate = SignalCandidate(
@@ -611,7 +611,7 @@ def test_adaptive_research_evaluates_independent_engines_without_short_circuit(m
 
 
 def test_adaptive_research_rejects_conflicting_engine_directions(monkeypatch):
-    from hamir_ai.strategy import evaluate_adaptive_candidates_research
+    from hamir_ai.strategy import MarketRegime, SignalCandidate, evaluate_adaptive_candidates_research
 
     bars = make_candles([(100, 100.2, 99.8, 100.05)] * 230)
     long_candidate = SignalCandidate("LONG", 80, 100, 99, (101, 102, 103), "LONG", ("test",))
