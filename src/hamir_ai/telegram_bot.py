@@ -1190,7 +1190,7 @@ async def _scan_super_risky_market_with_http_client(
                 candles = client.closed_candles(raw, "5", now)
                 client.validate_candle_series(candles, "5", minimum=220)
                 # Advance already-open 5m paper positions before looking for a new setup.
-                ledger.process_candles(contract.market_symbol, candles, timeframe="5m", max_hold_bars=3)
+                ledger.process_candles(contract.market_symbol, candles, timeframe="5m")
                 candidate = evaluate_super_risky_5m(
                     candles,
                     asof_timestamp=now,
