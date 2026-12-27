@@ -1275,7 +1275,7 @@ def evaluate_sp2l_research(
             and trigger.close - spike.close <= 1.0 * atr_value
         )
         side = "LONG"
-        stop = min(pullback.low, spike.open) - pad
+        stop = pullback.low - pad
     else:
         close_location = (spike.high - spike.close) / spike_range
         retracement = (pullback.high - spike.close) / spike_body
@@ -1291,7 +1291,7 @@ def evaluate_sp2l_research(
             and spike.close - trigger.close <= 1.0 * atr_value
         )
         side = "SHORT"
-        stop = max(pullback.high, spike.open) + pad
+        stop = pullback.high + pad
 
     if not (valid_pullback and second_leg):
         return None
