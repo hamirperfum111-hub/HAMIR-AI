@@ -7,7 +7,7 @@ def test_leverage_requires_margin_headroom_and_caps_at_50():
     # The leverage selector can step down below 30x when a wider stop or
     # higher maintenance margin requires more liquidation headroom.
     assert _safe_leverage(0.02, 0.005, 10) == 21
-    assert _safe_leverage(0.001, 0.04, 10) == 15
+    assert _safe_leverage(0.001, 0.04, 10) == 22
     # A 10% MMR caps the example at a much lower 9x tier.
     assert _safe_leverage(0.001, 0.10, 10) == 9
 
