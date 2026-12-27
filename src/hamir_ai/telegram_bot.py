@@ -641,7 +641,11 @@ async def _scan_market(
         c60 = client.closed_candles(c60_raw, "60", now)
         client.validate_candle_series(c15, "15", minimum=220)
         if c60:
-            client.validate_candle_series(c60, "60", minimum=200)
+            # Gold's technical sweep engine uses 1h only as validated context,
+            # not as a 200-period directional veto. Macro surprise confirmation
+            # independently enforces its own 200-hour history requirement.
+            hourly_minimum = 3 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 200
+            client.validate_candle_series(c60, "60", minimum=hourly_minimum)
         if not _decision_candle_is_fresh(c15, now):
             funnel["stale_candles"] = funnel.get("stale_candles", 0) + 1
             rejection_counts["STALE_15M_DECISION_CANDLE"] = rejection_counts.get(
@@ -959,6 +963,7 @@ def _paper_report_text(report: dict) -> str:
     engine_labels = (
         ("live", "کت جادویی"),
         ("gold", "طلا"),
+        ("gold_shadow", "طلا · موتور جایگزین پژوهشی"),
         ("super_risky", "سوپرریسکی 🔥"),
         ("magic_cat_shadow", "کت جادویی · موتور جایگزین پژوهشی"),
     )

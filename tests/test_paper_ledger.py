@@ -326,3 +326,10 @@ def test_gold_shadow_engine_is_classified_separately():
     )
     report = ledger.report()
     assert report["by_strategy"]["gold_shadow"]["open"] == 1
+
+
+def test_paper_report_includes_gold_shadow_engine_label():
+    from pathlib import Path
+
+    source = Path("src/hamir_ai/telegram_bot.py").read_text(encoding="utf-8")
+    assert '("gold_shadow", "طلا · موتور جایگزین پژوهشی")' in source

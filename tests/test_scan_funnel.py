@@ -180,3 +180,10 @@ def test_scan_funnel_exposes_isolated_shadow_paper_records():
     })
     assert "shadow_regime_router_candidates=1" in line
     assert "shadow_paper_records=1" in line
+
+
+def test_gold_scan_uses_short_context_validation_not_crypto_ema200_requirement():
+    from pathlib import Path
+
+    source = Path("src/hamir_ai/telegram_bot.py").read_text(encoding="utf-8")
+    assert 'hourly_minimum = 3 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 200' in source
