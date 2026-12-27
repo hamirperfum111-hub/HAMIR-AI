@@ -20,6 +20,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
+from hamir_ai.exchange.models import Candle
 from hamir_ai.scanner import best_executable_quotes, orderbook_is_fresh
 from hamir_ai.asset_selection import rank_contracts, rank_discovery_contracts
 from hamir_ai.strategy import evaluate_hsltc, evaluate_regime_router_research
@@ -350,6 +351,24 @@ def _ranked_backfill_batch(ranked, enriched_symbols: set[str], batch_size: int =
     return batch
 
 
+def _aggregate_15m_to_30m(candles: list[Candle]) -> list[Candle]:
+    """Build aligned 30m bars from adjacent, fully closed 15m bars."""
+    aggregated: list[Candle] = []
+    for index in range(len(candles) - 1):
+        first, second = candles[index], candles[index + 1]
+        if first.timestamp % 1800 != 0 or second.timestamp != first.timestamp + 900:
+            continue
+        aggregated.append(Candle(
+            timestamp=first.timestamp,
+            open=first.open,
+            high=max(first.high, second.high),
+            low=min(first.low, second.low),
+            close=second.close,
+            volume=first.volume + second.volume,
+        ))
+    return aggregated
+
+
 async def _scan_market(
     selected_symbols: list[str] | None = None, *, smart: bool = False,
     engine: str | None = None, discovery_only: bool = False,
@@ -431,22 +450,20 @@ async def _scan_market_with_http_client(
     # This avoids an additional history request per symbol.
     history_cache: dict[str, tuple[list, list]] = {}
 
-    async def fetch_one_history(symbol: str, resolution: str, seconds: int):
+    async def fetch_one_history(symbol: str, resolution: str, seconds: int, countback: int = 221):
         async with semaphore:
-            # The venue's UDF countback endpoint has been observed to
-            # return one fewer closed candle than requested. Ask for one
-            # extra row so the required 220 closed 15m candles remain intact
-            # after the still-forming candle is removed.
+            # One extra row allows the still-forming candle to be removed.
             return await client.get_candles(
-                symbol, resolution, now - seconds * 221, now, 221
+                symbol, resolution, now - seconds * countback, now, countback
             )
 
     async def fetch_discovery_history(contract):
-        # Bound each HTTP request (not each symbol coroutine) to six concurrent
-        # calls so paired 15m/1h requests cannot silently double the limit.
+        # Fetch 15m + 1h only. The 30m execution series is aggregated from
+        # 15m data, eliminating one REST history request per symbol without
+        # changing candle boundaries or using unfinished candles.
         return await asyncio.gather(
-            fetch_one_history(contract.market_symbol, "15", 15 * 60),
-            fetch_one_history(contract.market_symbol, "60", 60 * 60),
+            fetch_one_history(contract.market_symbol, "15", 15 * 60, 441),
+            fetch_one_history(contract.market_symbol, "60", 60 * 60, 221),
             return_exceptions=True,
         )
 
@@ -568,10 +585,6 @@ async def _scan_market_with_http_client(
 
     async def evaluate(contract):
         funnel["symbols_evaluated"] = funnel.get("symbols_evaluated", 0) + 1
-        async with semaphore:
-            c30_result = await client.get_candles(
-                contract.market_symbol, "30", now - 30 * 60 * 260, now, 260
-            )
         cached_history = history_cache.get(contract.market_symbol)
         if cached_history is None:
             raise ValueError("15m/1h discovery history unavailable")
@@ -594,15 +607,12 @@ async def _scan_market_with_http_client(
             return None
         # 30m is an optional independent setup path. Its failure must not
         # disable a valid 15m strategy evaluation.
-        c30 = []
-        if not isinstance(c30_result, Exception):
-            try:
-                c30_candidate = client.closed_candles(c30_result, "30", now)
-                min_30m_history = 100 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 220
-                client.validate_candle_series(c30_candidate, "30", minimum=min_30m_history)
-                c30 = c30_candidate
-            except ValueError:
-                c30 = []
+        c30 = _aggregate_15m_to_30m(c15)
+        try:
+            min_30m_history = 100 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 220
+            client.validate_candle_series(c30, "30", minimum=min_30m_history)
+        except ValueError:
+            c30 = []
         # Advance prior paper positions only with closed 15m candles.
         ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
         # Each paper record advances only on its own closed timeframe.
