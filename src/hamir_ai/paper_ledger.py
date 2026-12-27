@@ -309,6 +309,16 @@ class PaperLedger:
                    AVG(CASE WHEN status!='OPEN' THEN net_return_pct END) AS mean_net_return_pct
                    FROM paper_trades GROUP BY symbol ORDER BY symbol"""
             ).fetchall()
+            strategy_rows = db.execute(
+                """SELECT setup_type,
+                   SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open,
+                   SUM(CASE WHEN status='TP' THEN 1 ELSE 0 END) AS tp,
+                   SUM(CASE WHEN status='SL' THEN 1 ELSE 0 END) AS sl,
+                   SUM(CASE WHEN status='TIME' THEN 1 ELSE 0 END) AS time,
+                   COUNT(CASE WHEN status!='OPEN' THEN 1 END) AS closed,
+                   AVG(CASE WHEN status!='OPEN' THEN net_return_pct END) AS mean_net_return_pct
+                   FROM paper_trades GROUP BY setup_type ORDER BY setup_type"""
+            ).fetchall()
         by_symbol = {
             row["symbol"]: {
                 "open": int(row["open"] or 0), "tp": int(row["tp"] or 0),
@@ -318,6 +328,36 @@ class PaperLedger:
                 if row["mean_net_return_pct"] is not None else None,
             } for row in grouped
         }
+        by_strategy: dict[str, dict] = {}
+        for row in strategy_rows:
+            setup = str(row["setup_type"] or "").lower()
+            engine = (
+                "gold" if "gold" in setup or "xau" in setup or "paxg" in setup
+                else "super_risky" if "super" in setup or "risky" in setup or setup.startswith("m5_")
+                else "live"
+            )
+            bucket = by_strategy.setdefault(engine, {
+                "open": 0, "tp": 0, "sl": 0, "time": 0, "closed": 0,
+                "mean_net_return_pct": None, "setup_types": {},
+                "_returns_sum": 0.0, "_returns_count": 0,
+            })
+            for key in ("open", "tp", "sl", "time", "closed"):
+                bucket[key] += int(row[key] or 0)
+            if row["mean_net_return_pct"] is not None and row["closed"]:
+                bucket["_returns_sum"] += float(row["mean_net_return_pct"]) * int(row["closed"])
+                bucket["_returns_count"] += int(row["closed"])
+            bucket["setup_types"][str(row["setup_type"])] = {
+                "open": int(row["open"] or 0), "tp": int(row["tp"] or 0),
+                "sl": int(row["sl"] or 0), "time": int(row["time"] or 0),
+                "closed": int(row["closed"] or 0),
+            }
+        for bucket in by_strategy.values():
+            if bucket["_returns_count"]:
+                bucket["mean_net_return_pct"] = round(
+                    bucket["_returns_sum"] / bucket["_returns_count"], 4
+                )
+            del bucket["_returns_sum"]
+            del bucket["_returns_count"]
         return {
             "open": totals.get("OPEN", 0), "tp": totals.get("TP", 0),
             "sl": totals.get("SL", 0), "time": totals.get("TIME", 0),
@@ -338,4 +378,5 @@ class PaperLedger:
                 for row in stop_groups
             },
             "by_symbol": by_symbol,
+            "by_strategy": by_strategy,
         }
