@@ -73,6 +73,8 @@ jobs:
               "max_adverse_r": "ALTER TABLE paper_signals ADD COLUMN max_adverse_r REAL NOT NULL DEFAULT 0",
               "stop_reason": "ALTER TABLE paper_signals ADD COLUMN stop_reason TEXT",
               "last_processed_time": "ALTER TABLE paper_signals ADD COLUMN last_processed_time INTEGER NOT NULL DEFAULT 0",
+              "target_stage": "ALTER TABLE paper_signals ADD COLUMN target_stage INTEGER NOT NULL DEFAULT 0",
+              "target_stage_time": "ALTER TABLE paper_signals ADD COLUMN target_stage_time INTEGER",
           }
           statements = [sql for name, sql in migrations.items() if name not in columns]
           statements.append(
@@ -80,9 +82,14 @@ jobs:
               "CASE WHEN bars_held > 0 THEN signal_time + (bars_held - 1) * 900 "
               "ELSE signal_time - 1 END WHERE last_processed_time = 0"
           )
+          statements.append("UPDATE paper_signals SET status='OPEN',exit_time=NULL,exit_price=NULL,net_return_pct=NULL,target_stage=0,target_stage_time=NULL WHERE status='TIME'")
           statements.append(
               "INSERT OR IGNORE INTO schema_migrations(version, applied_at) "
               "VALUES (3, CAST(strftime('%s','now') AS INTEGER) * 1000)"
+          )
+          statements.append(
+              "INSERT OR IGNORE INTO schema_migrations(version, applied_at) "
+              "VALUES (5, CAST(strftime('%s','now') AS INTEGER) * 1000)"
           )
           if statements:
               subprocess.run(
