@@ -539,3 +539,88 @@ def test_liquidity_sweep_detector_includes_freshest_valid_short_sequence():
     assert setup.side == "SHORT"
     assert setup.sweep_index == len(rows) - 4
     assert setup.displacement_index == len(rows) - 3
+
+
+def test_sp2l_long_is_independent_of_sweep_and_fvg():
+    from hamir_ai.strategy import evaluate_sp2l_research
+
+    rows = [(100.0, 100.02, 99.98, 100.0) for _ in range(40)]
+    rows += [
+        (100.0, 100.13, 99.99, 100.12),  # directional spike
+        (100.11, 100.13, 100.06, 100.08),  # first pullback
+        (100.10, 100.16, 100.09, 100.15),  # second-leg break
+    ]
+    candidate = evaluate_sp2l_research(make_candles(rows))
+    assert candidate is not None
+    assert candidate.side == "LONG"
+    assert candidate.setup_type.startswith("SP2L_")
+    assert candidate.stop < candidate.entry_reference < candidate.targets[0]
+    assert "FVG" not in candidate.setup_type
+
+
+def test_sp2l_short_is_directionally_symmetric():
+    from hamir_ai.strategy import evaluate_sp2l_research
+
+    rows = [(100.0, 100.02, 99.98, 100.0) for _ in range(40)]
+    rows += [
+        (100.12, 100.13, 99.99, 100.0),  # directional spike down
+        (100.01, 100.06, 99.99, 100.04),  # first pullback
+        (100.00, 100.01, 99.94, 99.97),  # second-leg break
+    ]
+    candidate = evaluate_sp2l_research(make_candles(rows))
+    assert candidate is not None
+    assert candidate.side == "SHORT"
+    assert candidate.stop > candidate.entry_reference > candidate.targets[0]
+
+
+def test_sp2l_rejects_spike_without_confirmed_second_leg():
+    from hamir_ai.strategy import evaluate_sp2l_research
+
+    rows = [(100.0, 100.02, 99.98, 100.0) for _ in range(40)]
+    rows += [
+        (100.0, 100.13, 99.99, 100.12),
+        (100.11, 100.13, 100.06, 100.08),
+        (100.10, 100.12, 100.07, 100.09),
+    ]
+    assert evaluate_sp2l_research(make_candles(rows)) is None
+
+
+def test_adaptive_research_evaluates_independent_engines_without_short_circuit(monkeypatch):
+    from hamir_ai.strategy import MarketRegime, SignalCandidate, evaluate_adaptive_candidates_research
+
+    bars15, bars30, bars1h = make_candles([(100, 100.2, 99.8, 100.05)] * 230), make_candles([(100, 100.2, 99.8, 100.05)] * 230, step=1800), make_candles([(100, 100.2, 99.8, 100.05)] * 230, step=3600)
+    candidate = SignalCandidate(
+        side="LONG", score=80, entry_reference=100.0, stop=99.0,
+        targets=(100.5, 100.7, 101.0), setup_type="TEST_ENGINE",
+        reasons=("test",), timeframe="15m",
+    )
+    calls = []
+    monkeypatch.setattr("hamir_ai.strategy.classify_market_regime", lambda *args, **kwargs: MarketRegime(label="TRANSITION"))
+    monkeypatch.setattr("hamir_ai.strategy.evaluate_sweep_reclaim_research", lambda *args, **kwargs: calls.append("sweep") or candidate)
+    monkeypatch.setattr("hamir_ai.strategy.evaluate_momentum_breakout_research", lambda *args, **kwargs: calls.append("momentum") or candidate)
+    monkeypatch.setattr("hamir_ai.strategy.evaluate_sp2l_research", lambda *args, **kwargs: calls.append("sp2l") or candidate)
+
+    diagnostics = []
+    candidates = evaluate_adaptive_candidates_research(bars15, bars30, bars1h, diagnostics=diagnostics)
+
+    assert len(candidates) == 6
+    assert calls.count("sweep") == 2
+    assert calls.count("momentum") == 2
+    assert calls.count("sp2l") == 2
+    assert "ADAPTIVE_VALID_CANDIDATES:6" in diagnostics
+
+
+def test_adaptive_research_rejects_conflicting_engine_directions(monkeypatch):
+    from hamir_ai.strategy import MarketRegime, SignalCandidate, evaluate_adaptive_candidates_research
+
+    bars = make_candles([(100, 100.2, 99.8, 100.05)] * 230)
+    long_candidate = SignalCandidate("LONG", 80, 100, 99, (101, 102, 103), "LONG", ("test",))
+    short_candidate = SignalCandidate("SHORT", 80, 100, 101, (99, 98, 97), "SHORT", ("test",))
+    monkeypatch.setattr("hamir_ai.strategy.classify_market_regime", lambda *args, **kwargs: MarketRegime(label="TRANSITION"))
+    monkeypatch.setattr("hamir_ai.strategy.evaluate_sweep_reclaim_research", lambda *args, **kwargs: long_candidate)
+    monkeypatch.setattr("hamir_ai.strategy.evaluate_momentum_breakout_research", lambda *args, **kwargs: short_candidate)
+    monkeypatch.setattr("hamir_ai.strategy.evaluate_sp2l_research", lambda *args, **kwargs: None)
+
+    diagnostics = []
+    assert evaluate_adaptive_candidates_research(bars, [], [], diagnostics=diagnostics) == []
+    assert "ADAPTIVE_ENGINE_DIRECTION_CONFLICT" in diagnostics
