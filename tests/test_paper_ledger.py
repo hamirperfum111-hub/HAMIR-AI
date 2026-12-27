@@ -318,8 +318,8 @@ def test_push_scans_restore_and_persist_forward_paper_ledger():
     assert "if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')" in workflow
 
 
-def test_gold_shadow_engine_is_classified_separately():
-    ledger = PaperLedger(":memory:")
+def test_gold_shadow_engine_is_classified_separately(tmp_path):
+    ledger = PaperLedger(tmp_path / "gold-shadow.sqlite3")
     assert ledger.record_signal(
         symbol="XAUUSDT", side="LONG", setup_type="GOLD_SHADOW_TREND_EMA20_PULLBACK_RECLAIM_RESEARCH",
         signal_time=1_800_000_000, entry=100, stop=99, targets=(102, 103, 104),
