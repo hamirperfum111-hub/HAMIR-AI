@@ -1,9 +1,9 @@
 """Research-only, single-target 5m super-risky scalper.
 
-This module is deliberately not imported by the production publisher.
+This module is isolated behind its own release gate in the channel publisher.
 It separates the 5m setup from leverage suitability: venue-specific margin
 inputs determine the leverage tier, but a contract below 30x is not rejected
-when a lower, safer leverage can support the setup.
+when a lower, safer leverage can support the setup. It never submits orders.
 """
 from __future__ import annotations
 
