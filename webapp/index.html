@@ -449,7 +449,7 @@ async function loadSignalCandles(signal){
  const resolution=({'5m':'5','15m':'15','30m':'30'})[String(signal.timeframe||'15m').toLowerCase()]||'15';
  target.innerHTML='<div class="empty">در حال دریافت کندل‌های زنده...</div>';
  try{
-  const url='https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/candles?symbol='+encodeURIComponent(symbol)+'&resolution=15&countback=80';
+  const url='https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/candles?symbol='+encodeURIComponent(symbol)+'&resolution='+resolution+'&countback=80';
   const response=await fetch(url,{headers:{Authorization:'tma '+initData}});
   const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||'candles_unavailable');
   target.innerHTML=candleSvg(data.candles,signal,data.live_candle);
