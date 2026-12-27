@@ -25,7 +25,6 @@ class SuperRiskyCandidate:
     estimated_margin_roi_pct: float | None
     setup_type: str = "M5_EMA200_SWEEP_RECLAIM"
     timeframe: str = "5m"
-    max_holding_bars: int = 3
     reasons: tuple[str, ...] = ()
 
 
