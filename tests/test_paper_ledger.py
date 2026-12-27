@@ -440,8 +440,8 @@ def test_legacy_ledger_migrates_unique_key_without_losing_records(tmp_path):
     assert legacy["bars_held"] == 0
     assert legacy["net_return_pct"] is None
     assert ledger.record_signal(
-        symbol="BTCUSDT", side="LONG", setup_type="NEW_30M",
+        symbol="BTCUSDT", side="LONG", setup_type="NEW_15M",
         signal_time=1_800_000_000, entry=100, stop=99,
-        targets=(102, 103, 104), timeframe="30m",
+        targets=(102, 103, 104), timeframe="15m",
     )
     assert len(ledger.export_records()) == 2
