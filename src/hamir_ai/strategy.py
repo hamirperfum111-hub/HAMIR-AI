@@ -978,6 +978,9 @@ def evaluate_sweep_reclaim_research(
     if not interval or len(candles) < 100:
         reject("INSUFFICIENT_HISTORY")
         return None
+    if any(right.timestamp - left.timestamp != interval for left, right in zip(candles, candles[1:])):
+        reject("NONCONTIGUOUS_CANDLE_SERIES")
+        return None
     if not _prevalidated and not _valid_series(candles):
         reject("INVALID_CANDLE_SERIES")
         return None
@@ -1044,7 +1047,10 @@ def evaluate_momentum_breakout_research(
     _prevalidated: bool = False,
 ) -> SignalCandidate | None:
     """Research-only 15m/30m range-expansion continuation candidate."""
-    if timeframe not in {"15m", "30m"} or len(candles) < 30:
+    interval = 900 if timeframe == "15m" else 1800 if timeframe == "30m" else 0
+    if not interval or len(candles) < 30:
+        return None
+    if any(right.timestamp - left.timestamp != interval for left, right in zip(candles, candles[1:])):
         return None
     if not _prevalidated and not _valid_series(candles):
         return None
