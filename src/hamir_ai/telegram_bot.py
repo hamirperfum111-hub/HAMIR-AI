@@ -413,6 +413,7 @@ async def _scan_market_with_http_client(
     for gold in gold_contracts:
         selected_by_symbol.setdefault(gold.market_symbol, gold)
     selected = list(selected_by_symbol.values())
+    semaphore = asyncio.Semaphore(6)
     funnel["orderbooks_ok"] = 0
     funnel["orderbook_errors"] = 0
     funnel["quote_missing"] = 0
@@ -944,13 +945,9 @@ async def _scan_market_with_http_client(
     summary += "\nمراحل اسکن: " + _scan_funnel_line(funnel)
     summary += (
         f"\n\nنمادهای بررسی‌شده: {len(selected)}"
-        f" | خطاهای دفتر سفارش: {enrichment_errors}"
+        f" | خطاهای دفتر سفارش: {funnel.get('orderbook_errors', 0)}"
         f" | خطاهای کندل/تحلیل: {errors}"
     )
-    if enrichment_failures:
-        summary += "\nخطای دفتر سفارش: " + " | ".join(
-            f"{symbol}: {error}" for symbol, error in enrichment_failures[:3]
-        )
     if evaluation_failures:
         summary += "\nخطای تحلیل: " + " | ".join(
             f"{symbol}: {error}" for symbol, error in evaluation_failures[:3]
