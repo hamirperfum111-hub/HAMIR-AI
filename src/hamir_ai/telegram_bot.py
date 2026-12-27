@@ -20,7 +20,7 @@ from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes, orderbook_pressure, orderbook_is_fresh
 from hamir_ai.asset_selection import rank_contracts, rank_discovery_contracts
-from hamir_ai.strategy import evaluate_hsltc
+from hamir_ai.strategy import evaluate_hsltc, evaluate_regime_router_research
 from hamir_ai.gold_strategy import evaluate_gold_15m
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
@@ -233,6 +233,7 @@ def _scan_funnel_line(funnel: dict[str, int]) -> str:
         "price_or_volume_missing", "spread_too_wide", "backfill_candidates_checked",
         "backfill_eligible_added", "spread_eligible", "history_ready", "symbols_evaluated", "smart_batches", "smart_fallback_expansions",
         "smart_candidates_considered", "strategy_candidates", "strategy_rejections",
+        "shadow_regime_router_candidates", "shadow_regime_router_rejections",
         "stale_candles", "stale_final_orderbooks", "quote_refresh_failures", "quote_invalid",
         "wide_final_spread", "entry_rejections", "paper_records",
     )
@@ -620,6 +621,8 @@ async def _scan_market(
             gold_calendar_failed = True
 
     rejection_counts: dict[str, int] = {}
+    shadow_regime_rejections: dict[str, int] = {}
+    shadow_regime_candidates: list[str] = []
 
     async def evaluate(contract):
         funnel["symbols_evaluated"] = funnel.get("symbols_evaluated", 0) + 1
@@ -672,6 +675,28 @@ async def _scan_market(
         if candidate is None:
             funnel["strategy_rejections"] = funnel.get("strategy_rejections", 0) + 1
             _record_rejection_counts(rejection_counts, diagnostics)
+            # Shadow-test the alternative Magic Cat regime router on the same
+            # closed TheTrueTrade candles. It is diagnostic only: never enters
+            # the paper ledger, never changes the selected candidate, and
+            # never reaches the Telegram publisher.
+            if not is_gold:
+                shadow_diagnostics: list[str] = []
+                shadow_candidate = evaluate_regime_router_research(
+                    c15, c30, c60, diagnostics=shadow_diagnostics,
+                )
+                if shadow_candidate is not None:
+                    funnel["shadow_regime_router_candidates"] = (
+                        funnel.get("shadow_regime_router_candidates", 0) + 1
+                    )
+                    shadow_regime_candidates.append(
+                        f"{contract.market_symbol}:{shadow_candidate.side}/"
+                        f"{shadow_candidate.setup_type}/{shadow_candidate.timeframe}"
+                    )
+                else:
+                    funnel["shadow_regime_router_rejections"] = (
+                        funnel.get("shadow_regime_router_rejections", 0) + 1
+                    )
+                    _record_rejection_counts(shadow_regime_rejections, shadow_diagnostics)
             return None
         funnel["strategy_candidates"] = funnel.get("strategy_candidates", 0) + 1
         if is_gold and macro is not None and macro.status == "NEWS_AND_PRICE_CONFIRMED":
@@ -776,6 +801,13 @@ async def _scan_market(
         top_reasons = sorted(rejection_counts.items(), key=lambda item: (-item[1], item[0]))[:10]
         summary += "\nدلایل اصلی رد سیگنال: " + " | ".join(
             f"{reason}={count}" for reason, count in top_reasons
+        )
+    if shadow_regime_candidates:
+        summary += "\nنامزدهای سایه کت جادویی (فقط تحقیق؛ بدون انتشار): " + " | ".join(shadow_regime_candidates[:12])
+    elif shadow_regime_rejections:
+        top_shadow = sorted(shadow_regime_rejections.items(), key=lambda item: (-item[1], item[0]))[:6]
+        summary += "\nردیابی سایه کت جادویی (بدون انتشار): " + " | ".join(
+            f"{reason}={count}" for reason, count in top_shadow
         )
     summary += _universe_priority_line(ranked_priority)
     if discovery_priority:
