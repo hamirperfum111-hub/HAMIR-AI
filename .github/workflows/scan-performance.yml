@@ -34,6 +34,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Verify runner-provided Python 3.11 for low-latency panel scans
+        run: |
+          command -v python3.11
+          python3.11 --version
+          python3.11 -m venv --help >/dev/null
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
