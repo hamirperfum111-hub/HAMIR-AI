@@ -154,7 +154,7 @@ def test_gold_scan_has_a_dedicated_result_page_and_recovery_route():
     html = Path("webapp/index.html").read_text(encoding="utf-8")
     assert 'id="goldResult"' in html
     assert 'id="goldResultContent"' in html
-    assert "activeResultPageId=action==='gold_scan'?'goldResult':'scanResult'" in html
+    assert "activeResultPageId=action==='gold_scan'?'goldResult':action==='super_risky_scan'?'risky':'scanResult'" in html
     assert "pollPanelScan(data.request_id,initData,activeResultPageId)" in html
     assert "localStorage.setItem('hamir-sniper-pending-page',activeResultPageId)" in html
 

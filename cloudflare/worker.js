@@ -71,20 +71,12 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
     await sendText(env, chatId, "برای امنیت، Live Signal و گزارش فقط در گفت‌وگوی خصوصی با ربات اجرا می‌شوند.");
     return;
   }
-  if (action === "super_risky_scan") {
-    await sendText(
-      env,
-      chatId,
-      "موتور سوپرریسکی فعلاً فقط در مرحله تحقیق و تست کاغذی است؛ تا تکمیل بک‌تست مستقل و تأیید مارجین نگهداری و فرمول لیکوییدیشن هر قرارداد، سیگنال یا لوریج ۳۰ تا ۵۰ صادر نمی‌کند."
-    );
-    return;
-  }
   const admin = isAdmin(userId, env);
   if (action === "report" && !admin) {
     await sendText(env, chatId, "گزارش مدیریتی فقط برای مدیر ربات فعال است.");
     return;
   }
-  const scanRequest = action === "scan" || action === "gold_scan";
+  const scanRequest = action === "scan" || action === "gold_scan" || action === "super_risky_scan";
   if (scanRequest) {
     const pending = await env.UPDATES.prepare("SELECT request_id FROM panel_scan_requests WHERE user_id=? AND status='queued' ORDER BY created_at DESC LIMIT 1").bind(String(userId)).first();
     if (pending) {
@@ -96,7 +88,7 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
     ? ["XAUUSDT", "PAXGUSDT"]
     : Array.isArray(details.symbols) ? details.symbols : [];
   const mode = details.mode === "smart" ? "smart" : "manual";
-  await dispatchWorkflow(env, chatId, action === "report" ? "report" : action === "gold_scan" ? "gold_scan" : "scan", { symbols, mode });
+  await dispatchWorkflow(env, chatId, action === "report" ? "report" : action === "gold_scan" ? "gold_scan" : action === "super_risky_scan" ? "super_risky_scan" : "scan", { symbols, mode });
   await sendText(
     env,
     chatId,
@@ -104,7 +96,9 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
       ? "درخواست گزارش معاملات آزمایشی ثبت شد. گزارش پس از اجرای پایش ارسال می‌شود."
       : action === "gold_scan"
         ? "درخواست موتور اختصاصی طلا ثبت شد؛ پس از بررسی داده و خبرهای رسمی، نتیجه همین‌جا ارسال می‌شود."
-        : "درخواست اسکن ثبت شد. پس از پایان بررسی بازار، نتیجه همین‌جا ارسال می‌شود."
+        : action === "super_risky_scan"
+          ? "درخواست تحلیل مستقل سوپرریسکی ۵ دقیقه‌ای ثبت شد؛ نتیجه پژوهشی و بدون معامله واقعی پس از بررسی قیمت و دفتر سفارش ارسال می‌شود."
+          : "درخواست اسکن ثبت شد. پس از پایان بررسی بازار، نتیجه همین‌جا ارسال می‌شود."
   );
 }
 
@@ -309,7 +303,7 @@ async function handlePanelApi(request, env, url) {
     if (blocked?.blocked) return panelJson({ ok: false, error: "user_blocked" }, 403);
     let payload;
     try { payload = await request.json(); } catch { return panelJson({ ok: false, error: "invalid_json" }, 400); }
-    const command = payload?.command === "gold_scan" ? "gold_scan" : payload?.command === "discover" ? "discover" : "scan";
+    const command = payload?.command === "gold_scan" ? "gold_scan" : payload?.command === "super_risky_scan" ? "super_risky_scan" : payload?.command === "discover" ? "discover" : "scan";
     const mode = command === "discover" ? "smart" : payload?.mode === "smart" ? "smart" : "manual";
     const symbols = command === "gold_scan" ? ["XAUUSDT", "PAXGUSDT"] : payload?.symbols;
     if (!Array.isArray(symbols) || symbols.length > 60 || symbols.some(s => typeof s !== "string" || !/^[A-Z0-9]{2,24}USDT$/.test(s))) return panelJson({ ok: false, error: "invalid_symbols" }, 400);
@@ -352,7 +346,15 @@ async function handlePanelApi(request, env, url) {
     const stop = get(/^SL:\s*([0-9.eE+-]+)/m);
     const targets = get(/^TP1\/2\/3:\s*([^\n]+)/m);
     const setup = get(/^Setup:\s*([^|\n]+)/m);
-    if (!symbol || !side || !entry || !stop || !targets || !setup) return panelJson({ ok: false, error: "signal_fields_incomplete" }, 422);
+    const signalCandle = get(/^Signal candle:\s*(.+)$/m);
+    const candleMatch = signalCandle ? signalCandle.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) UTC$/) : null;
+    const parsedSignalTime = candleMatch
+      ? Date.UTC(Number(candleMatch[1]), Number(candleMatch[2]) - 1, Number(candleMatch[3]), Number(candleMatch[4]), Number(candleMatch[5])) / 1000
+      : signalCandle ? Date.parse(signalCandle) / 1000 : NaN;
+    const signalTime = Number.isFinite(parsedSignalTime) ? Math.floor(parsedSignalTime) : NaN;
+    const timeframeMatch = raw.match(/\bTF:\s*(5m|15m|30m)\b/i);
+    const timeframe = timeframeMatch ? timeframeMatch[1].toLowerCase() : "15m";
+    if (!symbol || !side || !entry || !stop || !targets || !setup || !Number.isFinite(signalTime) || signalTime <= 0) return panelJson({ ok: false, error: "signal_fields_incomplete" }, 422);
     const tp = targets.split("/").map(v => Number(v.trim()));
     const prices = [Number(entry), Number(stop), ...tp];
     if (tp.length !== 3 || !prices.every(Number.isFinite) || prices.some(v => v <= 0)) return panelJson({ ok: false, error: "signal_prices_invalid" }, 422);
@@ -374,7 +376,10 @@ async function handlePanelApi(request, env, url) {
     try {
       const sent = await telegram(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID, text, disable_web_page_preview: true });
       await env.UPDATES.prepare("INSERT INTO telegram_channel_events (event_id,event_type,status,created_at,message_id,signal_key,symbol,side,error,details_json) VALUES (?,?,?,?,?,?,?,?,?,?)")
-        .bind(eventId, "signal", "sent", Date.now(), String(sent.message_id), signalKey, symbol, side, null, JSON.stringify({ request_id: requestId, approved_by: String(user.id) })).run();
+        .bind(eventId, "signal", "sent", Date.now(), String(sent.message_id), signalKey, symbol, side, null,
+          JSON.stringify({ request_id: requestId, approved_by: String(user.id), signal_time: signalTime,
+            entry: Number(entry), stop: Number(stop), tp1: tp[0], tp2: tp[1], tp3: tp[2],
+            setup_type: setup, timeframe })).run();
       return panelJson({ ok: true, message_id: sent.message_id, symbol, side });
     } catch (error) {
       await env.UPDATES.prepare("INSERT INTO telegram_channel_events (event_id,event_type,status,created_at,message_id,signal_key,symbol,side,error,details_json) VALUES (?,?,?,?,?,?,?,?,?,?)")
@@ -419,6 +424,38 @@ async function handlePanelApi(request, env, url) {
     if (typeof payload?.request_id !== "string" || !["completed","failed"].includes(payload.status)) return panelJson({ ok: false, error: "invalid_result" }, 400);
     const result = await env.UPDATES.prepare("UPDATE panel_scan_requests SET status=?,summary=?,signals_json=?,error=?,completed_at=? WHERE request_id=?")
       .bind(payload.status, String(payload.summary || "").slice(0,12000), JSON.stringify(Array.isArray(payload.signals) ? payload.signals.slice(0,20) : []), payload.error ? String(payload.error).slice(0,300) : null, Date.now(), payload.request_id).run();
+    return panelJson({ ok: true, updated: Number(result.meta?.changes || 0) });
+  }
+  if (url.pathname === "/internal/channel-outcomes" && request.method === "GET") {
+    const expected = String(env.WEBHOOK_SECRET || "");
+    if (!expected || request.headers.get("X-Hamir-Internal-Token") !== expected) return panelJson({ ok: false, error: "unauthorized" }, 401);
+    const result = await env.UPDATES.prepare(
+      "SELECT e.event_id,e.message_id,e.signal_key,e.symbol,e.side,e.details_json," +
+      "p.status,p.exit_time,p.exit_price,p.net_return_pct,p.signal_id " +
+      "FROM telegram_channel_events e JOIN paper_signals p " +
+      "ON p.symbol=e.symbol AND p.side=e.side " +
+      "AND p.signal_time=CAST(json_extract(e.details_json,'$.signal_time') AS INTEGER) " +
+      "AND ABS(p.entry-CAST(json_extract(e.details_json,'$.entry') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.entry') AS REAL))*1e-7+1e-12 " +
+      "AND ABS(p.stop-CAST(json_extract(e.details_json,'$.stop') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.stop') AS REAL))*1e-7+1e-12 " +
+      "AND ABS(p.tp1-CAST(json_extract(e.details_json,'$.tp1') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.tp1') AS REAL))*1e-7+1e-12 " +
+      "AND ABS(p.tp2-CAST(json_extract(e.details_json,'$.tp2') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.tp2') AS REAL))*1e-7+1e-12 " +
+      "AND ABS(p.tp3-CAST(json_extract(e.details_json,'$.tp3') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.tp3') AS REAL))*1e-7+1e-12 " +
+      "WHERE e.event_type='signal' AND e.status='sent' AND p.status!='OPEN' " +
+      "AND json_extract(e.details_json,'$.result_sent_at') IS NULL " +
+      "ORDER BY p.exit_time ASC LIMIT 50"
+    ).all();
+    return panelJson({ ok: true, outcomes: result.results || [] });
+  }
+  if (url.pathname === "/internal/channel-outcome" && request.method === "POST") {
+    const expected = String(env.WEBHOOK_SECRET || "");
+    if (!expected || request.headers.get("X-Hamir-Internal-Token") !== expected) return panelJson({ ok: false, error: "unauthorized" }, 401);
+    let payload;
+    try { payload = await request.json(); } catch { return panelJson({ ok: false, error: "invalid_json" }, 400); }
+    const eventId = String(payload?.event_id || "");
+    if (!eventId || eventId.length > 160 || !Number.isInteger(Number(payload?.message_id)) || Number(payload.message_id) <= 0) return panelJson({ ok: false, error: "invalid_outcome_receipt" }, 400);
+    const result = await env.UPDATES.prepare(
+      "UPDATE telegram_channel_events SET details_json=json_set(COALESCE(details_json,'{}'),'$.result_sent_at',?,'$.result_message_id',?) WHERE event_id=? AND event_type='signal' AND status='sent' AND json_extract(details_json,'$.result_sent_at') IS NULL"
+    ).bind(Date.now(), String(payload.message_id), eventId).run();
     return panelJson({ ok: true, updated: Number(result.meta?.changes || 0) });
   }
   if (url.pathname === "/internal/paper-ledger" && request.method === "GET") {

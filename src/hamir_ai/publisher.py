@@ -73,6 +73,7 @@ def _log_channel_event(
     side: str | None = None,
     message_id: int | str | None = None,
     error: str | None = None,
+    details: dict | None = None,
 ) -> None:
     base_url = os.getenv("TELEGRAM_PANEL_API_URL", "").strip().rstrip("/")
     secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
@@ -88,6 +89,7 @@ def _log_channel_event(
         "side": side,
         "message_id": str(message_id) if message_id is not None else None,
         "error": (error or "")[:500] or None,
+        "details": details or {},
     }
     request = urllib.request.Request(
         base_url + "/internal/channel-event",
@@ -105,6 +107,39 @@ def _log_channel_event(
                 raise RuntimeError(f"channel event ledger HTTP {response.status}")
     except (urllib.error.URLError, TimeoutError, RuntimeError) as exc:
         log.warning("Could not persist Telegram channel event: %s", str(exc)[:240])
+
+
+def _signal_event_details(signal: str) -> dict:
+    lines = signal.splitlines()
+    first = lines[0].split("|", 1) if lines else ["", ""]
+    values: dict[str, str] = {}
+    for line in lines[1:]:
+        if ":" in line:
+            key, value = line.split(":", 1)
+            values[key.strip()] = value.strip()
+    try:
+        candle = values.get("Signal candle", "")
+        from datetime import datetime, timezone
+        signal_time = int(datetime.strptime(candle, "%Y-%m-%d %H:%M UTC").replace(tzinfo=timezone.utc).timestamp())
+        entry = float(values["Entry (order book)"])
+        stop = float(values["SL"])
+        targets = [float(value.strip()) for value in values["TP1/2/3"].split("/")]
+        if len(targets) != 3:
+            raise ValueError("expected three targets")
+    except (KeyError, TypeError, ValueError):
+        return {}
+    setup_line = next((line.split(":", 1)[1].strip() for line in lines if line.startswith("Setup:")), "")
+    setup_parts = setup_line.split("|")
+    setup_type = setup_parts[0].strip()
+    timeframe = next(
+        (part.split(":", 1)[1].strip().lower() for part in setup_parts[1:] if part.strip().lower().startswith("tf:")),
+        "15m",
+    )
+    return {
+        "signal_time": signal_time, "entry": entry, "stop": stop,
+        "tp1": targets[0], "tp2": targets[1], "tp3": targets[2],
+        "setup_type": setup_type, "timeframe": timeframe,
+    }
 
 
 def _format_signal_message(signal: str) -> str:
@@ -216,6 +251,7 @@ async def publish_once() -> int:
                 symbol=symbol,
                 side=side,
                 message_id=getattr(message, "message_id", None),
+                details=_signal_event_details(signal),
             )
             seen.add(key)
             published += 1
