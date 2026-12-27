@@ -15,6 +15,7 @@ from telegram import Bot
 from hamir_ai.config import settings
 from hamir_ai.telegram_bot import _scan_market
 from hamir_ai.gold_news_publisher import publish_gold_news_once
+from hamir_ai.release_policy import engine_release_approved
 
 log = logging.getLogger("hamir_ai.publisher")
 STATE_PATH = Path(os.getenv("HAMIR_PUBLISH_STATE", "published_signals.json"))
@@ -143,11 +144,11 @@ def _format_signal_message(signal: str) -> str:
 
 async def publish_once() -> int:
     news_enabled = os.getenv("TELEGRAM_NEWS_ENABLED", "false").strip().lower() == "true"
-    crypto_approved = os.getenv("TELEGRAM_STRATEGY_APPROVED", "false").strip().lower() == "true"
-    gold_approved = os.getenv("TELEGRAM_GOLD_STRATEGY_APPROVED", "false").strip().lower() == "true"
+    crypto_approved = engine_release_approved("crypto")
+    gold_approved = engine_release_approved("gold")
     # Reserved independent release gate; the super-risky evaluator is not yet
     # connected to _scan_market and therefore cannot publish any signal.
-    super_risky_approved = os.getenv("TELEGRAM_SUPER_RISKY_APPROVED", "false").strip().lower() == "true"
+    super_risky_approved = engine_release_approved("super_risky")
     # Super-Risky has its own future gate, but is not part of the scan output yet.
     signals_enabled = settings.telegram_publish_enabled and (crypto_approved or gold_approved)
     if not news_enabled and not signals_enabled:

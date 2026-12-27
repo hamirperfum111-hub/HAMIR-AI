@@ -46,8 +46,9 @@ def test_persistent_publisher_requires_explicit_strategy_approval(monkeypatch):
     assert _strategy_approved() is False
     monkeypatch.setenv("TELEGRAM_STRATEGY_APPROVED", "false")
     assert _strategy_approved() is False
+    # Runtime flags cannot override a source-controlled hold after a failed validation audit.
     monkeypatch.setenv("TELEGRAM_STRATEGY_APPROVED", "true")
-    assert _strategy_approved() is True
+    assert _strategy_approved() is False
 
 
 def test_publisher_never_scans_or_posts_without_strategy_approval(monkeypatch):
@@ -58,7 +59,8 @@ def test_publisher_never_scans_or_posts_without_strategy_approval(monkeypatch):
         raise AssertionError("locked publisher must not scan or send")
 
     monkeypatch.setattr(publisher, "_scan_market", forbidden_scan)
-    monkeypatch.delenv("TELEGRAM_STRATEGY_APPROVED", raising=False)
+    monkeypatch.setenv("TELEGRAM_STRATEGY_APPROVED", "true")
+    monkeypatch.setenv("TELEGRAM_GOLD_STRATEGY_APPROVED", "true")
     assert asyncio.run(publisher.publish_once()) == 0
 
 def test_live_entry_rebases_levels_and_rejects_stale_prices():
@@ -206,7 +208,8 @@ def test_telegram_bot_filters_crypto_and_gold_with_separate_release_gates(monkey
     monkeypatch.setenv("TELEGRAM_STRATEGY_APPROVED", "false")
     monkeypatch.setenv("TELEGRAM_GOLD_STRATEGY_APPROVED", "true")
     assert _channel_signal_approved(crypto) is False
-    assert _channel_signal_approved(gold) is True
+    # Runtime approval alone cannot promote the technically unvalidated gold engine.
+    assert _channel_signal_approved(gold) is False
 
 
 def test_super_risky_gate_does_not_enable_channel_publisher_alone(monkeypatch):
@@ -219,3 +222,27 @@ def test_super_risky_gate_does_not_enable_channel_publisher_alone(monkeypatch):
     assert telegram_bot._channel_publishing_enabled() is False
 
 
+
+
+def test_source_release_policy_blocks_all_engines_even_when_runtime_flags_are_true(monkeypatch):
+    from hamir_ai.release_policy import ENGINE_RELEASE_APPROVALS, engine_release_approved
+    monkeypatch.setenv("TELEGRAM_STRATEGY_APPROVED", "true")
+    monkeypatch.setenv("TELEGRAM_GOLD_STRATEGY_APPROVED", "true")
+    monkeypatch.setenv("TELEGRAM_SUPER_RISKY_APPROVED", "true")
+    assert ENGINE_RELEASE_APPROVALS == {"crypto": False, "gold": False, "super_risky": False}
+    assert engine_release_approved("crypto") is False
+    assert engine_release_approved("gold") is False
+    assert engine_release_approved("super_risky") is False
+    assert engine_release_approved("unknown") is False
+
+
+def test_publisher_does_not_scan_when_only_runtime_approval_is_set(monkeypatch):
+    import asyncio
+    from hamir_ai import publisher
+    monkeypatch.setattr(publisher.settings, "telegram_publish_enabled", True)
+    monkeypatch.setenv("TELEGRAM_STRATEGY_APPROVED", "true")
+    monkeypatch.setenv("TELEGRAM_GOLD_STRATEGY_APPROVED", "true")
+    async def forbidden_scan(*args, **kwargs):
+        raise AssertionError("source-controlled release hold must prevent scans")
+    monkeypatch.setattr(publisher, "_scan_market", forbidden_scan)
+    assert asyncio.run(publisher.publish_once()) == 0
