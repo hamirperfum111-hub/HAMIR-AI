@@ -1,0 +1,59 @@
+name: Hamir Sniper Super-Risky historical validation
+
+on:
+  pull_request:
+    paths:
+      - "src/hamir_ai/super_risky_strategy.py"
+      - "src/hamir_ai/telegram_bot.py"
+      - "src/hamir_ai/backtest.py"
+      - "tests/test_super_risky_strategy.py"
+      - ".github/workflows/super-risky-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/hamir_ai/super_risky_strategy.py"
+      - "src/hamir_ai/telegram_bot.py"
+      - "src/hamir_ai/backtest.py"
+      - "tests/test_super_risky_strategy.py"
+      - ".github/workflows/super-risky-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hamir-super-risky-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  historical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install runtime and test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Run read-only 60-day 5m and 90-day multi-timeframe historical validation
+        env:
+          T3_API_BASE_URL: https://apiv2.thetruetrade.io
+          T3_API_KEY: ${{ secrets.T3_API_KEY }}
+          T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
+          SCANNER_MAX_SPREAD_PCT: "0.15"
+          SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
+          HAMIR_BACKTEST_DAYS: "90"
+          HAMIR_BACKTEST_5M_RESEARCH: "true"
+          HAMIR_PAPER_DB_PATH: data/super-risky-validation.sqlite3
+        run: |
+          mkdir -p reports
+          python -m hamir_ai.backtest > reports/super-risky-validation.json
+      - name: Upload chronological validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hamir-super-risky-validation-${{ github.run_id }}
+          path: reports/super-risky-validation.json
+          if-no-files-found: warn
+          retention-days: 30
