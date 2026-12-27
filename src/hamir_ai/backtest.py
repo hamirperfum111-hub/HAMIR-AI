@@ -2056,6 +2056,12 @@ async def run_live_historical_backtest() -> dict:
             "timeframe": "5m",
             "max_holding_bars": 3,
             "one_target_one_stop": True,
+            "leverage_assumptions": {
+                "status": "HYPOTHETICAL_NOT_VENUE_VERIFIED",
+                "maintenance_margin_rate": 0.005,
+                "contract_max_leverage": 50,
+                "warning": "MMR and max leverage are scenario inputs, not verified TheTrueTrade contract/user risk tiers; margin ROI is not release evidence.",
+            },
             "metrics": super_risky_metrics(super_risky_5m_trades),
             "trades": [asdict(t) for t in super_risky_5m_trades],
         },

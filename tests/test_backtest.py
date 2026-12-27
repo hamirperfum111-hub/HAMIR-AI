@@ -1019,3 +1019,17 @@ def test_super_risky_metrics_handles_nonempty_trade_set():
     assert result["signals"] == 1
     assert result["net_underlying_expectancy_pct"] == 1.5
     assert result["underlying_metrics_status"] == "ESTIMABLE"
+
+
+def test_super_risky_report_exposes_unverified_leverage_assumptions():
+    from pathlib import Path
+
+    source = Path("src/hamir_ai/backtest.py").read_text(encoding="utf-8")
+    start = source.index('"super_risky_5m": {')
+    end = source.index('"research_5m": {', start)
+    section = source[start:end]
+
+    assert '"status": "HYPOTHETICAL_NOT_VENUE_VERIFIED"' in section
+    assert '"maintenance_margin_rate": 0.005' in section
+    assert '"contract_max_leverage": 50' in section
+    assert "not verified TheTrueTrade contract/user risk tiers" in section
