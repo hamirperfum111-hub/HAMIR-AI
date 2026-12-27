@@ -255,8 +255,7 @@ function renderCoins(){const q=(document.getElementById('coinSearch')?.value||''
 function clearCoins(){selected.clear();renderCoins()}
 function selectAllVisible(){document.querySelectorAll('.coin').forEach(b=>selected.add(b.dataset.symbol));renderCoins()}
 let panelScanBusy=false;let activePanelRequestId='';let activeScanSignals=[];let activeResultPageId='scanResult';
-async function sendAction(action,extra={}){
- if(action==='super_risky_scan'){toast('موتور سوپرریسکی هنوز پژوهشی است و سیگنال زنده صادر نمی‌کند.');return}
+async async async function sendAction(action,extra={}){
  const initData=await getTelegramInitData();if(!initData){toast('تلگرام باز است، اما اطلاعات امن Mini App دریافت نشد. از دکمه ورود به سیگنال کنار کادر پیام دوباره وارد شو.');return}
  if(action==='status'){await loadPanelData();toast('وضعیت داده‌ها و موتورهای پنل به‌روزرسانی شد.');return}
  if(action==='report'){
@@ -272,10 +271,10 @@ async function sendAction(action,extra={}){
  }
  if(panelScanBusy){toast('یک تحلیل در حال اجراست؛ پس از تکمیل نتیجه می‌توانی بلافاصله درخواست بعدی را ثبت کنی.');return}
  panelScanBusy=true;
- activeResultPageId=action==='gold_scan'?'goldResult':'scanResult';
+ activeResultPageId=action==='gold_scan'?'goldResult':action==='super_risky_scan'?'risky':'scanResult';
  try{localStorage.setItem('hamir-sniper-pending-page',activeResultPageId)}catch{}
  openPage(activeResultPageId);
- const box=document.getElementById(activeResultPageId==='goldResult'?'goldResultContent':'scanResultContent');
+ const box=document.getElementById(activeResultPageId==='goldResult'?'goldResultContent':activeResultPageId==='risky'?'riskResearchReport':'scanResultContent');
  if(box){box.innerHTML='<div class="empty"><div class="emptyico">⌁</div>'+(action==='discover'?'در حال کشف و رتبه‌بندی ارزهای بازار...':'در حال تحلیل عمیق و بررسی ستاپ‌ها...')+'</div>';}
  try{
   let response,data,lastPostError;
@@ -303,7 +302,7 @@ async function sendAction(action,extra={}){
  }finally{panelScanBusy=false;}
 }
 async function pollPanelScan(requestId,initData,pageId='scanResult'){
- const resultBoxId=pageId==='goldResult'?'goldResultContent':'scanResultContent';
+ const resultBoxId=pageId==='goldResult'?'goldResultContent':pageId==='risky'?'riskResearchReport':'scanResultContent';
  const box=document.getElementById(resultBoxId);
  let consecutiveNetworkFailures=0;
  for(let attempt=0;attempt<240;attempt++){
@@ -344,9 +343,9 @@ async function resumePendingScan(){
  if(!requestId||panelScanBusy)return;
  const initData=await getTelegramInitData();if(!initData)return;
  let pageId='scanResult';try{pageId=localStorage.getItem('hamir-sniper-pending-page')||'scanResult'}catch{}
- if(!['scanResult','goldResult'].includes(pageId))pageId='scanResult';
+ if(!['scanResult','goldResult','risky'].includes(pageId))pageId='scanResult';
  panelScanBusy=true;activePanelRequestId=requestId;activeResultPageId=pageId;openPage(pageId);
- const box=document.getElementById(pageId==='goldResult'?'goldResultContent':'scanResultContent');
+ const box=document.getElementById(pageId==='goldResult'?'goldResultContent':pageId==='risky'?'riskResearchReport':'scanResultContent');
  if(box)box.innerHTML='<div class="empty"><div class="emptyico">⌁</div>در حال بازیابی درخواست قبلی...</div>';
  try{await pollPanelScan(requestId,initData,pageId)}
  catch(error){if(box)box.innerHTML='<div class="empty">'+escapeHtml(error.message||'بازیابی درخواست ناموفق بود.')+'</div>';toast(error.message||'بازیابی درخواست ناموفق بود.')}
@@ -372,7 +371,8 @@ function parseDiscovery(summary){
  return [...line.matchAll(/([A-Z0-9]{2,24}USDT):([0-9.]+)\/(LONG|SHORT|NEUTRAL)\/([0-9]+%)/g)].map(m=>({symbol:m[1],score:Number(m[2]),direction:m[3],coverage:m[4]}));
 }
 function renderScanResult(result,pageId='scanResult'){
- const box=document.getElementById(pageId==='goldResult'?'goldResultContent':'scanResultContent');if(!box)return;
+ const box=document.getElementById(pageId==='goldResult'?'goldResultContent':pageId==='risky'?'riskResearchReport':'scanResultContent');if(!box)return;
+ if(pageId==='risky'){const rows=Array.isArray(activeScanSignals)?activeScanSignals:[];box.innerHTML=rows.length?rows.map(s=>'<div class="notice glass"><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:13px/2 Tahoma,Arial">'+escapeHtml(String(s))+'</pre></div>').join(''):'<div class="notice glass">'+escapeHtml(result.summary||'در این چرخه ستاپ ۵ دقیقه‌ای معتبر پیدا نشد.')+'</div>';loadPanelData();return;}
  const signals=(activeScanSignals||[]).map(parseScanSignal).filter(Boolean);
  if(signals.length){
   const first=signals[0];
@@ -410,8 +410,8 @@ function reanalyzeCandidate(symbol){selectCandidate(symbol)}
 function requestScan(){const symbols=[...selected];if(symbols.length===0){toast('ابتدا حداقل یک نماد را انتخاب کن.');return}sendAction('scan',{symbols:symbols.map(s=>s+'USDT')});}
 function requestSmartScan(){sendAction('discover',{mode:'smart',symbols:[]});}
 function requestGoldScan(){sendAction('gold_scan');}
-function requestRiskSignal(){toast('درخواست دریافت شد؛ اما موتور ۵ دقیقه‌ای هنوز تأیید خارج از نمونه و مجوز انتشار زنده ندارد. برای جلوگیری از سیگنال ساختگی، فعلاً فقط گزارش پژوهشی قابل اجراست.');}
-async function requestRiskScan(){openPage('risky');const box=document.getElementById('riskResearchReport');if(box)box.innerHTML='<div class="empty">در حال دریافت آخرین رکوردهای آزمایشی موتور سوپرریسکی...</div>';await loadAdminData();if(box)box.innerHTML='<div class="notice glass">گزارش پژوهشی به‌روز شد. موتور ۵ دقیقه‌ای هنوز تا تکمیل بک‌تست خارج از نمونه و تأیید ریسک مارجین، مجوز صدور سیگنال زنده ندارد.</div>';toast('گزارش مستقل سوپرریسکی به‌روزرسانی شد؛ انتشار زنده همچنان قفل ایمنی دارد.');}
+function requestRiskSignal(){sendAction('super_risky_scan');}
+async function requestRiskScan(){openPage('risky');await loadPanelData();renderRiskHistory();toast('تاریخچه و گزارش سوپرریسکی به‌روزرسانی شد.');}
 function openSupport(){if(tg?.openTelegramLink)tg.openTelegramLink('https://t.me/Hamir_Ai_signal');else toast('پشتیبانی: @Hamir_Ai_signal')}
 document.getElementById('coinSearch').addEventListener('input',renderCoins);
 document.querySelectorAll('#filters .chip').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('#filters .chip').forEach(x=>x.classList.remove('active'));b.classList.add('active');filter=b.dataset.filter;renderCoins()}));
