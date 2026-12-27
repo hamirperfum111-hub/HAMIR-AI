@@ -366,8 +366,7 @@ function parseDiscovery(summary){
  return [...line.matchAll(/([A-Z0-9]{2,24}USDT):([0-9.]+)\/(LONG|SHORT|NEUTRAL)\/([0-9]+%)/g)].map(m=>({symbol:m[1],score:Number(m[2]),direction:m[3],coverage:m[4]}));
 }
 function renderScanResult(result,pageId='scanResult'){
- const box=document.getElementById(pageId==='goldResult'?'goldResultContent':'scanResultContent');
- const box=document.getElementById('scanResultContent');if(!box)return;
+ const box=document.getElementById(pageId==='goldResult'?'goldResultContent':'scanResultContent');if(!box)return;
  const signals=(activeScanSignals||[]).map(parseScanSignal).filter(Boolean);
  if(signals.length){
   const first=signals[0];
