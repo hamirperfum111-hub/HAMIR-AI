@@ -396,3 +396,46 @@ def test_same_symbol_side_and_boundary_can_store_distinct_timeframes(tmp_path):
     rows = ledger.export_records()
     assert {row["timeframe"] for row in rows} == {"15m", "30m"}
     assert len({row["signal_id"] for row in rows}) == 2
+
+
+def test_legacy_ledger_migrates_unique_key_without_losing_records(tmp_path):
+    import sqlite3
+    from hamir_ai.paper_ledger import PaperLedger
+
+    path = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE paper_trades (
+                id INTEGER PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                side TEXT NOT NULL CHECK(side IN ('LONG','SHORT')),
+                setup_type TEXT NOT NULL,
+                signal_time INTEGER NOT NULL,
+                entry REAL NOT NULL,
+                stop REAL NOT NULL,
+                tp1 REAL NOT NULL,
+                tp2 REAL NOT NULL,
+                tp3 REAL NOT NULL,
+                status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','TP','SL','TIME')),
+                exit_time INTEGER,
+                exit_price REAL,
+                net_return_pct REAL,
+                bars_held INTEGER NOT NULL DEFAULT 0,
+                last_processed_time INTEGER NOT NULL DEFAULT 0,
+                stop_gap INTEGER NOT NULL DEFAULT 0,
+                same_bar_collision INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(symbol, side, signal_time)
+            );
+            INSERT INTO paper_trades
+                (symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,last_processed_time)
+            VALUES ('BTCUSDT','LONG','OLD_15M',1800000000,100,99,102,103,104,1799999999);
+        """)
+
+    ledger = PaperLedger(path)
+    assert ledger.export_records()[0]["timeframe"] == "15m"
+    assert ledger.record_signal(
+        symbol="BTCUSDT", side="LONG", setup_type="NEW_30M",
+        signal_time=1_800_000_000, entry=100, stop=99,
+        targets=(102, 103, 104), timeframe="30m",
+    )
+    assert len(ledger.export_records()) == 2
