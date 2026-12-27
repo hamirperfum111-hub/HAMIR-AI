@@ -28,9 +28,9 @@ def test_magic_cat_target_bands_are_directional_for_shorts():
     )
     assert targets is not None
     moves = tuple((100.0 - target) / 100.0 for target in targets)
-    assert 0.004 <= moves[0] <= 0.007
-    assert 0.006 <= moves[1] <= 0.008
-    assert 0.008 <= moves[2] <= 0.015
+    assert 0.004 - 1e-12 <= moves[0] <= 0.007 + 1e-12
+    assert 0.006 - 1e-12 <= moves[1] <= 0.008 + 1e-12
+    assert 0.008 - 1e-12 <= moves[2] <= 0.015 + 1e-12
     assert targets[0] > targets[1] > targets[2]
 
 
