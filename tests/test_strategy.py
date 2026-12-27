@@ -1,5 +1,5 @@
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import _find_liquidity_setup, _structure_targets, evaluate_hsltc
+from hamir_ai.strategy import _bounded_magic_cat_targets, _find_liquidity_setup, _structure_targets, evaluate_hsltc
 
 
 def make_candles(rows, step=900):
@@ -7,6 +7,35 @@ def make_candles(rows, step=900):
         Candle(timestamp=1_700_000_000 + i * step, open=o, high=h, low=l, close=c, volume=100)
         for i, (o, h, l, c) in enumerate(rows)
     ]
+
+
+
+def test_magic_cat_target_bands_are_unlevered_market_moves_and_ordered():
+    targets = _bounded_magic_cat_targets(
+        100.0, "LONG", (100.005, 100.0065, 100.009),
+    )
+    assert targets is not None
+    moves = tuple((target - 100.0) / 100.0 for target in targets)
+    assert 0.004 - 1e-12 <= moves[0] <= 0.007 + 1e-12
+    assert 0.006 - 1e-12 <= moves[1] <= 0.008 + 1e-12
+    assert 0.008 - 1e-12 <= moves[2] <= 0.015 + 1e-12
+    assert targets[0] < targets[1] < targets[2]
+
+
+def test_magic_cat_target_bands_are_directional_for_shorts():
+    targets = _bounded_magic_cat_targets(
+        100.0, "SHORT", (99.995, 99.9935, 99.991),
+    )
+    assert targets is not None
+    moves = tuple((100.0 - target) / 100.0 for target in targets)
+    assert 0.004 - 1e-12 <= moves[0] <= 0.007 + 1e-12
+    assert 0.006 - 1e-12 <= moves[1] <= 0.008 + 1e-12
+    assert 0.008 - 1e-12 <= moves[2] <= 0.015 + 1e-12
+    assert targets[0] > targets[1] > targets[2]
+
+
+def test_magic_cat_target_bands_fail_closed_when_ordering_is_impossible():
+    assert _bounded_magic_cat_targets(100.0, "INVALID", (100.7, 100.8, 101.5)) is None
 
 
 def test_rejects_invalid_target_order():
@@ -193,7 +222,7 @@ def test_strategy_reports_insufficient_history_reason():
     diagnostics = []
     candidate = evaluate_hsltc(make_candles(rows), [], make_candles(rows, step=3600), diagnostics=diagnostics)
     assert candidate is None
-    assert diagnostics and diagnostics[0].startswith('INSUFFICIENT_HISTORY')
+    assert diagnostics and diagnostics[0].startswith('INSUFFICIENT_PRIMARY_15M_HISTORY')
 
 def test_strategy_keeps_unvalidated_momentum_and_countertrend_branches_disabled(monkeypatch):
     import hamir_ai.strategy as strategy
@@ -235,6 +264,23 @@ def test_neutral_1h_falls_back_to_directional_30m_regime(monkeypatch):
     assert candidate.side == "LONG"
     assert candidate.timeframe == "15m"
     assert any("30m regime=long" in reason for reason in candidate.reasons)
+
+
+
+def test_short_optional_1h_and_30m_history_falls_back_to_15m(monkeypatch):
+    import hamir_ai.strategy as strategy
+    rows = [(100+i*.02, 100.2+i*.02, 99.8+i*.02, 100.05+i*.02) for i in range(230)]
+    bars15 = make_candles(rows)
+    short30 = make_candles(rows[:80], step=1800)
+    short1h = make_candles(rows[:80], step=3600)
+    monkeypatch.setattr(
+        strategy, "_directional_bias",
+        lambda bars, **kwargs: "LONG" if bars is bars15 else "NEUTRAL",
+    )
+    monkeypatch.setattr(strategy, "_find_liquidity_setup", lambda *_args, **_kwargs: None)
+    diagnostics = []
+    assert strategy.evaluate_hsltc(bars15, short30, short1h, diagnostics=diagnostics) is None
+    assert diagnostics == ["NO_VALID_LIQUIDITY_SWEEP_FVG_RETEST"]
 
 
 def test_neutral_all_timeframes_is_still_rejected(monkeypatch):

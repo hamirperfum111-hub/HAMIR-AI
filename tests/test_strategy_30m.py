@@ -17,7 +17,7 @@ def test_strategy_uses_30m_as_independent_fallback_when_15m_has_no_setup(monkeyp
     bars30 = _series(1800)
     bars1h = _series(3600)
     _add_15m_structure_break(bars15, "LONG")
-    fake_setup = _Setup("LONG", 210, 212, 106.0, 107.0, 105.5)
+    fake_setup = _Setup("LONG", 210, 212, 106.0, 107.0, 106.8)
     calls = {"n": 0}
 
     def setup_for_timeframe(candles, _atr_value):
@@ -50,7 +50,7 @@ def test_aligned_30m_setup_is_not_hidden_by_countertrend_15m_setup(monkeypatch):
     bars1h = _series(3600)
     _add_15m_structure_break(bars15, "LONG")
     short_setup = _Setup("SHORT", 210, 212, 106.0, 107.0, 107.5)
-    long_setup = _Setup("LONG", 210, 212, 106.0, 107.0, 105.5)
+    long_setup = _Setup("LONG", 210, 212, 106.0, 107.0, 106.8)
 
     def setup_for_timeframe(candles, _atr_value):
         return short_setup if candles is bars15 else long_setup
@@ -70,7 +70,7 @@ def test_30m_setup_is_used_when_15m_bos_fails(monkeypatch):
     bars30 = _series(1800)
     bars1h = _series(3600)
     _add_15m_structure_break(bars15, "LONG")
-    fake_setup = _Setup("LONG", 210, 212, 106.0, 107.0, 105.5)
+    fake_setup = _Setup("LONG", 210, 212, 106.0, 107.0, 106.8)
 
     monkeypatch.setattr(strategy, "_find_liquidity_setup", lambda candles, _atr_value: fake_setup)
     monkeypatch.setattr(

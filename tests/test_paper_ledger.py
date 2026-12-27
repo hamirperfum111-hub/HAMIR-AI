@@ -38,12 +38,15 @@ def test_stop_first_on_same_bar_and_gap_is_recorded(tmp_path):
     assert stop["max_adverse_r"] == pytest.approx(1.5)
 
 
-def test_tp_and_time_are_separate_and_time_can_be_profitable(tmp_path):
+def test_no_timeout_before_tp1_and_two_hour_window_closes_at_last_target(tmp_path):
     db = ledger(tmp_path)
     db.record_signal(symbol="ETHUSDT", side="LONG", setup_type="SWEEP_FVG",
                      signal_time=900, entry=100, stop=98, targets=(101, 102, 103))
     db.process_candles("ETHUSDT", [candle(1800,100,101.2,99.8,101.1)])
-    assert db.report()["tp"] == 1
+    row = db.export_records()[0]
+    assert row["status"] == "OPEN"
+    assert row["target_stage"] == 1
+    assert db.report()["tp"] == 0
 
     db.record_signal(symbol="SOLUSDT", side="LONG", setup_type="SWEEP_FVG",
                      signal_time=900, entry=100, stop=98, targets=(105, 106, 107))
@@ -51,8 +54,16 @@ def test_tp_and_time_are_separate_and_time_can_be_profitable(tmp_path):
             candle(3600,100.4,100.8,100.0,100.6), candle(4500,100.6,100.9,100.1,100.8)]
     db.process_candles("SOLUSDT", bars)
     report = db.report()
-    assert report["time"] == 1
-    assert report["net_positive"] >= 1
+    assert report["open"] == 2
+    assert "time" not in report
+
+    # After TP1, a full two-hour window without TP2 closes at TP1.
+    timeout_bars = [candle(1800 + i * 900, 101, 101.5, 100.5, 101.1) for i in range(1, 9)]
+    assert db.process_candles("ETHUSDT", timeout_bars) == 1
+    row = next(x for x in db.export_records() if x["symbol"] == "ETHUSDT")
+    assert row["status"] == "TP"
+    assert row["target_stage"] == 1
+    assert row["exit_price"] == 101
 
 
 def test_candles_are_not_processed_twice(tmp_path):
@@ -79,10 +90,11 @@ def test_gold_paper_trades_are_reported_separately_by_instrument(tmp_path):
                      signal_time=900, entry=2600, stop=2590, targets=(2615, 2625, 2635))
     db.process_candles("XAUUSDT", [candle(1800, 2600, 2616, 2598, 2612)])
     report = db.report()
-    assert report["tp"] == 1
-    assert report["by_symbol"]["XAUUSDT"]["tp"] == 1
+    assert report["tp"] == 0
+    assert report["open"] == 1
+    assert report["by_symbol"]["XAUUSDT"]["open"] == 1
+    assert report["by_symbol"]["XAUUSDT"]["tp"] == 0
     assert report["by_symbol"]["XAUUSDT"]["sl"] == 0
-    assert report["by_symbol"]["XAUUSDT"]["time"] == 0
 
 def test_30m_signal_does_not_replay_15m_bar_closed_before_entry(tmp_path):
     db = ledger(tmp_path)
@@ -91,16 +103,18 @@ def test_30m_signal_does_not_replay_15m_bar_closed_before_entry(tmp_path):
     db.record_signal(
         symbol="BTCUSDT", side="LONG", setup_type="SWEEP_FVG_30M",
         signal_time=1800, entry=100, stop=99, targets=(101, 102, 103),
+        timeframe="30m",
     )
     changed = db.process_candles("BTCUSDT", [
-        candle(900, 100, 100.5, 98.5, 99),  # pre-entry stop touch: must be ignored
-        candle(1800, 100, 101.2, 99.5, 101.1),  # first eligible 15m candle: TP
-    ])
+        candle(900, 100, 100.5, 98.5, 99),
+        candle(1800, 100, 101.2, 99.5, 101.1),
+    ], timeframe="30m")
     report = db.report()
-    assert changed == 1
-    assert report["open"] == 0
-    assert report["tp"] == 1
+    assert changed == 0
+    assert report["open"] == 1
+    assert report["tp"] == 0
     assert report["sl"] == 0
+    assert db.export_records()[0]["target_stage"] == 1
 
 
 def test_export_records_returns_json_safe_open_and_closed_signal_snapshots(tmp_path):
@@ -211,8 +225,8 @@ def test_d1_restore_is_idempotent_and_resumes_after_last_processed_bar(tmp_path)
         candle(2700, 100.1, 100.3, 99.9, 100.2),
         candle(3600, 100.2, 100.4, 100.0, 100.3),
     ])
-    assert changed == 1
-    assert db.report()["time"] == 1
+    assert changed == 0
+    assert db.report()["open"] == 1
 
 
 def test_d1_restore_does_not_downgrade_a_newer_local_closed_record(tmp_path):
@@ -229,7 +243,8 @@ def test_d1_restore_does_not_downgrade_a_newer_local_closed_record(tmp_path):
         "bars_held": 0, "last_processed_time": 899,
     }
     assert db.import_records([stale_d1]) == 0
-    assert db.export_records()[0]["status"] == "TP"
+    assert db.export_records()[0]["status"] == "OPEN"
+    assert db.export_records()[0]["target_stage"] == 1
 
 
 def test_forward_paper_report_keeps_scan_diagnostics(tmp_path, monkeypatch):
@@ -365,10 +380,9 @@ def test_30m_paper_trade_advances_only_on_30m_candles(tmp_path):
                low=99.9, close=100.2, volume=10)
         for i in range(4)
     ]
-    assert ledger.process_candles("BTCUSDT", bars30, timeframe="30m") == 1
+    assert ledger.process_candles("BTCUSDT", bars30, timeframe="30m") == 0
     report = ledger.report()
-    assert report["open"] == 0
-    assert report["time"] == 1
+    assert report["open"] == 1
 
 
 def test_import_legacy_30m_setup_infers_timeframe(tmp_path):
@@ -468,9 +482,9 @@ def test_restore_keeps_timeframe_suffixed_d1_30m_outcome(tmp_path):
     assert imported == 1
     row = ledger.export_records()[0]
     assert row["timeframe"] == "30m"
-    assert row["status"] == "TIME"
+    assert row["status"] == "OPEN"
     assert row["bars_held"] == 4
-    assert row["net_return_pct"] == 0.08
+    assert row["net_return_pct"] is None
 
 
 def test_super_risky_single_structural_target_is_valid_in_paper_ledger(tmp_path):
@@ -512,22 +526,81 @@ def test_import_accepts_only_m5_single_target_for_equal_target_levels(tmp_path):
     assert ledger.export_records()[0]["timeframe"] == "5m"
 
 
-def test_super_risky_paper_trade_exits_after_three_closed_5m_bars(tmp_path):
+def test_trade_has_no_timeout_before_tp1_and_closes_after_two_hours_without_tp2(tmp_path):
     from hamir_ai.exchange.models import Candle
     from hamir_ai.paper_ledger import PaperLedger
 
-    ledger = PaperLedger(tmp_path / "super-risky-time-exit.sqlite3")
+    ledger = PaperLedger(tmp_path / "staged-targets.sqlite3")
     signal_time = 1_800_000_000
     assert ledger.record_signal(
-        symbol="ETHUSDT", side="SHORT", setup_type="M5_EMA200_SWEEP_RECLAIM",
-        signal_time=signal_time, entry=100, stop=101,
-        targets=(98.5, 98.5, 98.5), timeframe="5m",
+        symbol="ETHUSDT", side="LONG", setup_type="MAGIC_CAT_15M",
+        signal_time=signal_time, entry=100, stop=98,
+        targets=(102, 104, 106), timeframe="15m",
     )
-    candles = [
-        Candle(timestamp=signal_time + i * 300, open=100, high=100.2, low=99.8, close=100, volume=10)
-        for i in range(1, 4)
+    before_tp1 = [
+        Candle(timestamp=signal_time + i * 900, open=100, high=101, low=99, close=100, volume=10)
+        for i in range(1, 13)
     ]
-    assert ledger.process_candles("ETHUSDT", candles, timeframe="5m") == 1
+    assert ledger.process_candles("ETHUSDT", before_tp1, timeframe="15m") == 0
     row = ledger.export_records()[0]
-    assert row["status"] == "TIME"
-    assert row["bars_held"] == 3
+    assert row["status"] == "OPEN"
+    assert row["target_stage"] == 0
+
+    tp1_bar = Candle(timestamp=signal_time + 13 * 900, open=100, high=102.2, low=99.5, close=101.8, volume=10)
+    assert ledger.process_candles("ETHUSDT", [tp1_bar], timeframe="15m") == 0
+    row = ledger.export_records()[0]
+    assert row["status"] == "OPEN"
+    assert row["target_stage"] == 1
+    assert row["target_stage_time"] == tp1_bar.timestamp
+
+    wait_bars = [
+        Candle(timestamp=tp1_bar.timestamp + i * 900, open=101, high=101.5, low=100.5, close=101, volume=10)
+        for i in range(1, 9)
+    ]
+    assert ledger.process_candles("ETHUSDT", wait_bars, timeframe="15m") == 1
+    row = ledger.export_records()[0]
+    assert row["status"] == "TP"
+    assert row["target_stage"] == 1
+    assert row["exit_price"] == 102
+
+
+
+def test_tp2_touch_after_two_hour_deadline_closes_at_tp1(tmp_path):
+    from hamir_ai.exchange.models import Candle
+    from hamir_ai.paper_ledger import PaperLedger
+
+    ledger = PaperLedger(tmp_path / "late-tp2.sqlite3")
+    signal_time = 1_800_000_000
+    ledger.record_signal(symbol="ETHUSDT", side="LONG", setup_type="MAGIC_CAT_15M",
+                         signal_time=signal_time, entry=100, stop=98,
+                         targets=(102, 104, 106), timeframe="15m")
+    tp1 = Candle(timestamp=signal_time + 900, open=100, high=102.2, low=99.5, close=102, volume=10)
+    assert ledger.process_candles("ETHUSDT", [tp1], timeframe="15m") == 0
+    late_tp2 = Candle(timestamp=tp1.timestamp + 7200, open=102, high=104.2, low=101.5, close=104, volume=10)
+    assert ledger.process_candles("ETHUSDT", [late_tp2], timeframe="15m") == 1
+    row = ledger.export_records()[0]
+    assert row["status"] == "TP"
+    assert row["target_stage"] == 1
+    assert row["exit_price"] == 102
+
+
+
+def test_tp2_and_tp3_progression_uses_two_hour_windows(tmp_path):
+    from hamir_ai.exchange.models import Candle
+    from hamir_ai.paper_ledger import PaperLedger
+
+    ledger = PaperLedger(tmp_path / "tp2-tp3.sqlite3")
+    signal_time = 1_800_000_000
+    ledger.record_signal(symbol="BTCUSDT", side="LONG", setup_type="MAGIC_CAT_15M",
+                         signal_time=signal_time, entry=100, stop=98,
+                         targets=(102, 104, 106), timeframe="15m")
+    bars = [
+        Candle(timestamp=signal_time + 900, open=100, high=102.1, low=99.5, close=102, volume=10),
+        Candle(timestamp=signal_time + 1800, open=102, high=104.1, low=101.5, close=104, volume=10),
+        Candle(timestamp=signal_time + 2700, open=104, high=106.1, low=103.5, close=106, volume=10),
+    ]
+    assert ledger.process_candles("BTCUSDT", bars, timeframe="15m") == 1
+    row = ledger.export_records()[0]
+    assert row["status"] == "TP"
+    assert row["target_stage"] == 3
+    assert row["exit_price"] == 106

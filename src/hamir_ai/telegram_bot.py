@@ -22,7 +22,7 @@ from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import best_executable_quotes, orderbook_is_fresh
 from hamir_ai.asset_selection import rank_contracts, rank_discovery_contracts
-from hamir_ai.strategy import evaluate_hsltc, evaluate_regime_router_research
+from hamir_ai.strategy import MAGIC_CAT_TARGET_BANDS, evaluate_hsltc, evaluate_regime_router_research
 from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m, choose_gold_entry_instruction
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
@@ -79,6 +79,22 @@ def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | No
     if risk_pct <= 0 or net_reward_pct / effective_risk_pct < 1.2:
         return None
     return entry, stop, targets
+
+
+
+def _crypto_targets_within_bands(entry: float, side: str, targets) -> bool:
+    """Check final executable target distances against configured unlevered price bands."""
+    if entry <= 0 or side not in {"LONG", "SHORT"} or len(targets) != 3:
+        return False
+    moves = [
+        (float(target) - entry) / entry if side == "LONG"
+        else (entry - float(target)) / entry
+        for target in targets
+    ]
+    return all(
+        low - 1e-12 <= move <= high + 1e-12
+        for move, (low, high) in zip(moves, MAGIC_CAT_TARGET_BANDS)
+    ) and all(a < b for a, b in zip(moves, moves[1:]))
 
 
 def _strategy_approved() -> bool:
@@ -819,6 +835,12 @@ async def _scan_market_with_http_client(
             return None
         candidate = selected_candidate or candidate
         entry, stop, targets = rebased
+        if not is_gold and not _crypto_targets_within_bands(entry, candidate.side, targets):
+            funnel["entry_rejections"] = funnel.get("entry_rejections", 0) + 1
+            rejection_counts["FINAL_EXECUTABLE_ENTRY_OUTSIDE_TARGET_BANDS"] = rejection_counts.get(
+                "FINAL_EXECUTABLE_ENTRY_OUTSIDE_TARGET_BANDS", 0
+            ) + 1
+            return None
         gold_order_type = None
         gold_spread_bps = None
         if is_gold:
@@ -901,16 +923,20 @@ async def _scan_market_with_http_client(
     if smart and signals:
         summary = "بهترین ارزِ واجد ستاپ از میان نامزدهای رتبه‌بندی‌شده (یک نتیجه؛ رتبه کشف به‌تنهایی سیگنال نیست):\n\n" + "\n\n".join(signals)
     elif not signals:
-        if funnel.get("paper_records", 0):
+        if errors:
+            summary = (
+                f"اسکن کامل و قابل نتیجه‌گیری نبود: {errors} نماد با خطای داده/تحلیل مواجه شد.\n"
+                "این چرخه به‌عنوان «بدون سیگنال» ثبت نمی‌شود؛ نمادهای خطادار باید در چرخه بعد دوباره بررسی شوند."
+            )
+        elif funnel.get("paper_records", 0):
             summary = (
                 f"اسکن {len(selected)} نماد انجام شد؛ {funnel['paper_records']} نامزد فقط در دفتر Paper ثبت شد.\n"
-                "هیچ موتور معاملاتی در این نسخه مجوز ارائه سیگنال قابل اقدام به پنل یا کانال را ندارد؛ "
-                "نامزدها تا عبور از اعتبارسنجی مستقل در حالت آزمایشی می‌مانند."
+                "نامزدها تا عبور از اعتبارسنجی مستقل در حالت آزمایشی می‌مانند و هنوز مجوز انتشار زنده ندارند."
             )
         else:
             summary = (
-                f"اسکن {len(selected)} نماد واجد شرایط انجام شد؛ در این چرخه ورود قابل دفاعی تأیید نشد.\n"
-                "پایش ادامه دارد؛ هیچ ورود کم‌اعتبار یا قیمت تعقیبی به‌عنوان سیگنال منتشر نمی‌شود."
+                f"اسکن {len(selected)} نماد واجد شرایط با داده سالم انجام شد؛ در این چرخه ستاپی که تمام شروط ساختار، ورود و هزینه را پاس کند تأیید نشد.\n"
+                "این نتیجه خطای نرم‌افزاری نیست؛ پایش در چرخه بعد ادامه می‌یابد."
             )
     else:
         summary = "نتیجه اسکن آزمایشی (بدون انتشار):\n\n" + "\n\n".join(signals)
@@ -983,7 +1009,7 @@ def _paper_report_text(report: dict) -> str:
         if item:
             avg = "—" if item["mean_net_return_pct"] is None else f"{item['mean_net_return_pct']:+.4f}%"
             gold_lines.append(
-                f"{symbol}: باز {item['open']} | TP {item['tp']} | SL {item['sl']} | TIME {item['time']} | میانگین {avg}"
+                f"{symbol}: باز {item['open']} | TP {item['tp']} | SL {item['sl']} | میانگین {avg}"
             )
     gold_section = "\n".join(gold_lines) if gold_lines else "هنوز معامله آزمایشی برای طلا ثبت نشده است."
     stop_lines = [
@@ -1007,12 +1033,12 @@ def _paper_report_text(report: dict) -> str:
         average_text = "—" if average is None else f"{average:+.4f}%"
         engine_lines.append(
             f"{label}: باز {item['open']} | TP {item['tp']} | SL {item['sl']} | "
-            f"TIME {item['time']} | بسته {item['closed']} | میانگین {average_text}"
+            f"بسته {item['closed']} | میانگین {average_text}"
         )
     engine_section = "\n".join(engine_lines) if engine_lines else "هنوز معامله‌ای برای موتورهای مستقل ثبت نشده است."
     return (
         "📊 گزارش معاملات آزمایشی Hamir Sniper\n"
-        f"باز: {report['open']} | TP: {report['tp']} | SL: {report['sl']} | TIME: {report['time']}\n"
+        f"باز: {report['open']} | TP: {report['tp']} | SL: {report['sl']}\n"
         f"خروج مثبت: {report['net_positive']} | خروج منفی: {report['net_negative']}\n"
         f"میانگین بازده خالص معاملات بسته‌شده: {mean_text}\n"
         f"گپ استاپ: {report['stop_gaps']} | برخورد هم‌زمان SL/TP: {report['same_bar_collisions']}\n"

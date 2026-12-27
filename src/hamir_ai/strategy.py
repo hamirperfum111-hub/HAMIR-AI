@@ -195,6 +195,39 @@ def _structure_targets(
 
 
 
+
+# Desired return bands are expressed as underlying market-price movement.
+# At the user's reference leverage of 10x these correspond to 4-7%, 6-8%,
+# and 8-15% gross margin ROI, before fees/funding/slippage.
+MAGIC_CAT_TARGET_BANDS = ((0.004, 0.007), (0.006, 0.008), (0.008, 0.015))
+
+
+def _bounded_magic_cat_targets(
+    entry: float, side: str, structural_targets: tuple[float, float, float],
+) -> tuple[float, float, float] | None:
+    """Clamp adaptive liquidity/R targets into the configured market-move bands."""
+    if entry <= 0 or side not in {"LONG", "SHORT"}:
+        return None
+    direction = 1.0 if side == "LONG" else -1.0
+    chosen: list[float] = []
+    previous_pct = 0.0
+    for (minimum, maximum), structural in zip(MAGIC_CAT_TARGET_BANDS, structural_targets):
+        structural_pct = direction * (float(structural) - entry) / entry
+        # Keep each target as close as possible to the market-structure/R target,
+        # while enforcing the user's minimum/maximum price-move band.
+        target_pct = min(max(structural_pct, minimum), maximum)
+        if chosen and target_pct <= previous_pct:
+            target_pct = previous_pct + 0.0001
+        if target_pct > maximum:
+            return None
+        target = entry * (1.0 + direction * target_pct)
+        if chosen and direction * (target - chosen[-1]) <= 0:
+            return None
+        chosen.append(target)
+        previous_pct = target_pct
+    return (chosen[0], chosen[1], chosen[2])
+
+
 def _momentum_breakout(
     candles: list[Candle], side: str, atr_value: float
 ) -> SignalCandidate | None:
@@ -605,15 +638,17 @@ def evaluate_hsltc(
     ):
         reject("INVALID_CANDLE_SERIES")
         return None
-    if len(candles_15m) < 220 or (candles_1h and len(candles_1h) < 200):
-        reject(f"INSUFFICIENT_HISTORY:15m={len(candles_15m)},1h={len(candles_1h)}")
+    if len(candles_15m) < 220:
+        reject(f"INSUFFICIENT_PRIMARY_15M_HISTORY:{len(candles_15m)}")
         return None
-    if candles_30m and len(candles_30m) < 220:
-        reject(f"INVALID_OR_INSUFFICIENT_30M_HISTORY:{len(candles_30m)}")
-        return None
+    # Short/missing context feeds are not fatal: use only fully formed
+    # 200-bar regimes, otherwise continue down the 30m -> 15m hierarchy.
     if candles_30m and not _prevalidated and not _valid_series(candles_30m):
-        reject(f"INVALID_OR_INSUFFICIENT_30M_HISTORY:{len(candles_30m)}")
-        return None
+        reject("INVALID_OPTIONAL_30M_CONTEXT")
+        candles_30m = []
+    if candles_1h and not _prevalidated and not _valid_series(candles_1h):
+        reject("INVALID_OPTIONAL_1H_CONTEXT")
+        candles_1h = []
 
     # Adaptive regime hierarchy: 1h first, then 30m, then 15m.
     # A neutral higher timeframe is not an automatic veto; a lower timeframe
@@ -623,7 +658,7 @@ def evaluate_hsltc(
         if len(candles_1h) >= 200 else "NEUTRAL"
     )
     bias_timeframe = "1h" if bias != "NEUTRAL" else "NEUTRAL"
-    if bias == "NEUTRAL" and candles_30m:
+    if bias == "NEUTRAL" and len(candles_30m) >= 200:
         bias = _directional_bias(candles_30m, prevalidated=_prevalidated)
         if bias != "NEUTRAL":
             bias_timeframe = "30m"
@@ -715,14 +750,18 @@ def evaluate_hsltc(
     if side == "LONG":
         stop = min(setup.sweep_extreme, last.low) - buffer
         risk = entry - stop
-        targets = _structure_targets(setup_bars, side, entry, risk)
+        structural_targets = _structure_targets(setup_bars, side, entry, risk)
     else:
         stop = max(setup.sweep_extreme, last.high) + buffer
         risk = stop - entry
-        targets = _structure_targets(setup_bars, side, entry, risk)
+        structural_targets = _structure_targets(setup_bars, side, entry, risk)
 
     if risk <= 0 or risk >= entry * 0.02:
         reject("RISK_OUTSIDE_ALLOWED_RANGE")
+        return None
+    targets = _bounded_magic_cat_targets(entry, side, structural_targets)
+    if targets is None:
+        reject("TARGET_BANDS_CANNOT_BE_ORDERED_WITH_CURRENT_STRUCTURE")
         return None
     reward_r = [abs(target - entry) / risk for target in targets]
     if reward_r[0] < 1.2 or any(b <= a for a, b in zip(reward_r, reward_r[1:])):
@@ -736,7 +775,7 @@ def evaluate_hsltc(
         f"FVG retest/reclaim; displacement threshold={min_displacement_atr:.2f} ATR; reclaim={fvg_reclaim_fraction:.2f}",
         f"{bias_timeframe} directional regime aligned with liquidity sweep setup",
         "stop placed beyond sweep extreme",
-        "targets mapped to confirmed swing liquidity with risk-multiple fallback",
+        "targets adapt to confirmed liquidity inside 0.4-0.7%, 0.6-0.8%, 0.8-1.5% unlevered price-move bands; 1.2R minimum TP1",
     )
     return SignalCandidate(
         side=side,

@@ -56,3 +56,12 @@ def test_signal_candidate_message_does_not_present_static_score_as_signal_qualit
     )
     message = _format_channel_signal(raw)
     assert "Score:" not in message
+
+
+def test_final_crypto_targets_must_remain_inside_user_price_move_bands():
+    from hamir_ai.telegram_bot import _crypto_targets_within_bands
+
+    assert _crypto_targets_within_bands(100.0, "LONG", (100.5, 100.7, 101.2))
+    assert _crypto_targets_within_bands(100.0, "SHORT", (99.5, 99.3, 98.8))
+    assert not _crypto_targets_within_bands(100.0, "LONG", (100.3, 100.7, 101.2))
+    assert not _crypto_targets_within_bands(100.0, "LONG", (100.5, 100.4, 101.2))

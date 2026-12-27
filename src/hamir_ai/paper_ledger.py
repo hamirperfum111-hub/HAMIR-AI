@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS paper_trades (
     max_favorable_r REAL NOT NULL DEFAULT 0,
     max_adverse_r REAL NOT NULL DEFAULT 0,
     stop_reason TEXT,
+    target_stage INTEGER NOT NULL DEFAULT 0,
+    target_stage_time INTEGER,
     UNIQUE(symbol, side, signal_time, timeframe)
 );
 CREATE INDEX IF NOT EXISTS idx_paper_status_symbol
@@ -69,10 +71,14 @@ class PaperLedger:
                 "max_adverse_r": "ALTER TABLE paper_trades ADD COLUMN max_adverse_r REAL NOT NULL DEFAULT 0",
                 "stop_reason": "ALTER TABLE paper_trades ADD COLUMN stop_reason TEXT",
                 "timeframe": "ALTER TABLE paper_trades ADD COLUMN timeframe TEXT NOT NULL DEFAULT '15m'",
+                "target_stage": "ALTER TABLE paper_trades ADD COLUMN target_stage INTEGER NOT NULL DEFAULT 0",
+                "target_stage_time": "ALTER TABLE paper_trades ADD COLUMN target_stage_time INTEGER",
             }
             for column, statement in migrations.items():
                 if column not in existing:
                     db.execute(statement)
+            # Reopen legacy fixed-bar time exits; the new lifecycle has no pre-TP1 timeout.
+            db.execute("UPDATE paper_trades SET status='OPEN',exit_time=NULL,exit_price=NULL,net_return_pct=NULL,target_stage=0,target_stage_time=NULL WHERE status='TIME'")
             # Recover timeframe for previously persisted candidates whose setup
             # labels already carried the explicit timeframe suffix.
             db.execute(
@@ -123,13 +129,15 @@ class PaperLedger:
                         max_favorable_r REAL NOT NULL DEFAULT 0,
                         max_adverse_r REAL NOT NULL DEFAULT 0,
                         stop_reason TEXT,
+                        target_stage INTEGER NOT NULL DEFAULT 0,
+                        target_stage_time INTEGER,
                         UNIQUE(symbol, side, signal_time, timeframe)
                     )
                 """)
                 columns = (
                     "id,symbol,side,setup_type,timeframe,signal_time,entry,stop,tp1,tp2,tp3,"
                     "status,exit_time,exit_price,net_return_pct,bars_held,last_processed_time,"
-                    "stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason"
+                    "stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason,target_stage,target_stage_time"
                 )
                 db.execute(
                     "INSERT INTO paper_trades_new (" + columns + ") SELECT " +
@@ -173,87 +181,89 @@ class PaperLedger:
                         timeframe: str = "15m", max_hold_bars: int = 4,
                         fee_bps_per_side: float = 6.0,
                         slippage_bps_per_side: float = 3.0) -> int:
-        """Advance only records on this timeframe; stop wins same-bar collisions."""
+        """Track TP1, TP2 and TP3; no timeout applies before TP1.
+
+        TP2 has two hours after TP1; TP3 has two hours after TP2.
+        If the next target is not reached in that window, close at the
+        last achieved target. Stop wins same-candle collisions.
+        """
         if timeframe not in {"5m", "15m", "30m"}:
             raise ValueError("unsupported paper timeframe")
-        if max_hold_bars < 1:
-            raise ValueError("max_hold_bars must be positive")
         updated = 0
         ordered = sorted(candles, key=lambda c: int(c.timestamp))
         with self._connect() as db:
-            rows = db.execute(
-                "SELECT * FROM paper_trades WHERE symbol=? AND timeframe=? AND status='OPEN'",
-                (symbol, timeframe),
-            ).fetchall()
-            for trade in rows:
+            rows = db.execute("SELECT * FROM paper_trades WHERE symbol=? AND timeframe=? AND status='OPEN'", (symbol, timeframe)).fetchall()
+            for row in rows:
+                trade = dict(row)
+                stage = int(trade.get("target_stage") or 0)
+                stage_time = trade.get("target_stage_time")
+                single_target = (timeframe == "5m" and str(trade["setup_type"]).upper().startswith("M5_")
+                                 and float(trade["tp1"]) == float(trade["tp2"]) == float(trade["tp3"]))
                 for bar in ordered:
                     ts = int(bar.timestamp)
-                    if ts <= trade["last_processed_time"]:
+                    if ts <= int(trade["last_processed_time"]):
                         continue
                     side = trade["side"]
-                    risk = abs(float(trade["entry"]) - float(trade["stop"]))
+                    entry, stop = float(trade["entry"]), float(trade["stop"])
+                    risk = abs(entry - stop)
                     if risk <= 0:
                         continue
                     if side == "LONG":
-                        favorable_r = (float(bar.high) - float(trade["entry"])) / risk
-                        adverse_r = (float(trade["entry"]) - float(bar.low)) / risk
+                        favorable_r = (float(bar.high) - entry) / risk
+                        adverse_r = (entry - float(bar.low)) / risk
+                        stop_hit = float(bar.low) <= stop
+                        target = float(trade[f"tp{stage + 1}"]) if stage < 3 else None
+                        target_hit = target is not None and float(bar.high) >= target
                     else:
-                        favorable_r = (float(trade["entry"]) - float(bar.low)) / risk
-                        adverse_r = (float(bar.high) - float(trade["entry"])) / risk
-                    max_favorable_r = max(float(trade["max_favorable_r"]), favorable_r, 0.0)
-                    max_adverse_r = max(float(trade["max_adverse_r"]), adverse_r, 0.0)
-                    stop_hit = bar.low <= trade["stop"] if side == "LONG" else bar.high >= trade["stop"]
-                    target_hit = bar.high >= trade["tp1"] if side == "LONG" else bar.low <= trade["tp1"]
+                        favorable_r = (entry - float(bar.low)) / risk
+                        adverse_r = (float(bar.high) - entry) / risk
+                        stop_hit = float(bar.high) >= stop
+                        target = float(trade[f"tp{stage + 1}"]) if stage < 3 else None
+                        target_hit = target is not None and float(bar.low) <= target
+                    mfe = max(float(trade.get("max_favorable_r") or 0), favorable_r, 0.0)
+                    mae = max(float(trade.get("max_adverse_r") or 0), adverse_r, 0.0)
+                    bars_held = int(trade["bars_held"]) + 1
                     status = None
                     exit_price = None
                     gap = False
                     collision = bool(stop_hit and target_hit)
                     if stop_hit:
-                        gap = bar.open < trade["stop"] if side == "LONG" else bar.open > trade["stop"]
-                        exit_price = min(trade["stop"], bar.open) if side == "LONG" else max(trade["stop"], bar.open)
+                        gap = float(bar.open) < stop if side == "LONG" else float(bar.open) > stop
+                        exit_price = min(stop, float(bar.open)) if side == "LONG" else max(stop, float(bar.open))
                         status = "SL"
+                    elif not single_target and stage in (1, 2) and stage_time is not None and ts - int(stage_time) >= 7200:
+                        # The next target must be reached within its own two-hour window.
+                        # A late touch is not allowed to overwrite the already-earned stage.
+                        status, exit_price = "TP", float(trade[f"tp{stage}"])
                     elif target_hit:
-                        exit_price, status = trade["tp1"], "TP"
-                    bars_held = trade["bars_held"] + 1
-                    hold_limit = (
-                        3 if timeframe == "5m" and str(trade["setup_type"]).upper().startswith("M5_")
-                        else max_hold_bars
-                    )
-                    if status is None and bars_held >= hold_limit:
-                        exit_price, status = bar.close, "TIME"
+                        if single_target:
+                            stage, stage_time = 1, ts
+                            status, exit_price = "TP", float(trade["tp1"])
+                        else:
+                            stage += 1
+                            stage_time = ts
+                            if stage == 3:
+                                status, exit_price = "TP", float(trade["tp3"])
                     if status is None:
-                        db.execute(
-                            """UPDATE paper_trades SET bars_held=?,last_processed_time=?,
-                            max_favorable_r=?,max_adverse_r=? WHERE id=?""",
-                            (bars_held, ts, max_favorable_r, max_adverse_r, trade["id"]),
-                        )
-                        trade = dict(trade)
-                        trade["bars_held"] = bars_held
-                        trade["last_processed_time"] = ts
-                        trade["max_favorable_r"] = max_favorable_r
-                        trade["max_adverse_r"] = max_adverse_r
+                        db.execute("""UPDATE paper_trades SET bars_held=?,last_processed_time=?,
+                            max_favorable_r=?,max_adverse_r=?,target_stage=?,target_stage_time=? WHERE id=?""",
+                            (bars_held, ts, mfe, mae, stage, stage_time, trade["id"]))
+                        trade.update(bars_held=bars_held, last_processed_time=ts,
+                                     max_favorable_r=mfe, max_adverse_r=mae,
+                                     target_stage=stage, target_stage_time=stage_time)
                         continue
                     direction = 1 if side == "LONG" else -1
-                    fill = exit_price * (1 - slippage_bps_per_side / 10000 if side == "LONG"
-                                         else 1 + slippage_bps_per_side / 10000)
-                    net = direction * (fill - trade["entry"]) / trade["entry"] * 100
-                    net -= 2 * fee_bps_per_side / 100
-                    mfe_r = max_favorable_r
-                    stop_reason = (
-                        "STOP_GAP" if gap else
-                        "SAME_BAR_AMBIGUITY" if collision else
-                        "IMMEDIATE_ADVERSE_INVALIDATION" if status == "SL" and bars_held <= 1 and mfe_r < 0.25 else
-                        "FAVORABLE_THEN_REVERSAL" if status == "SL" and mfe_r >= 0.5 else
-                        "NO_FOLLOW_THROUGH" if status == "SL" else None
-                    )
-                    db.execute(
-                        """UPDATE paper_trades SET status=?,exit_time=?,exit_price=?,
-                        net_return_pct=?,bars_held=?,last_processed_time=?,stop_gap=?,
-                        same_bar_collision=?,max_favorable_r=?,max_adverse_r=?,stop_reason=?
-                        WHERE id=?""",
-                        (status, ts, exit_price, net, bars_held, ts, int(gap),
-                         int(collision), max_favorable_r, max_adverse_r, stop_reason, trade["id"]),
-                    )
+                    fill = exit_price * (1 - slippage_bps_per_side / 10000 if side == "LONG" else 1 + slippage_bps_per_side / 10000)
+                    net = direction * (fill - entry) / entry * 100 - 2 * fee_bps_per_side / 100
+                    stop_reason = ("STOP_GAP" if gap else "SAME_BAR_AMBIGUITY" if collision else
+                        "IMMEDIATE_ADVERSE_INVALIDATION" if status == "SL" and bars_held <= 1 and mfe < 0.25 else
+                        "FAVORABLE_THEN_REVERSAL" if status == "SL" and mfe >= 0.5 else
+                        "NO_FOLLOW_THROUGH" if status == "SL" else None)
+                    db.execute("""UPDATE paper_trades SET status=?,exit_time=?,exit_price=?,net_return_pct=?,
+                        bars_held=?,last_processed_time=?,stop_gap=?,same_bar_collision=?,max_favorable_r=?,
+                        max_adverse_r=?,stop_reason=?,target_stage=?,target_stage_time=? WHERE id=?""",
+                        (status, ts, exit_price, net, bars_held, ts, int(gap), int(collision),
+                         mfe, mae, stop_reason, stage, stage_time, trade["id"]))
                     updated += 1
                     break
         return updated
@@ -267,7 +277,7 @@ class PaperLedger:
                 """SELECT id, symbol, side, setup_type, timeframe, signal_time, entry, stop,
                    tp1, tp2, tp3, status, exit_time, exit_price, net_return_pct,
                    bars_held, last_processed_time, stop_gap, same_bar_collision, max_favorable_r,
-                   max_adverse_r, stop_reason
+                   max_adverse_r, stop_reason,target_stage,target_stage_time
                    FROM paper_trades ORDER BY signal_time DESC LIMIT ?""",
                 (limit,),
             ).fetchall()
@@ -294,6 +304,8 @@ class PaperLedger:
                 "max_favorable_r": float(row["max_favorable_r"]),
                 "max_adverse_r": float(row["max_adverse_r"]),
                 "stop_reason": row["stop_reason"],
+                "target_stage": int(row["target_stage"] or 0),
+                "target_stage_time": int(row["target_stage_time"]) if row["target_stage_time"] is not None else None,
             }
             for row in rows
         ]
@@ -324,6 +336,9 @@ class PaperLedger:
                     stop = float(item["stop"])
                     targets = (float(item["tp1"]), float(item["tp2"]), float(item["tp3"]))
                     status = str(item["status"]).upper()
+                    target_stage = max(0, min(3, int(item.get("target_stage") or 0)))
+                    target_stage_time = item.get("target_stage_time")
+                    target_stage_time = int(target_stage_time) if target_stage_time is not None else None
                     bars_held = max(0, int(item.get("bars_held") or 0))
                     last_processed_time = int(item.get("last_processed_time") or 0)
                     exit_time = item.get("exit_time")
@@ -344,11 +359,14 @@ class PaperLedger:
                         continue
                     if net_return is not None and not math.isfinite(net_return):
                         continue
+                    if status == "TIME":
+                        status, exit_time, exit_price, net_return = "OPEN", None, None, None
+                        target_stage, target_stage_time = 0, None
                     if exit_price is not None and not math.isfinite(exit_price):
                         continue
                     if not symbol or len(symbol) > 32 or side not in {"LONG", "SHORT"}:
                         continue
-                    if status not in {"OPEN", "TP", "SL", "TIME"} or signal_time <= 0:
+                    if status not in {"OPEN", "TP", "SL"} or signal_time <= 0:
                         continue
                     if entry <= 0 or stop <= 0:
                         continue
@@ -381,8 +399,8 @@ class PaperLedger:
                     """INSERT INTO paper_trades
                     (symbol,side,setup_type,timeframe,signal_time,entry,stop,tp1,tp2,tp3,status,
                      exit_time,exit_price,net_return_pct,bars_held,last_processed_time,
-                     stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                     stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason,target_stage,target_stage_time)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(symbol,side,signal_time,timeframe) DO UPDATE SET
                       setup_type=excluded.setup_type, timeframe=excluded.timeframe,
                       entry=excluded.entry, stop=excluded.stop,
@@ -392,12 +410,13 @@ class PaperLedger:
                       bars_held=excluded.bars_held, last_processed_time=excluded.last_processed_time,
                       stop_gap=excluded.stop_gap, same_bar_collision=excluded.same_bar_collision,
                       max_favorable_r=excluded.max_favorable_r, max_adverse_r=excluded.max_adverse_r,
-                      stop_reason=excluded.stop_reason
+                      stop_reason=excluded.stop_reason,target_stage=excluded.target_stage,
+                      target_stage_time=excluded.target_stage_time
                     WHERE excluded.last_processed_time > paper_trades.last_processed_time
                        OR (excluded.status != 'OPEN' AND paper_trades.status = 'OPEN')""",
                     (symbol, side, setup_type, timeframe, signal_time, entry, stop, *targets, status,
                      exit_time, exit_price, net_return, bars_held, last_processed_time,
-                     stop_gap, collision, max_favorable_r, max_adverse_r, stop_reason),
+                     stop_gap, collision, max_favorable_r, max_adverse_r, stop_reason,target_stage,target_stage_time),
                 )
                 imported += int(cur.rowcount == 1)
         return imported
@@ -428,7 +447,6 @@ class PaperLedger:
                    SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open,
                    SUM(CASE WHEN status='TP' THEN 1 ELSE 0 END) AS tp,
                    SUM(CASE WHEN status='SL' THEN 1 ELSE 0 END) AS sl,
-                   SUM(CASE WHEN status='TIME' THEN 1 ELSE 0 END) AS time,
                    COUNT(CASE WHEN status!='OPEN' THEN 1 END) AS closed,
                    AVG(CASE WHEN status!='OPEN' THEN net_return_pct END) AS mean_net_return_pct
                    FROM paper_trades GROUP BY symbol ORDER BY symbol"""
@@ -438,7 +456,6 @@ class PaperLedger:
                    SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open,
                    SUM(CASE WHEN status='TP' THEN 1 ELSE 0 END) AS tp,
                    SUM(CASE WHEN status='SL' THEN 1 ELSE 0 END) AS sl,
-                   SUM(CASE WHEN status='TIME' THEN 1 ELSE 0 END) AS time,
                    COUNT(CASE WHEN status!='OPEN' THEN 1 END) AS closed,
                    AVG(CASE WHEN status!='OPEN' THEN net_return_pct END) AS mean_net_return_pct
                    FROM paper_trades GROUP BY setup_type ORDER BY setup_type"""
@@ -446,7 +463,7 @@ class PaperLedger:
         by_symbol = {
             row["symbol"]: {
                 "open": int(row["open"] or 0), "tp": int(row["tp"] or 0),
-                "sl": int(row["sl"] or 0), "time": int(row["time"] or 0),
+                "sl": int(row["sl"] or 0),
                 "closed": int(row["closed"] or 0),
                 "mean_net_return_pct": round(float(row["mean_net_return_pct"]), 4)
                 if row["mean_net_return_pct"] is not None else None,
@@ -463,18 +480,18 @@ class PaperLedger:
                 else "live"
             )
             bucket = by_strategy.setdefault(engine, {
-                "open": 0, "tp": 0, "sl": 0, "time": 0, "closed": 0,
+                "open": 0, "tp": 0, "sl": 0, "closed": 0,
                 "mean_net_return_pct": None, "setup_types": {},
                 "_returns_sum": 0.0, "_returns_count": 0,
             })
-            for key in ("open", "tp", "sl", "time", "closed"):
+            for key in ("open", "tp", "sl", "closed"):
                 bucket[key] += int(row[key] or 0)
             if row["mean_net_return_pct"] is not None and row["closed"]:
                 bucket["_returns_sum"] += float(row["mean_net_return_pct"]) * int(row["closed"])
                 bucket["_returns_count"] += int(row["closed"])
             bucket["setup_types"][str(row["setup_type"])] = {
                 "open": int(row["open"] or 0), "tp": int(row["tp"] or 0),
-                "sl": int(row["sl"] or 0), "time": int(row["time"] or 0),
+                "sl": int(row["sl"] or 0),
                 "closed": int(row["closed"] or 0),
             }
         for bucket in by_strategy.values():
@@ -486,7 +503,7 @@ class PaperLedger:
             del bucket["_returns_count"]
         return {
             "open": totals.get("OPEN", 0), "tp": totals.get("TP", 0),
-            "sl": totals.get("SL", 0), "time": totals.get("TIME", 0),
+            "sl": totals.get("SL", 0),
             "closed": len(returns),
             "net_positive": sum(x > 0 for x in returns),
             "net_negative": sum(x < 0 for x in returns),
