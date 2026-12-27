@@ -201,6 +201,12 @@ def _history_features(
             trend_persistence = 0.0
         if closes[0] > 0:
             return_6h = closes[-1] / closes[0] - 1.0
+    elif candles_15m and len(candles_15m) >= 25:
+        # Preserve the six-hour cross-sectional feature when the 1h feed is
+        # unavailable: 24 fully closed 15m bars cover the same horizon.
+        first, last = float(candles_15m[-25].close), float(candles_15m[-1].close)
+        if first > 0:
+            return_6h = last / first - 1.0
 
     if candles_15m and len(candles_15m) >= 20:
         recent = candles_15m[-20:]

@@ -194,3 +194,22 @@ def test_discovery_rank_keeps_flat_history_direction_neutral():
 
     assert ranked[0].direction == "NEUTRAL"
     assert ranked[0].coverage == 1.0
+
+
+def test_discovery_uses_six_hour_15m_return_when_one_hour_context_is_missing():
+    from hamir_ai.asset_selection import rank_discovery_contracts
+
+    rising = Contract(ticker_id="RISING", last_price=110, bid=109.99, ask=110.01,
+                      target_volume=1000)
+    falling = Contract(ticker_id="FALLING", last_price=90, bid=89.99, ask=90.01,
+                       target_volume=1000)
+    histories = {
+        "RISING": (_trend_candles(100, 0.5, 30, 900), None),
+        "FALLING": (_trend_candles(100, -0.5, 30, 900), None),
+    }
+    ranked = rank_discovery_contracts([rising, falling], histories)
+    by_symbol = {item.contract.market_symbol: item for item in ranked}
+    assert by_symbol["RISING"].direction == "LONG"
+    assert by_symbol["FALLING"].direction == "SHORT"
+    assert by_symbol["RISING"].coverage < 1.0
+    assert by_symbol["RISING"].components["trend_persistence"] is None
