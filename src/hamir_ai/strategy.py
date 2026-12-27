@@ -522,10 +522,6 @@ def evaluate_range_edge_rejection_research(
     if risk <= 0 or risk >= entry * 0.02:
         reject("RANGE_REJECTION_RISK_OUTSIDE_ALLOWED_RANGE")
         return None
-    targets = _bounded_magic_cat_targets(entry, side, structural_targets)
-    if targets is None:
-        reject("TARGET_BANDS_CANNOT_BE_ORDERED_WITH_CURRENT_STRUCTURE")
-        return None
     reward_r = [abs(target - entry) / risk for target in targets]
     if (side == "LONG" and not entry < targets[0] < targets[1] < targets[2]) or (
         side == "SHORT" and not entry > targets[0] > targets[1] > targets[2]
@@ -761,6 +757,10 @@ def evaluate_hsltc(
 
     if risk <= 0 or risk >= entry * 0.02:
         reject("RISK_OUTSIDE_ALLOWED_RANGE")
+        return None
+    targets = _bounded_magic_cat_targets(entry, side, structural_targets)
+    if targets is None:
+        reject("TARGET_BANDS_CANNOT_BE_ORDERED_WITH_CURRENT_STRUCTURE")
         return None
     reward_r = [abs(target - entry) / risk for target in targets]
     if reward_r[0] < 1.2 or any(b <= a for a, b in zip(reward_r, reward_r[1:])):
