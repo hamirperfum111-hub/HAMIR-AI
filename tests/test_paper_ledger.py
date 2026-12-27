@@ -307,3 +307,12 @@ def test_paper_report_text_separates_magic_cat_gold_risky_and_shadow_engines(tmp
     assert "طلا:" in report_text
     assert "سوپرریسکی" in report_text
     assert "موتور جایگزین پژوهشی" in report_text
+
+
+def test_push_scans_restore_and_persist_forward_paper_ledger():
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/hamir-scan.yml").read_text(encoding="utf-8")
+    assert "if: github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'" in workflow
+    assert "if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.request_id == ''))" in workflow
+    assert "if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')" in workflow
