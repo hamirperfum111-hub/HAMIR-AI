@@ -1281,7 +1281,7 @@ async def _scan_super_risky_market(selected_symbols: list[str] | None = None) ->
                 if net_rr < 1.0:
                     reject("NET_RR_BELOW_1R_AFTER_SPREAD_AND_COSTS")
                     return None
-                signal_time = int(candles[-1].timestamp)
+                signal_time = int(candles[-1].timestamp) + 300
                 inserted = ledger.record_signal(
                     symbol=contract.market_symbol,
                     side=candidate.side,
@@ -1297,12 +1297,13 @@ async def _scan_super_risky_market(selected_symbols: list[str] | None = None) ->
                     return None
                 leverage = f"\nاهرم محاسباتی محافظه‌کارانه: {candidate.leverage}x" if candidate.leverage else "\nاهرم: اعلام نمی‌شود؛ داده معتبر MMR/حداکثر اهرم کافی نیست."
                 return (
-                    f"🧪 سوپرریسکی | فقط آزمایشی و بدون معامله واقعی\n"
                     f"{contract.market_symbol} | {candidate.side}\n"
-                    f"تایم‌فریم: 5m\nورود اجرایی بررسی‌شده: {entry:.10g}\n"
-                    f"حد ضرر: {stop:.10g}\nهدف ساختاری: {target:.10g}\n"
-                    f"ستاپ: {candidate.setup_type}\n"
-                    f"نسبت سود به ریسک خالص: {net_rr:.2f}R"
+                    f"Entry (order book): {entry:.10g}\n"
+                    f"SL: {stop:.10g}\n"
+                    f"TP1/2/3: {target:.10g} / {target:.10g} / {target:.10g}\n"
+                    f"Setup: {candidate.setup_type} | TF: 5m\n"
+                    f"Signal candle: {_signal_candle_label(signal_time)}\n"
+                    f"Net RR after spread and costs: {net_rr:.2f}R\n"
                     f"{leverage}\nشناسه: {contract.market_symbol}:{candidate.side}:{signal_time}:5m"
                 )
             except Exception as exc:
