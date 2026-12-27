@@ -336,7 +336,17 @@ async def _scan_market(
 
     async def enrich(contract):
         async with semaphore:
-            book = await client.get_orderbook(contract.mar    valid = []
+            book = await client.get_orderbook(contract.market_symbol)
+        bid, ask = best_executable_quotes(book)
+        pressure = orderbook_pressure(book, depth=5, now=time.time(), max_age_seconds=15)
+        return contract.model_copy(update={
+            "bid": bid,
+            "ask": ask,
+            "book_imbalance_5": pressure.imbalance_5,
+            "microprice_delta_bps": pressure.microprice_delta_bps,
+        })
+
+    valid = []
     enrichment_failures = []
     enriched_symbols = {contract.market_symbol for contract in liquid}
 
