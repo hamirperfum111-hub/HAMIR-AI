@@ -427,12 +427,18 @@ def test_legacy_ledger_migrates_unique_key_without_losing_records(tmp_path):
                 UNIQUE(symbol, side, signal_time)
             );
             INSERT INTO paper_trades
-                (symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,last_processed_time)
-            VALUES ('BTCUSDT','LONG','OLD_15M',1800000000,100,99,102,103,104,1799999999);
+                (symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,
+                 exit_time,exit_price,net_return_pct,bars_held,last_processed_time)
+            VALUES ('BTCUSDT','LONG','OLD_30M',1800000000,100,99,102,103,104,
+                    'TIME',1800007200,99.5,-0.5,4,1800006300);
         """)
 
     ledger = PaperLedger(path)
-    assert ledger.export_records()[0]["timeframe"] == "15m"
+    legacy = ledger.export_records()[0]
+    assert legacy["timeframe"] == "30m"
+    assert legacy["status"] == "OPEN"
+    assert legacy["bars_held"] == 0
+    assert legacy["net_return_pct"] is None
     assert ledger.record_signal(
         symbol="BTCUSDT", side="LONG", setup_type="NEW_30M",
         signal_time=1_800_000_000, entry=100, stop=99,
