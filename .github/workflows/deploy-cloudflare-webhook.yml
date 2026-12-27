@@ -93,12 +93,42 @@ jobs:
           print("D1 paper ledger resume columns verified and migration version 3 recorded.")
           PY
 
-      - name: Apply panel scan command migration
+      - name: Apply panel scan command migration once
         working-directory: cloudflare
         env:
           CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler d1 execute hamir-sniper-updates-eu --remote --file=./migrations/0004_super_risky_scan_command.sql
+        run: |
+          python - <<'PY'
+          import json
+          import subprocess
+
+          query = [
+              "npx", "wrangler", "d1", "execute", "hamir-sniper-updates-eu",
+              "--remote", "--json", "--command",
+              "SELECT version FROM schema_migrations WHERE version=4",
+          ]
+          result = subprocess.run(query, check=True, capture_output=True, text=True)
+          payload = json.loads(result.stdout)
+
+          def contains_v4(value):
+              if isinstance(value, dict):
+                  if value.get("version") == 4:
+                      return True
+                  return any(contains_v4(child) for child in value.values())
+              if isinstance(value, list):
+                  return any(contains_v4(child) for child in value)
+              return False
+
+          if contains_v4(payload):
+              print("D1 panel scan command migration version 4 already applied.")
+          else:
+              subprocess.run([
+                  "npx", "wrangler", "d1", "execute", "hamir-sniper-updates-eu",
+                  "--remote", "--file=./migrations/0004_super_risky_scan_command.sql",
+              ], check=True)
+              print("D1 panel scan command migration version 4 applied.")
+          PY
 
       - name: Deploy Worker
         working-directory: cloudflare
