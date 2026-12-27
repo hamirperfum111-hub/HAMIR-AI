@@ -241,7 +241,11 @@ def test_forward_paper_report_keeps_scan_diagnostics(tmp_path, monkeypatch):
     async def fake_scan():
         return ["BTCUSDT | LONG"], "نمادهای بررسی‌شده: 50 | دلایل اصلی رد سیگنال: NO_SWEEP=50"
 
+    async def fake_risky_scan():
+        return [], "Super-Risky research cycle completed"
+
     monkeypatch.setattr(paper_monitor, "_scan_market", fake_scan)
+    monkeypatch.setattr(paper_monitor, "_scan_super_risky_market", fake_risky_scan)
     monkeypatch.setenv("HAMIR_PAPER_DB_PATH", str(tmp_path / "paper.sqlite3"))
     monkeypatch.chdir(tmp_path)
 
