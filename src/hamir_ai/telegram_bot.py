@@ -1224,6 +1224,8 @@ async def _scan_super_risky_market(selected_symbols: list[str] | None = None) ->
                 )
                 candles = client.closed_candles(raw, "5", now)
                 client.validate_candle_series(candles, "5", minimum=220)
+                # Advance already-open 5m paper positions before looking for a new setup.
+                ledger.process_candles(contract.market_symbol, candles, timeframe="5m", max_hold_bars=3)
                 candidate = evaluate_super_risky_5m(
                     candles,
                     asof_timestamp=now,
@@ -1258,6 +1260,10 @@ async def _scan_super_risky_market(selected_symbols: list[str] | None = None) ->
                     reject("INVALID_EXECUTABLE_LEVELS")
                     return None
                 midpoint = (ask + bid) / 2
+                live_spread_pct = (ask - bid) / midpoint * 100
+                if live_spread_pct > settings.scanner_max_spread_pct:
+                    reject("LIVE_SPREAD_ABOVE_CONFIGURED_LIMIT")
+                    return None
                 friction = (ask - bid) / midpoint + 10.0 / 10000
                 net_rr = (reward / entry - friction) / (risk / entry + friction)
                 if net_rr < 1.0:
