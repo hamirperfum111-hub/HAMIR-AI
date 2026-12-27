@@ -195,6 +195,40 @@ def _structure_targets(
 
 
 
+
+# Desired return bands are expressed as underlying market-price movement.
+# At the user's reference leverage of 10x these correspond to 4-7%, 6-8%,
+# and 8-15% gross margin ROI, before fees/funding/slippage.
+MAGIC_CAT_TARGET_BANDS = ((0.004, 0.007), (0.006, 0.008), (0.008, 0.015))
+
+
+def _bounded_magic_cat_targets(
+    entry: float, side: str, structural_targets: tuple[float, float, float],
+) -> tuple[float, float, float] | None:
+    """Keep adaptive liquidity targets inside the configured market-move bands."""
+    if entry <= 0 or side not in {"LONG", "SHORT"}:
+        return None
+    direction = 1.0 if side == "LONG" else -1.0
+    chosen: list[float] = []
+    for (minimum, maximum), structural in zip(MAGIC_CAT_TARGET_BANDS, structural_targets):
+        structural_pct = direction * (float(structural) - entry) / entry
+        # Prefer an actual swing/liquidity level when it lies in this target band.
+        if minimum <= structural_pct <= maximum and (
+            not chosen or direction * (float(structural) - chosen[-1]) > 0
+        ):
+            target = float(structural)
+        else:
+            floor_pct = minimum if not chosen else max(minimum, direction * (chosen[-1] - entry) / entry + 0.0001)
+            if floor_pct > maximum:
+                return None
+            # Use the far edge only when structure does not provide a valid level.
+            target = entry * (1.0 + direction * maximum)
+        if chosen and direction * (target - chosen[-1]) <= 0:
+            return None
+        chosen.append(target)
+    return (chosen[0], chosen[1], chosen[2])
+
+
 def _momentum_breakout(
     candles: list[Candle], side: str, atr_value: float
 ) -> SignalCandidate | None:
@@ -488,6 +522,10 @@ def evaluate_range_edge_rejection_research(
     if risk <= 0 or risk >= entry * 0.02:
         reject("RANGE_REJECTION_RISK_OUTSIDE_ALLOWED_RANGE")
         return None
+    targets = _bounded_magic_cat_targets(entry, side, structural_targets)
+    if targets is None:
+        reject("TARGET_BANDS_CANNOT_BE_ORDERED_WITH_CURRENT_STRUCTURE")
+        return None
     reward_r = [abs(target - entry) / risk for target in targets]
     if (side == "LONG" and not entry < targets[0] < targets[1] < targets[2]) or (
         side == "SHORT" and not entry > targets[0] > targets[1] > targets[2]
@@ -715,11 +753,11 @@ def evaluate_hsltc(
     if side == "LONG":
         stop = min(setup.sweep_extreme, last.low) - buffer
         risk = entry - stop
-        targets = _structure_targets(setup_bars, side, entry, risk)
+        structural_targets = _structure_targets(setup_bars, side, entry, risk)
     else:
         stop = max(setup.sweep_extreme, last.high) + buffer
         risk = stop - entry
-        targets = _structure_targets(setup_bars, side, entry, risk)
+        structural_targets = _structure_targets(setup_bars, side, entry, risk)
 
     if risk <= 0 or risk >= entry * 0.02:
         reject("RISK_OUTSIDE_ALLOWED_RANGE")
