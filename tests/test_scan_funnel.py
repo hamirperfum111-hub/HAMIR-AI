@@ -187,3 +187,14 @@ def test_gold_scan_uses_short_context_validation_not_crypto_ema200_requirement()
 
     source = Path("src/hamir_ai/telegram_bot.py").read_text(encoding="utf-8")
     assert 'hourly_minimum = 3 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 200' in source
+
+
+def test_paper_entry_boundary_uses_candidate_timeframe():
+    from types import SimpleNamespace
+    from hamir_ai.exchange.models import Candle
+    from hamir_ai.telegram_bot import _candidate_entry_boundary
+
+    c15 = [Candle(timestamp=1_800_000_000, open=1, high=2, low=1, close=2, volume=1)]
+    c30 = [Candle(timestamp=1_800_001_800, open=1, high=2, low=1, close=2, volume=1)]
+    assert _candidate_entry_boundary(SimpleNamespace(timeframe="15m"), c15, c30) == 1_800_000_900
+    assert _candidate_entry_boundary(SimpleNamespace(timeframe="30m"), c15, c30) == 1_800_003_600

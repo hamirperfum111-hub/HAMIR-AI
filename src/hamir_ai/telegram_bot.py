@@ -195,11 +195,20 @@ def normalize_requested_symbols(symbols: list[str] | None) -> set[str] | None:
     return normalized
 
 
-def _paper_entry_boundary(candles_15m) -> int:
-    """Return the close time of the latest 15m candle used for the live decision."""
-    if not candles_15m:
-        raise ValueError("a closed 15m candle is required for a paper entry boundary")
-    return int(candles_15m[-1].timestamp) + 900
+def _paper_entry_boundary(candles, interval_seconds: int = 900) -> int:
+    """Return the close boundary for the last closed candle at its own timeframe."""
+    if not candles or interval_seconds not in {900, 1800, 300}:
+        raise ValueError("a valid closed candle series and timeframe are required")
+    return int(candles[-1].timestamp) + interval_seconds
+
+
+def _candidate_entry_boundary(candidate, candles_15m, candles_30m) -> int:
+    """Anchor signal freshness and paper outcomes to the candidate's timeframe."""
+    if candidate.timeframe == "30m":
+        return _paper_entry_boundary(candles_30m, 1800)
+    if candidate.timeframe == "5m":
+        raise ValueError("5m candidates use the dedicated Super-Risky paper monitor")
+    return _paper_entry_boundary(candles_15m, 900)
 
 
 MAX_DECISION_CANDLE_AGE_SECONDS = 20 * 60
@@ -210,7 +219,7 @@ def _decision_candle_is_fresh(candles_15m, now: int,
     """Reject delayed scans whose latest closed 15m decision candle is stale."""
     if max_age_seconds < 0:
         raise ValueError("max decision age cannot be negative")
-    boundary = _paper_entry_boundary(candles_15m)
+    boundary = _paper_entry_boundary(candles_15m, 900)
     age = int(now) - boundary
     return 0 <= age <= max_age_seconds
 
@@ -737,8 +746,8 @@ async def _scan_market(
                         shadow_entry, shadow_stop, shadow_targets = shadow_levels
                         inserted = ledger.record_signal(
                             symbol=contract.market_symbol, side=shadow_candidate.side,
-                            setup_type=f"GOLD_SHADOW_{shadow_candidate.setup_type}",
-                            signal_time=_paper_entry_boundary(c15), entry=shadow_entry,
+                            setup_type=f"GOLD_SHADOW_{shadow_candidate.setup_type}_{shadow_candidate.timeframe.upper()}",
+                            signal_time=_candidate_entry_boundary(shadow_candidate, c15, c30), entry=shadow_entry,
                             stop=shadow_stop, targets=shadow_targets,
                         )
                         if inserted:
@@ -790,8 +799,8 @@ async def _scan_market(
                         inserted = ledger.record_signal(
                             symbol=contract.market_symbol,
                             side=shadow_candidate.side,
-                            setup_type=f"MAGIC_CAT_SHADOW_{shadow_candidate.setup_type}",
-                            signal_time=_paper_entry_boundary(c15),
+                            setup_type=f"MAGIC_CAT_SHADOW_{shadow_candidate.setup_type}_{shadow_candidate.timeframe.upper()}",
+                            signal_time=_candidate_entry_boundary(shadow_candidate, c15, c30),
                             entry=shadow_entry,
                             stop=shadow_stop,
                             targets=shadow_targets,
@@ -869,12 +878,18 @@ async def _scan_market(
                 return None
         # Anchor paper evaluation after the latest closed 15m candle used by
         # the live decision, even when the underlying setup is 30m.
-        paper_entry_time = _paper_entry_boundary(c15)
+        paper_entry_time = _candidate_entry_boundary(candidate, c15, c30)
+        candidate_max_age = 20 * 60 if candidate.timeframe == "15m" else 35 * 60
+        candidate_age = int(now) - paper_entry_time
+        if not 0 <= candidate_age <= candidate_max_age:
+            funnel["stale_candles"] = funnel.get("stale_candles", 0) + 1
+            rejection_counts["STALE_CANDIDATE_TIMEFRAME_CANDLE"] = rejection_counts.get("STALE_CANDIDATE_TIMEFRAME_CANDLE", 0) + 1
+            return None
         signal_candle_time = _signal_candle_label(paper_entry_time)
         inserted = ledger.record_signal(
             symbol=contract.market_symbol,
             side=candidate.side,
-            setup_type=(f"{candidate.setup_type}_{gold_order_type}" if is_gold else candidate.setup_type),
+            setup_type=(f"{candidate.setup_type}_{candidate.timeframe.upper()}_{gold_order_type}" if is_gold else f"{candidate.setup_type}_{candidate.timeframe.upper()}"),
             signal_time=paper_entry_time,
             entry=entry,
             stop=stop,
