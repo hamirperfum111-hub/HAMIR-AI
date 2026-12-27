@@ -170,3 +170,12 @@ def test_unique_discovery_candidates_keeps_best_direction_once_per_symbol():
     assert [(x.contract.market_symbol, x.direction) for x in unique] == [
         ("BTCUSDT", "LONG"), ("ETHUSDT", "SHORT"), ("XRPUSDT", "LONG")
     ]
+
+
+def test_scan_funnel_exposes_isolated_shadow_paper_records():
+    line = _scan_funnel_line({
+        "shadow_regime_router_candidates": 1,
+        "shadow_paper_records": 1,
+    })
+    assert "shadow_regime_router_candidates=1" in line
+    assert "shadow_paper_records=1" in line

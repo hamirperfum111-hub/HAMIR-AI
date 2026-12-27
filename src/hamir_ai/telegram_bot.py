@@ -233,7 +233,7 @@ def _scan_funnel_line(funnel: dict[str, int]) -> str:
         "price_or_volume_missing", "spread_too_wide", "backfill_candidates_checked",
         "backfill_eligible_added", "spread_eligible", "history_ready", "symbols_evaluated", "smart_batches", "smart_fallback_expansions",
         "smart_candidates_considered", "strategy_candidates", "strategy_rejections",
-        "shadow_regime_router_candidates", "shadow_regime_router_rejections",
+        "shadow_regime_router_candidates", "shadow_regime_router_rejections", "shadow_paper_records",
         "stale_candles", "stale_final_orderbooks", "quote_refresh_failures", "quote_invalid",
         "wide_final_spread", "entry_rejections", "paper_records",
     )
@@ -843,9 +843,9 @@ async def _scan_market(
         )
     if shadow_regime_candidates:
         summary += "\nنامزدهای سایه کت جادویی (فقط تحقیق؛ بدون انتشار): " + " | ".join(shadow_regime_candidates[:12])
-    elif shadow_regime_rejections:
+    if shadow_regime_rejections:
         top_shadow = sorted(shadow_regime_rejections.items(), key=lambda item: (-item[1], item[0]))[:6]
-        summary += "\nردیابی سایه کت جادویی (بدون انتشار): " + " | ".join(
+        summary += "\nدلایل رد یا عدم ثبت Paper موتور جایگزین: " + " | ".join(
             f"{reason}={count}" for reason, count in top_shadow
         )
     summary += _universe_priority_line(ranked_priority)
