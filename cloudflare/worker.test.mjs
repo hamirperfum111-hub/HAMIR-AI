@@ -88,7 +88,7 @@ test("webhook rejects requests without Telegram secret", async () => {
   assert.equal(response.status, 401);
 });
 
-test("start opens the home dashboard and shows the private bot entry menu", async () => {
+test("start shows only one entry button and opens the home dashboard", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url, options) => {
@@ -105,14 +105,14 @@ test("start opens the home dashboard and shows the private bot entry menu", asyn
     assert.ok(calls[0].url.endsWith("/setChatMenuButton"));
     assert.deepEqual(calls[0].body.menu_button, {
       type: "web_app",
-      text: "ورود به سیگنال",
+      text: "ورود به پنل",
       web_app: { url: "https://example.pages.dev/?startapp=home" },
     });
     const menu = calls[1].body.reply_markup.keyboard;
-    assert.equal(menu[0][0].text, "🚀 ورود به ربات");
+    assert.equal(menu.length, 1);
+    assert.equal(menu[0][0].text, "🚀 ورود به پنل Hamir Sniper");
     assert.equal(menu[0][0].web_app.url, "https://example.pages.dev/?startapp=home");
-    assert.equal(menu[1][0].text, "🔐 Verification · Coming Soon");
-    assert.equal(menu[2][0].text, "🆘 Support");
+    assert.match(calls[1].body.text, /صفحه اصلی پنل نمایش داده می‌شود/);
     assert.equal(calls[1].body.reply_markup.is_persistent, true);
   } finally {
     globalThis.fetch = originalFetch;
