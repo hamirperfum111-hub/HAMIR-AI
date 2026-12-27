@@ -16,7 +16,7 @@ class FakeMessage:
         self.calls.append({"text": text, "reply_markup": reply_markup})
 
 
-def test_start_uses_reply_keyboard_for_mini_app_send_data(monkeypatch):
+def test_start_shows_only_one_entry_button_to_the_home_panel(monkeypatch):
     url = "https://hamirperfum111-hub.github.io/HAMIR-AI/"
     monkeypatch.setattr(telegram_bot.settings, "telegram_webapp_url", url)
     message = FakeMessage()
@@ -24,15 +24,16 @@ def test_start_uses_reply_keyboard_for_mini_app_send_data(monkeypatch):
 
     asyncio.run(telegram_bot._start(update, SimpleNamespace()))
 
-    assert len(message.calls) == 2
+    assert len(message.calls) == 1
     panel_keyboard = message.calls[0]["reply_markup"]
     assert isinstance(panel_keyboard, ReplyKeyboardMarkup)
     panel_button = panel_keyboard.keyboard[0][0]
+    assert panel_button.text == "🚀 ورود به پنل Hamir Sniper"
     assert panel_button.web_app.url == url
-    assert message.calls[1]["reply_markup"] is not None
+    assert "صفحه اصلی پنل" in message.calls[0]["text"]
 
 
-def test_start_without_mini_app_url_keeps_inline_actions(monkeypatch):
+def test_start_without_mini_app_url_does_not_expose_scan_actions(monkeypatch):
     monkeypatch.setattr(telegram_bot.settings, "telegram_webapp_url", None)
     message = FakeMessage()
     update = SimpleNamespace(message=message)
@@ -40,7 +41,8 @@ def test_start_without_mini_app_url_keeps_inline_actions(monkeypatch):
     asyncio.run(telegram_bot._start(update, SimpleNamespace()))
 
     assert len(message.calls) == 1
-    assert message.calls[0]["reply_markup"] is not None
+    assert message.calls[0]["reply_markup"] is None
+    assert "TELEGRAM_WEBAPP_URL" in message.calls[0]["text"]
 
 
 def test_selected_symbols_are_normalized_and_deduplicated():
