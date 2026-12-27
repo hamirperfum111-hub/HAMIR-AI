@@ -983,7 +983,7 @@ def _paper_report_text(report: dict) -> str:
         if item:
             avg = "—" if item["mean_net_return_pct"] is None else f"{item['mean_net_return_pct']:+.4f}%"
             gold_lines.append(
-                f"{symbol}: باز {item['open']} | TP {item['tp']} | SL {item['sl']} | TIME {item['time']} | میانگین {avg}"
+                f"{symbol}: باز {item['open']} | TP {item['tp']} | SL {item['sl']} | میانگین {avg}"
             )
     gold_section = "\n".join(gold_lines) if gold_lines else "هنوز معامله آزمایشی برای طلا ثبت نشده است."
     stop_lines = [
@@ -1007,12 +1007,12 @@ def _paper_report_text(report: dict) -> str:
         average_text = "—" if average is None else f"{average:+.4f}%"
         engine_lines.append(
             f"{label}: باز {item['open']} | TP {item['tp']} | SL {item['sl']} | "
-            f"TIME {item['time']} | بسته {item['closed']} | میانگین {average_text}"
+            f"بسته {item['closed']} | میانگین {average_text}"
         )
     engine_section = "\n".join(engine_lines) if engine_lines else "هنوز معامله‌ای برای موتورهای مستقل ثبت نشده است."
     return (
         "📊 گزارش معاملات آزمایشی Hamir Sniper\n"
-        f"باز: {report['open']} | TP: {report['tp']} | SL: {report['sl']} | TIME: {report['time']}\n"
+        f"باز: {report['open']} | TP: {report['tp']} | SL: {report['sl']}\n"
         f"خروج مثبت: {report['net_positive']} | خروج منفی: {report['net_negative']}\n"
         f"میانگین بازده خالص معاملات بسته‌شده: {mean_text}\n"
         f"گپ استاپ: {report['stop_gaps']} | برخورد هم‌زمان SL/TP: {report['same_bar_collisions']}\n"
