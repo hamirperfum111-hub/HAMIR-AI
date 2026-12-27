@@ -1,6 +1,6 @@
 # Super-Risky Scalper — Research Specification v1
 
-Status: research-only; paper evaluation only; not connected to the live publisher.
+Status: research-only; paper evaluation only; isolated channel publisher integration behind an independent release gate. No order placement.
 Venue: TheTrueTrade only. No cross-venue candles, quotes, fees, funding or fills.
 Purpose: a separate 5m execution strategy for short-lived impulse/reversal trades. It is not HSLTC-1.0 and is not the gold engine.
 
@@ -9,12 +9,12 @@ Purpose: a separate 5m execution strategy for short-lived impulse/reversal trade
 - Current code v1 uses closed 5m candles for execution and trigger. A 15m local-context input is planned but not yet wired into the evaluator. 1h direction is intentionally not a mandatory veto: a valid local reversal can trade against a 1h trend if the 5m structure actually turns.
 - EMA200 has one role: classify the local 5m price regime and display whether the signal closes above or below it. It is context, not a hard veto; a confirmed 5m sweep and micro-structure break may trade against EMA200 and against the 1h direction.
 - No RSI/MACD/ADX/VWAP/Bollinger stack. Use only EMA200, ATR(14) for scale/stop buffer, a recent liquidity sweep, and a two-bar micro-structure break.
-- Long: sweep below the prior 12 completed 5m lows and close back above the swept level; a bullish close must also break the preceding two-bar micro high. EMA200 position is recorded as context, not a prerequisite.
-- Short: symmetric sweep above prior 12 highs, close back below, bearish close breaks below the preceding two-bar micro low. EMA200 position is recorded as context, not a prerequisite.
+- Long: a sweep below the prior 12 completed 5m lows must reclaim the swept level; the final bullish decision candle then breaks the preceding two-bar micro high. The sweep may occur on the decision candle or up to three closed 5m bars earlier, but any later close-bar violation of the sweep extreme invalidates it. EMA200 position is recorded as context, not a prerequisite.
+- Short: symmetric sweep above prior 12 highs and close back below; the final bearish decision candle then breaks below the preceding two-bar micro low. The same three-bar recency and invalidation rule applies. EMA200 position is recorded as context, not a prerequisite.
 - All candles must be closed, chronological, continuous 5m bars. Entry reference is the signal close only for research; live/paper entry must refresh same-venue bid/ask and apply spread, slippage and drift checks.
 - One structural stop beyond the sweep extreme plus ATR buffer. One target at the nearest opposing local liquidity level. Reject if target is not beyond entry or does not provide at least 1.0R before costs.
 - Maximum holding period: three 5m bars, then time exit. No trailing or partial target in v1.
-- Leverage selection is conditional, never hard-coded. Only consider 30x–50x when the exact contract-and-position-size maintenance-margin rate, contract maximum leverage tier and actual fee/slippage budget are known. Missing either venue risk-tier input means no candidate. Require stop distance plus round-trip friction to fit within at most half the estimated liquidation headroom at the selected leverage. If no leverage in 30–50 satisfies the inequality, do not issue a candidate. The exchange's official liquidation formula and risk tier supersede this conservative approximation; paper/live integration must use the exact venue contract data.
+- Leverage selection is conditional, never hard-coded. Only estimate leverage when the exact contract-and-position-size maintenance-margin rate, contract maximum leverage tier and actual fee/slippage budget are known. If venue risk-tier inputs are missing or unverified, retain the technical setup for paper research but omit leverage and margin-ROI fields. Require stop distance plus round-trip friction to fit within at most half the estimated liquidation headroom at the selected leverage. The exchange's official liquidation formula and risk tier supersede this conservative approximation; paper/live integration must use exact venue contract data.
 - The desired 12–25% margin ROI is a reporting band, not a fixed price target. The target is structural; estimated ROI = net price return × leverage, and a setup is rejected if the structural target cannot support the chosen risk/reward after costs. Never stretch a target to hit the ROI band.
 - Signal TTL is short: refresh quote at issue time; cancel if the entry has moved more than 0.15R, book is stale/crossed, spread is too wide, or the signal is older than one 5m bar.
 - One open paper position per symbol/strategy; no duplicate signals while one is active. No order placement endpoints.
