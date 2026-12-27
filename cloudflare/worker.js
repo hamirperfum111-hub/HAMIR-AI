@@ -704,8 +704,37 @@ async function handlePanelApi(request, env, url) {
       if (status?.blocked) return panelJson({ ok: false, error: "user_blocked" }, 403);
     }
     const records = await env.UPDATES.prepare("SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason FROM paper_signals ORDER BY signal_time DESC LIMIT 300").all();
+    const riskRequests = await env.UPDATES.prepare(
+      "SELECT signals_json FROM panel_scan_requests WHERE user_id=? AND command='super_risky_scan' AND status='completed' ORDER BY completed_at DESC LIMIT 50"
+    ).bind(String(panelUser?.id || "")).all();
+    const riskHistory = [];
+    for (const requestRow of (riskRequests.results || [])) {
+      let requestSignals = [];
+      try { requestSignals = JSON.parse(requestRow.signals_json || "[]"); } catch { requestSignals = []; }
+      for (const rawSignal of requestSignals) {
+        if (typeof rawSignal !== "string") continue;
+        const id = rawSignal.match(/شناسه:\s*([A-Z0-9:._-]+)/)?.[1];
+        const symbol = rawSignal.match(/(?:^|\n)([A-Z0-9]{2,24}USDT)\s*\|\s*(LONG|SHORT)/)?.[1];
+        const side = rawSignal.match(/(?:^|\n)[A-Z0-9]{2,24}USDT\s*\|\s*(LONG|SHORT)/)?.[1];
+        const entry = Number(rawSignal.match(/ورود اجرایی بررسی‌شده:\s*([0-9.eE+-]+)/)?.[1]);
+        const stop = Number(rawSignal.match(/حد ضرر:\s*([0-9.eE+-]+)/)?.[1]);
+        const target = Number(rawSignal.match(/هدف ساختاری:\s*([0-9.eE+-]+)/)?.[1]);
+        const setup = rawSignal.match(/ستاپ:\s*([^\n]+)/)?.[1] || "M5_EMA200_SWEEP_RECLAIM";
+        if (!id || !symbol || !side || ![entry, stop, target].every(Number.isFinite)) continue;
+        const persisted = await env.UPDATES.prepare(
+          "SELECT signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held FROM paper_signals WHERE signal_id=?"
+        ).bind(id).first();
+        const signalTime = Number(id.split(":").at(-2));
+        riskHistory.push(persisted?.signal_id ? { ...persisted, user_id: String(panelUser.id) } : {
+          signal_id: id, user_id: String(panelUser.id), symbol, side, setup_type: setup,
+          signal_time: Number.isFinite(signalTime) ? signalTime : 0,
+          entry, stop, tp1: target, tp2: target, tp3: target,
+          status: "OPEN", exit_time: null, exit_price: null, net_return_pct: null, bars_held: 0,
+        });
+      }
+    }
     const aggregate = await env.UPDATES.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open_count,SUM(CASE WHEN status='TP' THEN 1 ELSE 0 END) AS tp_count,SUM(CASE WHEN status='SL' THEN 1 ELSE 0 END) AS sl_count,SUM(CASE WHEN status='TIME' THEN 1 ELSE 0 END) AS time_count,SUM(CASE WHEN status!='OPEN' AND net_return_pct>0 THEN 1 ELSE 0 END) AS profitable,SUM(CASE WHEN status!='OPEN' AND net_return_pct<0 THEN 1 ELSE 0 END) AS losing,AVG(CASE WHEN status!='OPEN' THEN net_return_pct END) AS avg_net_return FROM paper_signals").first();
-    return panelJson({ ok: true, signals: records.results || [], stats: aggregate || {}, updated_at: Date.now() });
+    return panelJson({ ok: true, signals: records.results || [], risk_history: riskHistory, stats: aggregate || {}, updated_at: Date.now() });
   }
   return panelJson({ ok: false, error: "not_found" }, 404);
 }
