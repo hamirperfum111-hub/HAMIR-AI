@@ -106,37 +106,53 @@ def evaluate_super_risky_5m(
         return None
 
     last = candles_5m[-1]
-    prior = candles_5m[-(sweep_lookback + 3):-3]
     micro = candles_5m[-3:-1]
-    if len(prior) != sweep_lookback or len(micro) != 2:
+    if len(micro) != 2:
         return None
-    prior_low = min(c.low for c in prior)
-    prior_high = max(c.high for c in prior)
     micro_high = max(c.high for c in micro)
     micro_low = min(c.low for c in micro)
     pad = max(0.10 * atr14, last.close * 0.00015)
 
     side: str | None = None
     sweep_extreme: float | None = None
-    ema_regime = "above" if last.close >= ema200 else "below"
-    if (last.low < prior_low and last.close > prior_low and last.close > last.open
-            and last.close > micro_high):
-        side, sweep_extreme = "LONG", last.low
-    elif (last.high > prior_high and last.close < prior_high and last.close < last.open
-            and last.close < micro_low):
-        side, sweep_extreme = "SHORT", last.high
-    if side is None or sweep_extreme is None:
+    structural_target: float | None = None
+    # A sweep may form up to three closed 5m bars before the final
+    # micro-structure break. Requiring both events on one candle was an
+    # accidental same-bar constraint and suppressed valid follow-through.
+    first_sweep = max(sweep_lookback + 2, len(candles_5m) - 4)
+    for sweep_index in range(first_sweep, len(candles_5m)):
+        sweep = candles_5m[sweep_index]
+        prior = candles_5m[sweep_index - sweep_lookback - 2:sweep_index - 2]
+        if len(prior) != sweep_lookback:
+            continue
+        prior_low = min(c.low for c in prior)
+        prior_high = max(c.high for c in prior)
+        later = candles_5m[sweep_index + 1:]
+        if (sweep.low < prior_low and sweep.close > prior_low
+                and sweep.close > sweep.open
+                and last.close > last.open and last.close > micro_high
+                and all(c.low > sweep.low for c in later)):
+            side, sweep_extreme, structural_target = "LONG", sweep.low, prior_high
+            break
+        if (sweep.high > prior_high and sweep.close < prior_high
+                and sweep.close < sweep.open
+                and last.close < last.open and last.close < micro_low
+                and all(c.high < sweep.high for c in later)):
+            side, sweep_extreme, structural_target = "SHORT", sweep.high, prior_low
+            break
+    if side is None or sweep_extreme is None or structural_target is None:
         return None
 
+    ema_regime = "above" if last.close >= ema200 else "below"
     entry = last.close
     if side == "LONG":
         stop = sweep_extreme - pad
-        target = prior_high
+        target = structural_target
         risk = entry - stop
         reward = target - entry
     else:
         stop = sweep_extreme + pad
-        target = prior_low
+        target = structural_target
         risk = stop - entry
         reward = entry - target
     if risk <= 0 or reward <= 0 or risk >= entry * 0.02:
@@ -186,7 +202,7 @@ def evaluate_super_risky_5m(
         leverage=leverage,
         estimated_margin_roi_pct=margin_roi,
         reasons=(
-            "closed 5m liquidity sweep and reclaim",
+            "closed 5m liquidity sweep/reclaim followed by a separate micro-structure break within three bars",
             f"EMA200 local context: price closed {ema_regime} the 200-period average; local sweep/structure trigger has priority",
             "two-bar micro-structure break",
             "single structural target and sweep-extreme stop",
