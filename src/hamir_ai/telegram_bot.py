@@ -1289,6 +1289,7 @@ async def _scan_super_risky_market(selected_symbols: list[str] | None = None) ->
                     f"{contract.market_symbol} | {candidate.side}\n"
                     f"تایم‌فریم: 5m\nورود اجرایی بررسی‌شده: {entry:.10g}\n"
                     f"حد ضرر: {stop:.10g}\nهدف ساختاری: {target:.10g}\n"
+                    f"ستاپ: {candidate.setup_type}\n"
                     f"نسبت سود به ریسک خالص: {net_rr:.2f}R"
                     f"{leverage}\nشناسه: {contract.market_symbol}:{candidate.side}:{signal_time}:5m"
                 )
