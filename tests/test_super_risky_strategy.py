@@ -4,10 +4,12 @@ from hamir_ai.super_risky_strategy import _safe_leverage, _valid_5m, evaluate_su
 
 def test_leverage_requires_margin_headroom_and_caps_at_50():
     assert _safe_leverage(0.001, 0.005, 10) == 50
-    assert _safe_leverage(0.02, 0.005, 10) is None
-    assert _safe_leverage(0.001, 0.04, 10) is None
-    # TheTrueTrade help-center example cites 10% MMR; that cannot support 30x-50x under its own approximate liquidation formula.
-    assert _safe_leverage(0.001, 0.10, 10) is None
+    # The leverage selector can step down below 30x when a wider stop or
+    # higher maintenance margin requires more liquidation headroom.
+    assert _safe_leverage(0.02, 0.005, 10) == 21
+    assert _safe_leverage(0.001, 0.04, 10) == 15
+    # A 10% MMR caps the example at a much lower 9x tier.
+    assert _safe_leverage(0.001, 0.10, 10) == 9
 
 
 def test_5m_series_rejects_gaps_and_duplicates():

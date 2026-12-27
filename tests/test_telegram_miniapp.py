@@ -124,3 +124,22 @@ def test_super_risky_panel_action_refreshes_research_report_without_live_publish
     assert "openPage('strategyRisk')" in html
     assert "await loadAdminData()" in html
     assert "سیگنال زنده منتشر نمی‌کند" in html
+
+
+def test_deployed_mini_app_has_unique_static_dom_ids():
+    from collections import Counter
+    from html.parser import HTMLParser
+    from pathlib import Path
+
+    class IdCollector(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.ids = []
+
+        def handle_starttag(self, tag, attrs):
+            self.ids.extend(value for key, value in attrs if key == "id" and value)
+
+    parser = IdCollector()
+    parser.feed(Path("webapp/index.html").read_text(encoding="utf-8"))
+    duplicates = sorted(key for key, count in Counter(parser.ids).items() if count > 1)
+    assert duplicates == []

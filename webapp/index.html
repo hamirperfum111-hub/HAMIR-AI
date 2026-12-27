@@ -145,9 +145,7 @@ body[data-theme="aurora"] .theme-switch{color:#a6f1e8;border-color:rgba(126,211,
 
 <section class="page" id="botManagement">
 <div class="section-head"><div class="section">مدیریت ربات</div><button class="chip" onclick="openPage('management')">بازگشت</button></div>
-<div class="panel glass" id="adminControlsPanel"><div class="section">کنترل کاربران و گزارش خطا</div><button class="btn full" onclick="sendAction('report')">گزارش معاملات آزمایشی</button><div id="adminUsersPanel"><div class="section">کاربران ثبت‌شده</div><div class="muted">کاربران و وضعیت دسترسی</div><div id="adminUsers" class="empty">در انتظار دریافت اطلاعات مدیر...</div></div></div>
-<div class="panel glass" id="adminErrorsPanel"><div class="section">خطاهای اخیر ربات</div><div id="adminErrors" class="empty">در انتظار دریافت گزارش...</div></div>
-<div class="panel glass" id="adminStopsPanel"><div class="section">موارد متوقف‌کننده عملیات</div><div id="adminStops" class="empty">در انتظار دریافت گزارش...</div></div>
+<div class="panel glass" id="adminControlsPanel"><div class="section">کنترل و گزارش</div><div class="muted">مدیریت کاربران، خطاهای وبهوک و بررسی استاپ‌ها در بخش «مدیریت» متمرکز شده تا داده‌ها و کنترل‌ها تکراری یا ناسازگار نشوند.</div><button class="btn full" onclick="sendAction('report')">گزارش معاملات آزمایشی</button><button class="btn secondary full" onclick="openPage('management')">مدیریت کاربران و خطاها</button></div>
 </section>
 
 <section class="page" id="channelManagement">
@@ -166,7 +164,7 @@ body[data-theme="aurora"] .theme-switch{color:#a6f1e8;border-color:rgba(126,211,
 <section class="page" id="strategyPerformance">
 <div class="section-head"><div class="section">عملکرد استراتژی‌ها</div><button class="chip" onclick="openPage('management')">بازگشت</button></div>
 <div class="module-grid">
-<button class="module" onclick="openPage('strategyLive')"><div class="ico">⌁</div><strong>استراتژی سیگنال لحظه‌ای</strong><small>HSLTC · عملکرد و پارامترهای موتور اصلی</small></button>
+<button class="module" onclick="openPage('strategyLive')"><div class="ico">⌁</div><strong>استراتژی سیگنال لحظه‌ای</strong><small>کت جادویی (Magic Cat) · عملکرد و پارامترهای موتور اصلی</small></button>
 <button class="module" onclick="openPage('strategyGold')"><div class="ico">✧</div><strong>استراتژی طلا</strong><small>موتور مستقل طلا و فیلتر خبر</small></button>
 <button class="module" onclick="openPage('strategyRisk')"><div class="ico">⚡</div><strong>استراتژی سوپر ریسکی</strong><small>موتور اسکالپ پژوهشی ۵ دقیقه‌ای</small></button>
 </div>
@@ -175,7 +173,7 @@ body[data-theme="aurora"] .theme-switch{color:#a6f1e8;border-color:rgba(126,211,
 
 <section class="page" id="strategyLive">
 <div class="section-head"><div class="section">استراتژی سیگنال لحظه‌ای</div><button class="chip" onclick="openPage('strategyPerformance')">بازگشت</button></div>
-<div class="panel glass" id="liveStrategyMetrics"><div class="listrow"><span>موتور</span><b>HSLTC-1.0 · پژوهشی</b></div><div class="listrow"><span>تایم‌فریم</span><b>15m / 30m · زمینه 1h</b></div><div class="listrow"><span>معیارهای ساختاری</span><b>Liquidity Sweep · Displacement · FVG · Retest</b></div><div class="listrow"><span>وضعیت انتشار</span><b class="gold">قفل تا عبور از معیارهای OOS</b></div><div class="section">عملکرد واقعی</div><div id="liveStrategyData" class="empty">در انتظار داده‌های معاملات ثبت‌شده...</div></div>
+<div class="panel glass" id="liveStrategyMetrics"><div class="listrow"><span>موتور</span><b>کت جادویی · نسخه پایه ۱.۰ · پژوهشی</b></div><div class="listrow"><span>تایم‌فریم</span><b>15m / 30m · زمینه 1h</b></div><div class="listrow"><span>معیارهای ساختاری</span><b>Liquidity Sweep · Displacement · FVG · Retest</b></div><div class="listrow"><span>وضعیت انتشار</span><b class="gold">قفل تا عبور از معیارهای OOS</b></div><div class="section">عملکرد واقعی</div><div id="liveStrategyData" class="empty">در انتظار داده‌های معاملات ثبت‌شده...</div></div>
 <div class="panel glass"><div class="section">امتیاز پارامترها از ۱۰۰</div><div id="liveParameterScores" class="empty">امتیازدهی تفکیکی پس از ثبت انتساب هر نتیجه به پارامتر و اجرای آزمون حساسیت فعال می‌شود.</div></div>
 </section>
 
