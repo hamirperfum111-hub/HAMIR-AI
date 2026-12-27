@@ -774,7 +774,7 @@ def evaluate_hsltc(
         f"FVG retest/reclaim; displacement threshold={min_displacement_atr:.2f} ATR; reclaim={fvg_reclaim_fraction:.2f}",
         f"{bias_timeframe} directional regime aligned with liquidity sweep setup",
         "stop placed beyond sweep extreme",
-        "targets mapped to confirmed swing liquidity with risk-multiple fallback",
+        "targets adapt to confirmed liquidity inside 0.4-0.7%, 0.6-0.8%, 0.8-1.5% unlevered price-move bands; 1.2R minimum TP1",
     )
     return SignalCandidate(
         side=side,
