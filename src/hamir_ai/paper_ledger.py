@@ -215,7 +215,11 @@ class PaperLedger:
                     elif target_hit:
                         exit_price, status = trade["tp1"], "TP"
                     bars_held = trade["bars_held"] + 1
-                    if status is None and bars_held >= max_hold_bars:
+                    hold_limit = (
+                        3 if timeframe == "5m" and str(trade["setup_type"]).upper().startswith("M5_")
+                        else max_hold_bars
+                    )
+                    if status is None and bars_held >= hold_limit:
                         exit_price, status = bar.close, "TIME"
                     if status is None:
                         db.execute(
