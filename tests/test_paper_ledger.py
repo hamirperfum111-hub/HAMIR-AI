@@ -467,3 +467,42 @@ def test_restore_keeps_timeframe_suffixed_d1_30m_outcome(tmp_path):
     assert row["status"] == "TIME"
     assert row["bars_held"] == 4
     assert row["net_return_pct"] == 0.08
+
+
+def test_super_risky_single_structural_target_is_valid_in_paper_ledger(tmp_path):
+    from hamir_ai.exchange.models import Candle
+    from hamir_ai.paper_ledger import PaperLedger
+
+    ledger = PaperLedger(tmp_path / "super-risky-single-target.sqlite3")
+    signal_time = 1_800_000_000
+    assert ledger.record_signal(
+        symbol="BTCUSDT", side="LONG", setup_type="M5_EMA200_SWEEP_RECLAIM",
+        signal_time=signal_time, entry=100, stop=99,
+        targets=(101.5, 101.5, 101.5), timeframe="5m",
+    )
+    candles = [
+        Candle(timestamp=signal_time + i * 300, open=100.1, high=100.2, low=100.0, close=100.1, volume=10)
+        for i in range(1, 4)
+    ]
+    candles[0] = candles[0].model_copy(update={"high": 101.6})
+    assert ledger.process_candles("BTCUSDT", candles, timeframe="5m", max_hold_bars=3) == 1
+    row = ledger.export_records()[0]
+    assert row["status"] == "TP"
+    assert row["timeframe"] == "5m"
+    assert row["tp1"] == row["tp2"] == row["tp3"] == 101.5
+
+
+def test_import_accepts_only_m5_single_target_for_equal_target_levels(tmp_path):
+    from hamir_ai.paper_ledger import PaperLedger
+
+    ledger = PaperLedger(tmp_path / "super-risky-import.sqlite3")
+    imported = ledger.import_records([{
+        "signal_id": "BTCUSDT:LONG:1800000000:5m",
+        "symbol": "BTCUSDT", "side": "LONG",
+        "setup_type": "M5_EMA200_SWEEP_RECLAIM",
+        "timeframe": "5m", "signal_time": 1_800_000_000,
+        "entry": 100, "stop": 99, "tp1": 101.5, "tp2": 101.5, "tp3": 101.5,
+        "status": "OPEN", "bars_held": 0,
+    }])
+    assert imported == 1
+    assert ledger.export_records()[0]["timeframe"] == "5m"
