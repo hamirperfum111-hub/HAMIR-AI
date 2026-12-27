@@ -145,3 +145,22 @@ def test_deployed_mini_app_has_unique_static_dom_ids():
     parser.feed(Path("webapp/index.html").read_text(encoding="utf-8"))
     duplicates = sorted(key for key, count in Counter(parser.ids).items() if count > 1)
     assert duplicates == []
+
+
+def test_gold_scan_has_a_dedicated_result_page_and_recovery_route():
+    from pathlib import Path
+
+    html = Path("webapp/index.html").read_text(encoding="utf-8")
+    assert 'id="goldResult"' in html
+    assert 'id="goldResultContent"' in html
+    assert "activeResultPageId=action==='gold_scan'?'goldResult':'scanResult'" in html
+    assert "pollPanelScan(data.request_id,initData,activeResultPageId)" in html
+    assert "localStorage.setItem('hamir-sniper-pending-page',activeResultPageId)" in html
+
+
+def test_super_risky_report_stays_inside_its_own_module_page():
+    from pathlib import Path
+
+    html = Path("webapp/index.html").read_text(encoding="utf-8")
+    assert 'id="riskResearchReport"' in html
+    assert "async function requestRiskScan(){openPage('risky')" in html
