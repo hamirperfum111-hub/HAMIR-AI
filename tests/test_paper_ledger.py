@@ -265,7 +265,7 @@ def test_report_groups_paper_outcomes_by_strategy_engine(tmp_path):
     )
     assert ledger.record_signal(
         symbol="DOGEUSDT", side="LONG", setup_type="M5_EMA200_SWEEP_RECLAIM",
-        signal_time=102, entry=100, stop=99, targets=(101.5, 101.5, 101.5),
+        signal_time=102, entry=100, stop=99, targets=(101.5, 102.0, 102.5),
     )
     report = ledger.report()
     assert report["by_strategy"]["live"]["open"] == 1
