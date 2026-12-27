@@ -15,12 +15,28 @@ class FakeD1 {
         db.bindings.push(values);
         return {
           async first() {
+            if (sql.includes("FROM panel_scan_requests") && sql.includes("status='queued'")) {
+              return [...db.scanRequests.values()]
+                .filter(row => row.user_id === values[0] && row.status === "queued")
+                .sort((a, b) => b.created_at - a.created_at)[0] || null;
+            }
             if (sql.includes("panel_scan_requests")) return db.scanRequests.get(values[0]) || null;
             if (sql.includes("telegram_channel_events")) return db.channelEvents.get(values[0]) || null;
             if (sql.includes("panel_scan_limits")) return db.scanLimits.get(values[0]) || null;
             return {};
           },
           async run() {
+            if (sql.startsWith("INSERT INTO panel_scan_requests")) {
+              const [requestId, userId, command, createdAt] = values;
+              db.scanRequests.set(requestId, { request_id: requestId, user_id: userId, command, status: "queued", created_at: createdAt });
+              return { success: true, meta: { changes: 1 } };
+            }
+            if (sql.startsWith("UPDATE panel_scan_requests SET status='failed'")) {
+              const [error, completedAt, requestId] = values;
+              const row = db.scanRequests.get(requestId);
+              if (row) Object.assign(row, { status: "failed", error, completed_at: completedAt });
+              return { success: true, meta: { changes: row ? 1 : 0 } };
+            }
             if (sql.startsWith("INSERT INTO panel_scan_limits")) {
               const [userId, lastScanAt] = values;
               db.scanLimits.set(userId, { last_scan_at: lastScanAt });
@@ -876,7 +892,7 @@ test("channel outcome endpoints require the internal webhook secret", async () =
 });
 
 
-test("authenticated Mini App can start a second scan while the first request is queued", async () => {
+test("authenticated Mini App can repeat scans after completion and clears stale queued requests", async () => {
   const originalFetch = globalThis.fetch;
   const dispatches = [];
   globalThis.fetch = async (url, options) => {
@@ -894,14 +910,26 @@ test("authenticated Mini App can start a second scan while the first request is 
       body: JSON.stringify({ command: "scan", mode: "manual", symbols: ["BTCUSDT"] }),
     }), e);
     const first = await makeRequest();
-    const second = await makeRequest();
     assert.equal(first.status, 202);
-    assert.equal(second.status, 202);
     const firstBody = await first.json();
+    const blocked = await makeRequest();
+    assert.equal(blocked.status, 409);
+    assert.equal((await blocked.json()).error, "scan_in_progress");
+    e.UPDATES.scanRequests.get(firstBody.request_id).status = "completed";
+    const second = await makeRequest();
+    assert.equal(second.status, 202);
     const secondBody = await second.json();
     assert.notEqual(firstBody.request_id, secondBody.request_id);
     assert.equal(dispatches.length, 2);
-    assert.notEqual(dispatches[0].inputs.request_id, dispatches[1].inputs.request_id);
+
+    e.UPDATES.scanRequests.set("stale-request", {
+      request_id: "stale-request", user_id: "12345", command: "scan",
+      status: "queued", created_at: Date.now() - 120_000,
+    });
+    const afterStale = await makeRequest();
+    assert.equal(afterStale.status, 202);
+    assert.equal(e.UPDATES.scanRequests.get("stale-request").status, "failed");
+    assert.equal(dispatches.length, 3);
   } finally {
     globalThis.fetch = originalFetch;
   }
