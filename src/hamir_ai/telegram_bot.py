@@ -263,9 +263,23 @@ async def _evaluate_ranked_batches(candidates, evaluate, batch_size: int = 15):
     return results, batches
 
 
+def _unique_discovery_candidates(ranked_discovery):
+    """Keep the strongest directional row per symbol in deterministic rank order."""
+    best_by_symbol = {}
+    for item in ranked_discovery:
+        symbol = item.contract.market_symbol
+        current = best_by_symbol.get(symbol)
+        if current is None or item.score > current.score:
+            best_by_symbol[symbol] = item
+    return sorted(
+        best_by_symbol.values(),
+        key=lambda item: (-item.score, item.contract.market_symbol),
+    )
+
+
 def _discovery_components_line(ranked_discovery) -> str:
     """Expose component scores so correlated ranking inputs remain auditable."""
-    top = ranked_discovery[:5]
+    top = _unique_discovery_candidates(ranked_discovery)[:5]
     if not top:
         return ""
 
@@ -545,7 +559,7 @@ async def _scan_market(
         # A symbol without contiguous 15m/1h history cannot enter deep analysis.
         # It remains visible in the discovery diagnostics with reduced coverage.
         selected = [
-            item.contract for item in discovery_priority
+            item.contract for item in _unique_discovery_candidates(discovery_priority)
             if item.contract.market_symbol in history_cache
         ]
     funnel["history_ready"] = len(selected)
@@ -554,7 +568,7 @@ async def _scan_market(
         # eligible universe, return one selected contract, and do not fetch
         # 30m entry candles, run setup engines, or request final quotes yet.
         ranked_candidates = [
-            item for item in discovery_priority
+            item for item in _unique_discovery_candidates(discovery_priority)
             if item.contract.market_symbol in history_cache
         ][:10]
         if ranked_candidates:
@@ -767,7 +781,7 @@ async def _scan_market(
     if discovery_priority:
         summary += "\nرتبه‌بندی کشف روند (امتیاز/جهت/پوشش): " + " | ".join(
             f"{item.contract.market_symbol}:{item.score:.1f}/{item.direction}/{item.coverage:.0%}"
-            for item in discovery_priority[:10]
+            for item in _unique_discovery_candidates(discovery_priority)[:10]
         )
         summary += _discovery_components_line(discovery_priority)
     summary += "\nمراحل اسکن: " + _scan_funnel_line(funnel)
