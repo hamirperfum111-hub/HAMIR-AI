@@ -862,3 +862,15 @@ test("Mini App scan API rejects invalid Telegram authentication", async () => {
   }), env());
   assert.equal(response.status, 401);
 });
+
+
+test("channel outcome endpoints require the internal webhook secret", async () => {
+  const list = await worker.fetch(new Request("https://worker.example/internal/channel-outcomes"), env());
+  assert.equal(list.status, 401);
+  const mark = await worker.fetch(new Request("https://worker.example/internal/channel-outcome", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Hamir-Internal-Token": "wrong" },
+    body: JSON.stringify({ event_id: "event-1", message_id: 99 }),
+  }), env());
+  assert.equal(mark.status, 401);
+});
