@@ -521,7 +521,6 @@ async def _scan_market(
             ):
                 selected_by_symbol[gold.market_symbol] = gold
     selected = list(selected_by_symbol.values())
-    funnel["spread_eligible"] = len(selected)
 
     gold_symbols = {c.market_symbol for c in selected} & {"XAUUSDT", "PAXGUSDT"}
     gold_calendar_events: list[dict] = []
