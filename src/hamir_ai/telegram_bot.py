@@ -136,36 +136,29 @@ def _is_admin(update: Update) -> bool:
 
 
 async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Show one clean entry point; the Mini App itself opens on the home dashboard."""
     if not update.message:
         return
-    action_keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔎 اسکن بازار", callback_data="scan")],
-        [InlineKeyboardButton("📊 وضعیت موتور", callback_data="status")],
-        [InlineKeyboardButton("📈 گزارشات", callback_data="report")],
-    ])
-    text = (
-        "🤖 Hamir Sniper\\n"
-        "موتور تحلیل در حالت آزمایشی و فقط خواندنی فعال است.\\n"
-        "ارسال خودکار سیگنال به کانال و ثبت سفارش غیرفعال است."
-    )
     if settings.telegram_webapp_url:
-        # sendData is supported for Mini Apps launched by a ReplyKeyboard
-        # web_app button. An InlineKeyboard web_app button uses answerWebAppQuery.
         panel_keyboard = ReplyKeyboardMarkup(
             [[KeyboardButton(
-                "🎯 ورود به پنل Hamir Sniper",
+                "🚀 ورود به پنل Hamir Sniper",
                 web_app=WebAppInfo(url=settings.telegram_webapp_url),
             )]],
             resize_keyboard=True,
             is_persistent=True,
         )
-        await update.message.reply_text(text, reply_markup=panel_keyboard)
-        await update.message.reply_text(
-            "برای دسترسی سریع به امکانات ربات از دکمه‌های زیر استفاده کن:",
-            reply_markup=action_keyboard,
+        text = (
+            "🐈 Hamir Sniper\\n"
+            "به پنل هوشمند تحلیل بازار خوش آمدی.\\n"
+            "برای ورود، دکمه زیر را بزن؛ صفحه اصلی پنل نمایش داده می‌شود."
         )
+        await update.message.reply_text(text, reply_markup=panel_keyboard)
     else:
-        await update.message.reply_text(text, reply_markup=action_keyboard)
+        await update.message.reply_text(
+            "🐈 Hamir Sniper\\n"
+            "پنل هنوز به نشانی Mini App متصل نشده است. لطفاً تنظیم TELEGRAM_WEBAPP_URL را بررسی کنید."
+        )
 
 
 async def _status_text() -> str:
