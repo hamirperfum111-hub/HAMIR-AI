@@ -113,7 +113,7 @@ def test_scan_result_polling_reuses_captured_telegram_init_data():
     start = html.index("async function pollPanelScan(")
     end = html.index("\nfunction requestScan()", start)
     poller = html[start:end]
-    assert "async function pollPanelScan(requestId,initData)" in poller
+    assert "async function pollPanelScan(requestId,initData,pageId='scanResult')" in poller
     assert "Authorization:'tma '+initData" in poller
     assert "Authorization:'tma '+tg.initData" not in poller
 
@@ -125,7 +125,8 @@ def test_super_risky_panel_action_refreshes_research_report_without_live_publish
     assert "async function requestRiskScan()" in html
     assert "openPage('strategyRisk')" in html
     assert "await loadAdminData()" in html
-    assert "سیگنال زنده منتشر نمی‌کند" in html
+    assert "سیگنال زنده ندارد" in html
+    assert "async function requestRiskScan(){openPage('risky')" in html
 
 
 def test_deployed_mini_app_has_unique_static_dom_ids():
