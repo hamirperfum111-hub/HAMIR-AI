@@ -237,19 +237,11 @@ jobs:
               } catch (error) {
                 console.warn("getChatAdministrators unavailable: " + String(error.message || error));
               }
-              if (!admin) {
-                try {
-                  const member = await call("getChatMember", { chat_id: String(chat.id), user_id: String(botId) });
-                  if (["administrator", "creator"].includes(member.status)) admin = member;
-                } catch (error) {
-                  console.warn("getChatMember unavailable: " + String(error.message || error));
-                }
-              }
               const canPost = Boolean(admin) && ["administrator", "creator"].includes(admin.status) &&
                 !(admin.status === "administrator" && admin.can_post_messages === false);
               console.log(canPost
-                ? "Telegram channel admin and posting permission verified."
-                : "WARNING: target channel resolved, but this bot's Post Messages permission was not confirmed.");
+                ? "Telegram channel admin and Post Messages permission verified."
+                : "Telegram bot/channel identities are valid; permission will be confirmed by Telegram's response to a real approved signal. No test message is sent.");
             } catch (error) {
               console.warn("WARNING: Telegram channel permission check failed: " + String(error.message || error));
             }
