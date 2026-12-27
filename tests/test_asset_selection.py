@@ -213,3 +213,21 @@ def test_discovery_uses_six_hour_15m_return_when_one_hour_context_is_missing():
     assert by_symbol["FALLING"].direction == "SHORT"
     assert by_symbol["RISING"].coverage < 1.0
     assert by_symbol["RISING"].components["trend_persistence"] is None
+
+
+def test_discovery_impulse_uses_one_closed_15m_bar_not_four_bar_hourly_move():
+    from hamir_ai.asset_selection import _history_features
+
+    candles = _trend_candles(100, 1.0, 20, 900)
+    # A large move occurred earlier in the hour, but the latest 15m bar is flat.
+    candles[-2] = candles[-2].model_copy(update={
+        "open": 118.0, "high": 118.2, "low": 117.8, "close": 118.0,
+    })
+    candles[-1] = candles[-1].model_copy(update={
+        "open": 118.0, "high": 118.1, "low": 117.9, "close": 118.05,
+    })
+
+    _, _, impulse = _history_features(candles, None)
+
+    assert impulse is not None
+    assert 0 < impulse < 0.1

@@ -146,3 +146,51 @@ def test_super_risky_backtest_uses_one_target_and_three_bar_horizon():
     report = super_risky_metrics(trades)
     assert report["single_target_outcomes"]["TP"] == 1
     assert report["signals_in_requested_12_to_25pct_margin_roi_band"] in (0, 1)
+
+
+def test_leverage_uses_lower_contract_maximum_instead_of_requiring_30x():
+    assert _safe_leverage(
+        0.001, 0.005, 10, min_leverage=1, max_leverage=10,
+    ) == 10
+
+
+def test_super_risky_candidate_accepts_safe_contract_max_below_30x():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    candles[-15] = candles[-15].model_copy(update={"high": 101.5})
+    candles[-3] = candles[-3].model_copy(update={"high": 100.2})
+    candles[-2] = candles[-2].model_copy(update={"high": 100.2})
+    candles[-1] = Candle(
+        timestamp=candles[-1].timestamp,
+        open=100.1, high=100.8, low=99.79, close=100.5, volume=200,
+    )
+    candidate = evaluate_super_risky_5m(
+        candles, asof_timestamp=candles[-1].timestamp + 300,
+        maintenance_margin_rate=0.005, contract_max_leverage=10,
+        round_trip_cost_bps=10,
+    )
+    assert candidate is not None
+    assert candidate.leverage == 10
+    assert candidate.risk_reward >= 1.0
+
+
+def test_super_risky_rejects_gross_rr_that_fails_after_costs():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    candles[-15] = candles[-15].model_copy(update={"high": 101.5})
+    candles[-3] = candles[-3].model_copy(update={"high": 100.2})
+    candles[-2] = candles[-2].model_copy(update={"high": 100.2})
+    candles[-1] = Candle(
+        timestamp=candles[-1].timestamp,
+        open=100.1, high=100.8, low=99.79, close=100.5, volume=200,
+    )
+    candidate = evaluate_super_risky_5m(
+        candles, asof_timestamp=candles[-1].timestamp + 300,
+        maintenance_margin_rate=0.005, contract_max_leverage=50,
+        round_trip_cost_bps=100,
+    )
+    assert candidate is None

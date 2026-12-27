@@ -1,8 +1,9 @@
 """Research-only, single-target 5m super-risky scalper.
 
 This module is deliberately not imported by the production publisher.
-It requires venue-specific maintenance margin and friction inputs before it
-will even propose a 30x-50x paper leverage tier.
+It separates the 5m setup from leverage suitability: venue-specific margin
+inputs determine the leverage tier, but a contract below 30x is not rejected
+when a lower, safer leverage can support the setup.
 """
 from __future__ import annotations
 
@@ -53,7 +54,7 @@ def _safe_leverage(
     maintenance_margin_rate: float,
     round_trip_cost_bps: float,
     *,
-    min_leverage: int = 30,
+    min_leverage: int = 1,
     max_leverage: int = 50,
 ) -> int | None:
     if not (0 < stop_pct < 1 and 0 <= maintenance_margin_rate < 1
@@ -88,7 +89,11 @@ def evaluate_super_risky_5m(
     spread, drift, precision and order-book freshness checks.
     """
     if (maintenance_margin_rate is None or contract_max_leverage is None
-            or contract_max_leverage < 30 or not _valid_5m(candles_5m)):
+            or contract_max_leverage < 1 or not _valid_5m(candles_5m)
+            or not isfinite(maintenance_margin_rate)
+            or not isfinite(round_trip_cost_bps)
+            or not isfinite(min_risk_reward)
+            or round_trip_cost_bps < 0 or min_risk_reward <= 0):
         return None
     candle_close_time = candles_5m[-1].timestamp + 300
     if candle_close_time > asof_timestamp or asof_timestamp - candle_close_time > 300:
@@ -138,18 +143,24 @@ def evaluate_super_risky_5m(
         reward = entry - target
     if risk <= 0 or reward <= 0 or risk >= entry * 0.02:
         return None
-    rr = reward / risk
+    # Evaluate reward/risk after round-trip friction. Gross RR can look
+    # attractive while fees and slippage consume most of the available target.
+    friction = round_trip_cost_bps / 10_000
+    net_reward_pct = reward / entry - friction
+    net_risk_pct = risk / entry + friction
+    if net_reward_pct <= 0 or net_risk_pct <= 0:
+        return None
+    rr = net_reward_pct / net_risk_pct
     if rr < min_risk_reward:
         return None
 
     leverage = _safe_leverage(
         risk / entry, maintenance_margin_rate, round_trip_cost_bps,
-        max_leverage=min(50, contract_max_leverage),
+        min_leverage=1, max_leverage=min(50, contract_max_leverage),
     )
     if leverage is None:
         return None
-    net_price_return = max(0.0, reward / entry - round_trip_cost_bps / 10_000)
-    margin_roi = net_price_return * leverage * 100
+    margin_roi = net_reward_pct * leverage * 100
     return SuperRiskyCandidate(
         side=side,
         entry_reference=entry,

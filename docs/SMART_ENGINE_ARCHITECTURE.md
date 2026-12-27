@@ -40,7 +40,7 @@ The regime label is a router, not a trade signal. It does not predict profitabil
 | Trend / continuation | Structure break + retest | Confirmed range break, controlled retest and micro-structure reclaim | Research-only; prior results weak |
 | Trend / expansion | Momentum range breakout | 20-bar range break with ATR expansion and relative-volume confirmation | Not eligible for production; historical stop rate was poor |
 | Range | Range-edge rejection | Bounded sweep of a range edge and close back inside | Research-only; prior pooled results negative |
-| Reversal / transition | Liquidity sweep + displacement + FVG retest | Sweep, displacement, imbalance and reclaim | Frozen HSLTC baseline; failed profitability gate so far |
+| Reversal / transition | Liquidity sweep + displacement + FVG retest | Sweep, displacement, imbalance and reclaim | Frozen **Magic Cat (کت جادویی)** baseline; legacy internal function name remains HSLTC; profitability gate not yet passed |
 | Very short-term | 5m impulse timing | 5m expansion aligned to higher timeframe | Research-only; prior sample negative |
 
 The research router currently routes:

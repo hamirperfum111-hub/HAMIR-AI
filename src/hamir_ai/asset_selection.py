@@ -218,7 +218,10 @@ def _history_features(
                 abs(current.low - previous.close),
             ))
         atr14 = sum(true_ranges[-14:]) / 14 if len(true_ranges) >= 14 else 0.0
-        reference = candles_15m[-5].close
+        # One fully closed 15m bar only. The previous [-5] anchor measured
+        # four intervals (60 minutes) while the feature was labelled IMP15,
+        # duplicating much of the 1h persistence feature.
+        reference = candles_15m[-2].close
         if atr14 > 0 and reference > 0:
             impulse_15m = (candles_15m[-1].close - reference) / atr14
 
