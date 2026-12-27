@@ -33,6 +33,7 @@ def _valid(candles: list[Candle], interval_seconds: int, minimum: int) -> bool:
 def _evaluate_gold_timeframe(
     candles: list[Candle], candles_1h: list[Candle], *,
     interval_seconds: int, timeframe: str,
+    diagnostics: list[str] | None = None,
 ) -> SignalCandidate | None:
     """Evaluate the same price-action setup independently on 15m or 30m bars.
 
@@ -40,13 +41,22 @@ def _evaluate_gold_timeframe(
     validated 1h context sample; requiring 200 hourly bars here was redundant
     because this evaluator never uses an hourly EMA or hourly direction veto.
     """
+    def reject(reason: str) -> None:
+        if diagnostics is not None:
+            diagnostics.append(f"GOLD_{timeframe.upper()}_{reason}")
+
+    if len(candles) < 100:
+        reject("INSUFFICIENT_EXECUTION_HISTORY")
+        return None
     if not _valid(candles, interval_seconds, 100):
+        reject("INVALID_EXECUTION_CANDLE_SERIES")
         return None
     # 1h is descriptive context for this technical engine, not a directional
     # veto. If present it must be well-formed; if absent, local 15m/30m
     # structure may still qualify. News-confirmed macro entries separately
     # require the full 200-hour confirmation history in assess_gold_macro.
     if candles_1h and not _valid(candles_1h, 3600, 3):
+        reject("INVALID_OPTIONAL_1H_CONTEXT")
         return None
     last = candles[-1]
     prior = candles[-15:-3]
@@ -55,6 +65,7 @@ def _evaluate_gold_timeframe(
         return None
     atr_value = atr(candles[-100:], 14)
     if atr_value <= 0:
+        reject("ATR_UNAVAILABLE")
         return None
     prior_low = min(c.low for c in prior)
     prior_high = max(c.high for c in prior)
@@ -79,8 +90,16 @@ def _evaluate_gold_timeframe(
         risk = stop - entry
         reward = entry - target1
     else:
+        reject("NO_SWEEP_RECLAIM_MICRO_BREAK")
         return None
-    if risk <= 0 or reward <= 0 or reward / risk < 1.2 or risk >= entry * 0.015:
+    if risk <= 0 or reward <= 0:
+        reject("INVALID_STRUCTURAL_RISK_OR_REWARD")
+        return None
+    if reward / risk < 1.2:
+        reject("TP1_NET_RR_BELOW_1_2")
+        return None
+    if risk >= entry * 0.015:
+        reject("STRUCTURAL_STOP_EXCEEDS_1_5_PERCENT")
         return None
 
     direction = 1 if side == "LONG" else -1
@@ -109,18 +128,22 @@ def _evaluate_gold_timeframe(
 
 
 def evaluate_gold_15m(
-    candles_15m: list[Candle], candles_1h: list[Candle]
+    candles_15m: list[Candle], candles_1h: list[Candle],
+    *, diagnostics: list[str] | None = None,
 ) -> SignalCandidate | None:
     return _evaluate_gold_timeframe(
         candles_15m, candles_1h, interval_seconds=900, timeframe="15m",
+        diagnostics=diagnostics,
     )
 
 
 def evaluate_gold_30m(
-    candles_30m: list[Candle], candles_1h: list[Candle]
+    candles_30m: list[Candle], candles_1h: list[Candle],
+    *, diagnostics: list[str] | None = None,
 ) -> SignalCandidate | None:
     return _evaluate_gold_timeframe(
         candles_30m, candles_1h, interval_seconds=1800, timeframe="30m",
+        diagnostics=diagnostics,
     )
 
 

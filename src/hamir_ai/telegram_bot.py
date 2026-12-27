@@ -684,10 +684,11 @@ async def _scan_market(
         # HSLTC rules are never reused. Keep both candidates until live quote
         # validation so a stale 15m entry cannot suppress a valid 30m entry.
         gold_candidates = []
+        gold_diagnostics: list[str] = []
         if is_gold:
             for gold_candidate in (
-                evaluate_gold_15m(c15, c60),
-                evaluate_gold_30m(c30, c60),
+                evaluate_gold_15m(c15, c60, diagnostics=gold_diagnostics),
+                evaluate_gold_30m(c30, c60, diagnostics=gold_diagnostics),
             ):
                 if gold_candidate is None:
                     continue
@@ -696,6 +697,8 @@ async def _scan_market(
                     continue
                 gold_candidates.append(gold_candidate)
             candidate = gold_candidates[0] if gold_candidates else None
+            if not gold_candidates:
+                _record_rejection_counts(rejection_counts, gold_diagnostics)
         else:
             candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
         if candidate is None:

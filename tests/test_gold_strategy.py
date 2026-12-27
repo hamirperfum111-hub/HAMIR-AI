@@ -137,3 +137,11 @@ def test_gold_technical_engine_can_run_without_hourly_history_when_macro_is_neut
     )
     candidate = evaluate_gold_15m(c15, [])
     assert candidate is not None
+
+
+def test_gold_engine_reports_timeframe_specific_rejection_reasons():
+    c15 = _series(100, 900, 1_800_000_000)
+    c1h = _series(3, 3600, 1_800_000_000)
+    diagnostics = []
+    assert evaluate_gold_15m(c15, c1h, diagnostics=diagnostics) is None
+    assert diagnostics == ["GOLD_15M_NO_SWEEP_RECLAIM_MICRO_BREAK"]
