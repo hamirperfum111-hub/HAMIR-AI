@@ -874,3 +874,35 @@ test("channel outcome endpoints require the internal webhook secret", async () =
   }), env());
   assert.equal(mark.status, 401);
 });
+
+
+test("authenticated Mini App can start a second scan while the first request is queued", async () => {
+  const originalFetch = globalThis.fetch;
+  const dispatches = [];
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes("api.github.com")) {
+      dispatches.push(JSON.parse(options.body));
+      return new Response(null, { status: 204 });
+    }
+    return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+  };
+  try {
+    const e = env();
+    const makeRequest = () => worker.fetch(new Request("https://worker.example/api/scan", {
+      method: "POST",
+      headers: { "content-type": "application/json", Authorization: "tma " + signedInitData(12345) },
+      body: JSON.stringify({ command: "scan", mode: "manual", symbols: ["BTCUSDT"] }),
+    }), e);
+    const first = await makeRequest();
+    const second = await makeRequest();
+    assert.equal(first.status, 202);
+    assert.equal(second.status, 202);
+    const firstBody = await first.json();
+    const secondBody = await second.json();
+    assert.notEqual(firstBody.request_id, secondBody.request_id);
+    assert.equal(dispatches.length, 2);
+    assert.notEqual(dispatches[0].inputs.request_id, dispatches[1].inputs.request_id);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
