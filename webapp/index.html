@@ -255,7 +255,7 @@ function renderCoins(){const q=(document.getElementById('coinSearch')?.value||''
 function clearCoins(){selected.clear();renderCoins()}
 function selectAllVisible(){document.querySelectorAll('.coin').forEach(b=>selected.add(b.dataset.symbol));renderCoins()}
 let panelScanBusy=false;let activePanelRequestId='';let activeScanSignals=[];let activeResultPageId='scanResult';
-async async async function sendAction(action,extra={}){
+async function sendAction(action,extra={}){
  const initData=await getTelegramInitData();if(!initData){toast('تلگرام باز است، اما اطلاعات امن Mini App دریافت نشد. از دکمه ورود به سیگنال کنار کادر پیام دوباره وارد شو.');return}
  if(action==='status'){await loadPanelData();toast('وضعیت داده‌ها و موتورهای پنل به‌روزرسانی شد.');return}
  if(action==='report'){
