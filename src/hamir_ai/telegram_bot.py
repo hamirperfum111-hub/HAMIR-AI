@@ -25,6 +25,7 @@ from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m, choose_
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
 from hamir_ai.gold_macro import assess_gold_macro, fetch_gold_calendar
+from hamir_ai.release_policy import engine_release_approved
 
 log = logging.getLogger("hamir_ai.telegram")
 MAX_SCAN_SYMBOLS = 60
@@ -79,10 +80,10 @@ def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | No
 
 def _strategy_approved() -> bool:
     """Separate release gate; defaults closed even if channel publishing is enabled."""
-    return os.getenv("TELEGRAM_STRATEGY_APPROVED", "false").strip().lower() == "true"
+    return engine_release_approved("crypto")
 
 def _gold_strategy_approved() -> bool:
-    return os.getenv("TELEGRAM_GOLD_STRATEGY_APPROVED", "false").strip().lower() == "true"
+    return engine_release_approved("gold")
 
 
 def _signal_engine(signal: str) -> str:
@@ -105,7 +106,7 @@ def _channel_signal_approved(signal: str) -> bool:
     if engine == "gold":
         return _gold_strategy_approved()
     if engine == "super_risky":
-        return os.getenv("TELEGRAM_SUPER_RISKY_APPROVED", "false").strip().lower() == "true"
+        return engine_release_approved("super_risky")
     return _strategy_approved()
 
 
