@@ -54,6 +54,7 @@ class Trade:
     stop_distance_pct: float = 0.0
     stop_gap: bool = False
     stop_gap_excess_pct: float = 0.0
+    stop_reason: str = ""
     same_bar_stop_target_collision: bool = False
     bars_to_exit: int = 0
     exit_price: float = 0.0
@@ -95,6 +96,7 @@ def _simulate_target_details(
     same_bar_collision = False
     stop_gap = False
     stop_gap_excess_pct = 0.0
+    stop_reason = ""
     for offset, bar in enumerate(bars[start_index:end], start=1):
         stop_hit = bar.low <= stop if side == "LONG" else bar.high >= stop
         target_hit = bar.high >= target if side == "LONG" else bar.low <= target
@@ -104,6 +106,12 @@ def _simulate_target_details(
             if stop_gap:
                 stop_gap_excess_pct = abs(bar.open - stop) / entry * 100
             exit_price = min(stop, bar.open) if side == "LONG" else max(stop, bar.open)
+            stop_reason = (
+                "GAP_AND_SAME_BAR_COLLISION" if stop_gap and same_bar_collision else
+                "GAP_STOP" if stop_gap else
+                "SAME_BAR_STOP_TARGET_COLLISION" if same_bar_collision else
+                "PLAIN_STOP_TOUCH"
+            )
             outcome, bars_to_exit = "SL", offset
             break
         if target_hit:
@@ -124,6 +132,7 @@ def _simulate_target_details(
         "same_bar_stop_target_collision": same_bar_collision,
         "stop_gap": stop_gap,
         "stop_gap_excess_pct": stop_gap_excess_pct,
+        "stop_reason": stop_reason,
     }
 
 
@@ -392,6 +401,7 @@ def simulate_symbol(
             stop_distance_pct=abs(entry - stop) / entry * 100,
             stop_gap=tp1_details["stop_gap"],
             stop_gap_excess_pct=tp1_details["stop_gap_excess_pct"],
+            stop_reason=tp1_details["stop_reason"],
             same_bar_stop_target_collision=tp1_details["same_bar_stop_target_collision"],
             bars_to_exit=tp1_details["bars_to_exit"],
             exit_price=tp1_details["exit_price"],
@@ -1208,6 +1218,13 @@ def _stop_diagnostics(trades: list[Trade]) -> dict:
             "stops": count,
             "gap_stops": sum(t.stop_gap for t in items),
             "same_bar_stop_target_collisions": sum(t.same_bar_stop_target_collision for t in items),
+            "stop_reason_counts": {
+                reason: sum(t.stop_reason == reason for t in items)
+                for reason in (
+                    "GAP_AND_SAME_BAR_COLLISION", "GAP_STOP",
+                    "SAME_BAR_STOP_TARGET_COLLISION", "PLAIN_STOP_TOUCH",
+                )
+            },
             "plain_stop_touches": sum(
                 not t.stop_gap and not t.same_bar_stop_target_collision for t in items
             ),
