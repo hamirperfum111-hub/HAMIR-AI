@@ -570,6 +570,8 @@ def evaluate_hsltc(
     _prevalidated: bool = False,
     min_displacement_atr: float = 0.8,
     fvg_reclaim_fraction: float = 0.5,
+    sweep_lookback: int = 20,
+    sweep_max_age: int = 10,
     setup_type: str = "LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST",
 ) -> SignalCandidate | None:
     """Evaluate closed candles; profit targets adapt to structure and trade risk.
@@ -589,6 +591,8 @@ def evaluate_hsltc(
         raise ValueError("invalid stop parameter")
     if min_displacement_atr <= 0 or not 0 < fvg_reclaim_fraction < 1:
         raise ValueError("invalid research setup thresholds")
+    if sweep_lookback < 5 or sweep_max_age < 4:
+        raise ValueError("invalid sweep window parameters")
     legacy_targets = (tp1_pct, tp2_pct, tp3_pct)
     if any(value is not None for value in legacy_targets):
         if any(value is None for value in legacy_targets) or not (
@@ -630,7 +634,8 @@ def evaluate_hsltc(
     def find_setup(bars: list[Candle], atr_value: float, setup_diagnostics: list[str]) -> _Setup | None:
         # Keep the strict production call shape unchanged for existing callers
         # and test doubles. Only research profiles pass the extra thresholds.
-        if min_displacement_atr == 0.8 and fvg_reclaim_fraction == 0.5:
+        if (min_displacement_atr == 0.8 and fvg_reclaim_fraction == 0.5
+                and sweep_lookback == 20 and sweep_max_age == 10):
             if diagnostics is not None:
                 return _find_liquidity_setup(bars, atr_value, diagnostics=setup_diagnostics)
             return _find_liquidity_setup(bars, atr_value)
@@ -638,10 +643,12 @@ def evaluate_hsltc(
             return _find_liquidity_setup(
                 bars, atr_value, diagnostics=setup_diagnostics,
                 min_displacement_atr=min_displacement_atr, reclaim_fraction=fvg_reclaim_fraction,
+                sweep_lookback=sweep_lookback, max_age=sweep_max_age,
             )
         return _find_liquidity_setup(
             bars, atr_value,
             min_displacement_atr=min_displacement_atr, reclaim_fraction=fvg_reclaim_fraction,
+            sweep_lookback=sweep_lookback, max_age=sweep_max_age,
         )
 
     atr_15m = atr(candles_15m[-100:], 14)
@@ -756,6 +763,28 @@ def evaluate_hsltc_relaxed_research(
         diagnostics=diagnostics, _prevalidated=_prevalidated,
         min_displacement_atr=0.65, fvg_reclaim_fraction=0.40,
         setup_type="HSLTC_RELAXED_RESEARCH",
+    )
+
+
+def evaluate_hsltc_sweep_window_research(
+    candles_15m: list[Candle],
+    candles_30m: list[Candle],
+    candles_1h: list[Candle],
+    *,
+    diagnostics: list[str] | None = None,
+    _prevalidated: bool = False,
+) -> SignalCandidate | None:
+    """Research-only sweep-window sensitivity; production defaults stay unchanged.
+
+    Tests a shorter 12-bar liquidity range and 14-bar setup freshness window.
+    Displacement, FVG reclaim, directional alignment, BOS, stop, targets and
+    execution assumptions remain identical to the frozen baseline.
+    """
+    return evaluate_hsltc(
+        candles_15m, candles_30m, candles_1h,
+        diagnostics=diagnostics, _prevalidated=_prevalidated,
+        sweep_lookback=12, sweep_max_age=14,
+        setup_type="HSLTC_SWEEP_WINDOW_RESEARCH",
     )
 
 
