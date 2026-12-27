@@ -1033,3 +1033,11 @@ def test_super_risky_report_exposes_unverified_leverage_assumptions():
     assert '"maintenance_margin_rate": 0.005' in section
     assert '"contract_max_leverage": 50' in section
     assert "not verified TheTrueTrade contract/user risk tiers" in section
+
+
+def test_backtest_gold_evaluator_includes_independent_30m_fallback():
+    from pathlib import Path
+
+    source = Path("src/hamir_ai/backtest.py").read_text(encoding="utf-8")
+    assert "return evaluate_gold_15m(c15, c60) or evaluate_gold_30m(c30, c60)" in source
+    assert '"strategy": "GOLD_15M_PRIMARY_30M_FALLBACK_SWEEP_RECLAIM"' in source

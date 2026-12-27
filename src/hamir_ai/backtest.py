@@ -23,7 +23,7 @@ from hamir_ai.strategy_research import (
     evaluate_sweep_lookback_12, evaluate_sweep_max_age_14,
     evaluate_displacement_065, evaluate_fvg_reclaim_040,
 )
-from hamir_ai.gold_strategy import evaluate_gold_15m
+from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m
 from hamir_ai.super_risky_strategy import evaluate_super_risky_5m
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
@@ -1768,10 +1768,12 @@ async def run_live_historical_backtest() -> dict:
                 research_5m_error = str(exc)[:300]
         return symbol, histories, None, research_5m_error
 
-    def gold_backtest_evaluator(c15, _c30, c60, diagnostics=None, _prevalidated=False):
+    def gold_backtest_evaluator(c15, c30, c60, diagnostics=None, _prevalidated=False):
         # The point-in-time macro calendar is not archived in this backtest;
         # evaluate the gold price-action engine separately and report this limit.
-        return evaluate_gold_15m(c15, c60)
+        # Test both execution timeframes; prefer 15m but let 30m act as the
+        # independent fallback when no 15m sweep/reclaim is present.
+        return evaluate_gold_15m(c15, c60) or evaluate_gold_30m(c30, c60)
 
     loaded_results = await asyncio.gather(
         *(load_symbol_history(contract) for contract in candidates)
@@ -2039,7 +2041,7 @@ async def run_live_historical_backtest() -> dict:
         "research_gold_15m": {
             "enabled": True,
             "status": "research_only_separate_from_crypto_hsltc",
-            "strategy": "GOLD_15M_SWEEP_RECLAIM",
+            "strategy": "GOLD_15M_PRIMARY_30M_FALLBACK_SWEEP_RECLAIM",
             "max_holding_bars": 4,
             "fee_bps_per_side": 6,
             "slippage_bps_per_side": 3,
