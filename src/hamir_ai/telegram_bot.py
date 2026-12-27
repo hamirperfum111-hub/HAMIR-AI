@@ -1304,7 +1304,6 @@ async def _scan_super_risky_market(selected_symbols: list[str] | None = None) ->
                     f"Setup: {candidate.setup_type} | TF: 5m\n"
                     f"Signal candle: {_signal_candle_label(signal_time)}\n"
                     f"Net RR after spread and costs: {net_rr:.2f}R\n"
-                    f"Research engine: Super-Risky | paper monitoring only"
                     f"{leverage}\nشناسه: {contract.market_symbol}:{candidate.side}:{signal_time}:5m"
                 )
             except Exception as exc:
