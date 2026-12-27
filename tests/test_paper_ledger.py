@@ -38,12 +38,15 @@ def test_stop_first_on_same_bar_and_gap_is_recorded(tmp_path):
     assert stop["max_adverse_r"] == pytest.approx(1.5)
 
 
-def test_tp_and_time_are_separate_and_time_can_be_profitable(tmp_path):
+def test_no_timeout_before_tp1_and_two_hour_window_closes_at_last_target(tmp_path):
     db = ledger(tmp_path)
     db.record_signal(symbol="ETHUSDT", side="LONG", setup_type="SWEEP_FVG",
                      signal_time=900, entry=100, stop=98, targets=(101, 102, 103))
     db.process_candles("ETHUSDT", [candle(1800,100,101.2,99.8,101.1)])
-    assert db.report()["tp"] == 1
+    row = db.export_records()[0]
+    assert row["status"] == "OPEN"
+    assert row["target_stage"] == 1
+    assert db.report()["tp"] == 0
 
     db.record_signal(symbol="SOLUSDT", side="LONG", setup_type="SWEEP_FVG",
                      signal_time=900, entry=100, stop=98, targets=(105, 106, 107))
@@ -51,8 +54,16 @@ def test_tp_and_time_are_separate_and_time_can_be_profitable(tmp_path):
             candle(3600,100.4,100.8,100.0,100.6), candle(4500,100.6,100.9,100.1,100.8)]
     db.process_candles("SOLUSDT", bars)
     report = db.report()
-    assert report["time"] == 1
-    assert report["net_positive"] >= 1
+    assert report["open"] == 1
+    assert "time" not in report
+
+    # After TP1, a full two-hour window without TP2 closes at TP1.
+    timeout_bars = [candle(1800 + i * 900, 101, 101.5, 100.5, 101.1) for i in range(1, 9)]
+    assert db.process_candles("ETHUSDT", timeout_bars) == 1
+    row = next(x for x in db.export_records() if x["symbol"] == "ETHUSDT")
+    assert row["status"] == "TP"
+    assert row["target_stage"] == 1
+    assert row["exit_price"] == 101
 
 
 def test_candles_are_not_processed_twice(tmp_path):
@@ -79,10 +90,11 @@ def test_gold_paper_trades_are_reported_separately_by_instrument(tmp_path):
                      signal_time=900, entry=2600, stop=2590, targets=(2615, 2625, 2635))
     db.process_candles("XAUUSDT", [candle(1800, 2600, 2616, 2598, 2612)])
     report = db.report()
-    assert report["tp"] == 1
-    assert report["by_symbol"]["XAUUSDT"]["tp"] == 1
+    assert report["tp"] == 0
+    assert report["open"] == 1
+    assert report["by_symbol"]["XAUUSDT"]["open"] == 1
+    assert report["by_symbol"]["XAUUSDT"]["tp"] == 0
     assert report["by_symbol"]["XAUUSDT"]["sl"] == 0
-    assert report["by_symbol"]["XAUUSDT"]["time"] == 0
 
 def test_30m_signal_does_not_replay_15m_bar_closed_before_entry(tmp_path):
     db = ledger(tmp_path)
@@ -90,7 +102,7 @@ def test_30m_signal_does_not_replay_15m_bar_closed_before_entry(tmp_path):
     # candle at 900 is inside that signal candle and predates the entry.
     db.record_signal(
         symbol="BTCUSDT", side="LONG", setup_type="SWEEP_FVG_30M",
-        signal_time=1800, entry=100, stop=99, targets=(101, 102, 103),
+        signal_time=1800, entry=100, stop=99, targets=(101, 102, 103), timeframe="30m",
     )
     changed = db.process_candles("BTCUSDT", [
         candle(900, 100, 100.5, 98.5, 99),  # pre-entry stop touch: must be ignored
@@ -229,7 +241,8 @@ def test_d1_restore_does_not_downgrade_a_newer_local_closed_record(tmp_path):
         "bars_held": 0, "last_processed_time": 899,
     }
     assert db.import_records([stale_d1]) == 0
-    assert db.export_records()[0]["status"] == "TP"
+    assert db.export_records()[0]["status"] == "OPEN"
+    assert db.export_records()[0]["target_stage"] == 1
 
 
 def test_forward_paper_report_keeps_scan_diagnostics(tmp_path, monkeypatch):
