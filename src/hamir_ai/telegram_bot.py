@@ -230,8 +230,8 @@ def _scan_funnel_line(funnel: dict[str, int]) -> str:
     """Render deterministic scan-stage counts to explain where opportunities disappear."""
     order = (
         "contracts", "orderbooks_ok", "orderbook_errors", "quote_missing", "crossed_books",
-        "price_or_volume_missing", "spread_too_wide", "spread_eligible",
-        "history_ready", "symbols_evaluated", "smart_batches", "smart_fallback_expansions",
+        "price_or_volume_missing", "spread_too_wide", "backfill_candidates_checked",
+        "backfill_eligible_added", "spread_eligible", "history_ready", "symbols_evaluated", "smart_batches", "smart_fallback_expansions",
         "smart_candidates_considered", "strategy_candidates", "strategy_rejections",
         "stale_candles", "stale_final_orderbooks", "quote_refresh_failures", "quote_invalid",
         "wide_final_spread", "entry_rejections", "paper_records",
@@ -282,6 +282,16 @@ def _universe_priority_line(ranked_priority) -> str:
     return "\nاولویت بررسی (کیفیت/Basis/دفتر سفارش): " + " | ".join(items)
 
 
+def _ranked_backfill_batch(ranked, enriched_symbols: set[str], batch_size: int = 6):
+    """Return the next highest-volume contracts not yet order-book checked."""
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
+    return [
+        contract for contract in ranked
+        if contract.market_symbol not in enriched_symbols
+    ][:batch_size]
+
+
 async def _scan_market(
     selected_symbols: list[str] | None = None, *, smart: bool = False,
     engine: str | None = None, discovery_only: bool = False,
@@ -326,25 +336,61 @@ async def _scan_market(
 
     async def enrich(contract):
         async with semaphore:
-            book = await client.get_orderbook(contract.market_symbol)
-        bid, ask = best_executable_quotes(book)
-        pressure = orderbook_pressure(book, depth=5, now=time.time(), max_age_seconds=15)
-        return contract.model_copy(update={
-            "bid": bid,
-            "ask": ask,
-            "book_imbalance_5": pressure.imbalance_5,
-            "microprice_delta_bps": pressure.microprice_delta_bps,
-        })
+            book = await client.get_orderbook(contract.mar    valid = []
+    enrichment_failures = []
+    enriched_symbols = {contract.market_symbol for contract in liquid}
 
-    enriched = await asyncio.gather(*(enrich(c) for c in liquid), return_exceptions=True)
-    enrichment_failures = [
-        (contract.market_symbol, str(result)[:180])
-        for contract, result in zip(liquid, enriched)
-        if isinstance(result, Exception)
-    ]
+    async def enrich_batch(batch):
+        results = await asyncio.gather(
+            *(enrich(contract) for contract in batch),
+            return_exceptions=True,
+        )
+        for contract, result in zip(batch, results):
+            if isinstance(result, Exception):
+                enrichment_failures.append((contract.market_symbol, str(result)[:180]))
+            else:
+                valid.append(result)
+
+    await enrich_batch(liquid)
+    scanner_config = ScannerConfig(
+        max_spread_pct=settings.scanner_max_spread_pct,
+        require_two_sided_book=True,
+    )
+    selected = eligible_contracts(valid, scanner_config)[:MAX_SCAN_SYMBOLS]
+    initial_eligible_symbols = {item.market_symbol for item in selected}
+
+    # Do not stop at the first 60 volume-ranked tickers. If some fail their
+    # executable-book/spread checks, backfill from the next ranked contracts
+    # until 60 eligible symbols are found or the exchange catalogue is exhausted.
+    backfill_candidates_checked = 0
+    if requested is None and engine != "gold":
+        while len(selected) < MAX_SCAN_SYMBOLS:
+            batch = _ranked_backfill_batch(ranked, enriched_symbols, batch_size=6)
+            if not batch:
+                break
+            enriched_symbols.update(contract.market_symbol for contract in batch)
+            backfill_candidates_checked += len(batch)
+            await enrich_batch(batch)
+            selected = eligible_contracts(valid, scanner_config)[:MAX_SCAN_SYMBOLS]
+
+    # Gold instruments remain independently eligible even below the crypto
+    # top-volume cutoff; do not let their volume position suppress their engine.
+    selected_symbols = {item.market_symbol for item in selected}
+    for gold in valid:
+        if gold.market_symbol in {"XAUUSDT", "PAXGUSDT"} and gold.market_symbol not in selected_symbols:
+            if eligible_contracts([gold], scanner_config):
+                selected.append(gold)
+                selected_symbols.add(gold.market_symbol)
+
     enrichment_errors = len(enrichment_failures)
     funnel["orderbook_errors"] = enrichment_errors
-    funnel["orderbooks_ok"] = len(valid := [item for item in enriched if not isinstance(item, Exception)])
+    funnel["orderbooks_ok"] = len(valid)
+    funnel["backfill_candidates_checked"] = backfill_candidates_checked
+    funnel["backfill_eligible_added"] = sum(
+        item.market_symbol not in initial_eligible_symbols
+        and item.market_symbol not in {"XAUUSDT", "PAXGUSDT"}
+        for item in selected
+    )
     # Explain why an otherwise successful book cannot enter the eligible universe.
     quote_missing = sum(item.bid is None or item.ask is None for item in valid)
     crossed_books = sum(item.bid is not None and item.ask is not None and item.ask <= item.bid for item in valid)
@@ -375,18 +421,9 @@ async def _scan_market(
         )
     for symbol, error in enrichment_failures:
         log.error("Order-book enrichment failed for %s: %s", symbol, error)
-    selected = eligible_contracts(
-        valid,
-        ScannerConfig(
-            max_spread_pct=settings.scanner_max_spread_pct,
-            require_two_sided_book=True,
-        ),
-    )[:MAX_SCAN_SYMBOLS]
-    # Keep the two dedicated gold instruments in their own engine even when
-    # their turnover is below the crypto universe's top-60 cutoff.
-    selected_symbols = {item.market_symbol for item in selected}
-    for gold in valid:
-        if gold.market_symbol in {"XAUUSDT", "PAXGUSDT"} and gold.market_symbol not in selected_symbols:
+
+    funnel["spread_eligible"] = len(selected)
+UUSDT", "PAXGUSDT"} and gold.market_symbol not in selected_symbols:
             if eligible_contracts(
                 [gold], ScannerConfig(max_spread_pct=settings.scanner_max_spread_pct, require_two_sided_book=True)
             ):
