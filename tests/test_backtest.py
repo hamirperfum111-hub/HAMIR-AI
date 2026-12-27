@@ -1029,10 +1029,12 @@ def test_super_risky_report_exposes_unverified_leverage_assumptions():
     end = source.index('"research_5m": {', start)
     section = source[start:end]
 
-    assert '"status": "HYPOTHETICAL_NOT_VENUE_VERIFIED"' in section
-    assert '"maintenance_margin_rate": 0.005' in section
-    assert '"contract_max_leverage": 50' in section
-    assert "not verified TheTrueTrade contract/user risk tiers" in section
+    assert '"status": "LEVERAGE_WITHHELD_MMR_UNIT_AND_POSITION_NOTIONAL_REQUIRED"' in section
+    assert '"maintenance_margin_rate": None' in section
+    assert '"contract_max_leverage": None' in section
+    assert '"maintenance_margin_rate_raw": contract.maintenance_margin_rate' in section
+    assert '"leverage_tiers": contract.leverage_tiers' in section
+    assert "no leverage/ROI is inferred" in section
 
 
 def test_backtest_gold_evaluator_includes_independent_30m_fallback():

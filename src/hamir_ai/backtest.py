@@ -415,14 +415,14 @@ def simulate_super_risky_5m(
     fee_bps: float = 6.0,
     slippage_bps: float = 3.0,
     max_hold_bars: int = 3,
-    assumed_mmr: float = 0.005,
-    assumed_contract_max_leverage: int = 50,
+    assumed_mmr: float | None = None,
+    assumed_contract_max_leverage: int | None = None,
 ) -> list[Trade]:
     """Research-only one-target super-risky scalper.
 
-    MMR and max leverage are explicit hypothetical inputs until TheTrueTrade
-    contract/position-size risk tiers are machine-verified. This routine cannot
-    approve live leverage or publish signals.
+    Leverage remains unset by default. TheTrueTrade exposes raw MMR and
+    notional-based max-leverage tiers, but MMR units and the user's intended
+    position notional must be verified before producing a leverage estimate.
     """
     if fee_bps < 0 or slippage_bps < 0 or max_hold_bars != 3:
         raise ValueError("invalid super-risky research parameters")
@@ -2062,10 +2062,21 @@ async def run_live_historical_backtest() -> dict:
             "max_holding_bars": 3,
             "one_target_one_stop": True,
             "leverage_assumptions": {
-                "status": "HYPOTHETICAL_NOT_VENUE_VERIFIED",
-                "maintenance_margin_rate": 0.005,
-                "contract_max_leverage": 50,
-                "warning": "MMR and max leverage are scenario inputs, not verified TheTrueTrade contract/user risk tiers; margin ROI is not release evidence.",
+                "status": "LEVERAGE_WITHHELD_MMR_UNIT_AND_POSITION_NOTIONAL_REQUIRED",
+                "maintenance_margin_rate": None,
+                "contract_max_leverage": None,
+                "warning": "TheTrueTrade market metadata exposes raw maintenanceMarginRate, maxLeverage and notional-based leverageTiers. Raw MMR unit and user position notional are not yet verified; no leverage/ROI is inferred.",
+            },
+            "contract_margin_metadata": {
+                contract.market_symbol: {
+                    "maintenance_margin_rate_raw": contract.maintenance_margin_rate,
+                    "max_leverage": contract.max_leverage,
+                    "default_leverage": contract.default_leverage,
+                    "leverage_tiers": contract.leverage_tiers,
+                    "mmr_unit_verified": False,
+                }
+                for contract in candidates
+                if contract.market_symbol in research_5m_symbols
             },
             "metrics": super_risky_metrics(super_risky_5m_trades),
             "trades": [asdict(t) for t in super_risky_5m_trades],

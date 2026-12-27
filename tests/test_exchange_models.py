@@ -178,3 +178,23 @@ def test_get_orderbook_falls_back_only_on_unknown_ticker_and_keeps_missing_times
         "/futures/markets/orderbook",
     ]
     assert book.timestamp is None
+
+
+def test_contract_normalizes_venue_margin_and_leverage_tiers():
+    row = TheTrueTradeClient._normalize_market_row({
+        "symbol": "1000PEPEUSDT",
+        "maintenanceMarginRate": "0.1",
+        "maxLeverage": 75,
+        "defaultLeverage": 10,
+        "leverageTiers": [
+            {"minNotional": "0", "maxNotional": "20000", "maxLeverage": 75},
+            {"minNotional": "20000", "maxNotional": "200000", "maxLeverage": 50},
+        ],
+    })
+    from hamir_ai.exchange.models import Contract
+
+    market = Contract.model_validate(row)
+    assert market.maintenance_margin_rate == 0.1
+    assert market.max_leverage == 75
+    assert market.default_leverage == 10
+    assert market.leverage_tiers[0]["maxNotional"] == "20000"

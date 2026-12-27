@@ -40,11 +40,15 @@ class Contract(BaseModel):
     microprice_delta_bps: float | None = None
     funding_rate: float | None = None
     next_funding_rate: float | None = None
+    maintenance_margin_rate: float | None = None
+    max_leverage: int | None = None
+    default_leverage: int | None = None
+    leverage_tiers: list[dict] = Field(default_factory=list)
 
     @field_validator(
         "last_price", "base_volume", "target_volume", "bid", "ask", "high",
         "low", "open_interest", "open_interest_usd", "index_price", "mark_price",
-        "funding_interval_hours", "funding_rate", "next_funding_rate", mode="before"
+        "funding_interval_hours", "funding_rate", "next_funding_rate", "maintenance_margin_rate", mode="before"
     )
     @classmethod
     def parse_numeric(cls, value):
