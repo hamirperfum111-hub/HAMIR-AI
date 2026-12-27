@@ -40,7 +40,7 @@ def test_scan_funnel_line_defaults_missing_counts_to_zero():
         "backfill_eligible_added=0 | spread_eligible=0 | "
         "history_ready=0 | symbols_evaluated=0 | smart_batches=0 | smart_fallback_expansions=0 | "
         "smart_candidates_considered=0 | strategy_candidates=0 | strategy_rejections=0 | "
-        "shadow_regime_router_candidates=0 | shadow_regime_router_rejections=0 | "
+        "shadow_regime_router_candidates=0 | shadow_regime_router_rejections=0 | shadow_paper_records=0 | "
         "stale_candles=0 | stale_final_orderbooks=0 | quote_refresh_failures=0 | quote_invalid=0 | "
         "wide_final_spread=0 | entry_rejections=0 | paper_records=0"
     )
