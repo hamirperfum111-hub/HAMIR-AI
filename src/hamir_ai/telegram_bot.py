@@ -374,7 +374,7 @@ async def _scan_market_with_http_client(
         api_secret=settings.t3_api_secret,
         http_client=http_client,
         timeout=8.0,
-        request_interval=0.09,
+        request_interval=0.08,
     )
     now = int(time.time())
     contracts = await client.get_contracts()
