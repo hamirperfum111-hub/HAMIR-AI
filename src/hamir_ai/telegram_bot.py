@@ -736,6 +736,10 @@ async def _scan_market(
                         f"/TP1={shadow_candidate.targets[0]:.8g}"
                     )
                     try:
+                        shadow_entry_time = _candidate_entry_boundary(shadow_candidate, c15, c30)
+                        shadow_max_age = 20 * 60 if shadow_candidate.timeframe == "15m" else 35 * 60
+                        if not 0 <= int(now) - shadow_entry_time <= shadow_max_age:
+                            raise ValueError("gold shadow candidate timeframe candle is stale")
                         shadow_book = await client.get_orderbook(contract.market_symbol)
                         if not orderbook_is_fresh(shadow_book, now=time.time(), max_age_seconds=15):
                             raise ValueError("gold shadow order book stale or untimestamped")
@@ -747,7 +751,7 @@ async def _scan_market(
                         inserted = ledger.record_signal(
                             symbol=contract.market_symbol, side=shadow_candidate.side,
                             setup_type=f"GOLD_SHADOW_{shadow_candidate.setup_type}_{shadow_candidate.timeframe.upper()}",
-                            signal_time=_candidate_entry_boundary(shadow_candidate, c15, c30), entry=shadow_entry,
+                            signal_time=shadow_entry_time, entry=shadow_entry,
                             stop=shadow_stop, targets=shadow_targets,
                         )
                         if inserted:
@@ -778,6 +782,10 @@ async def _scan_market(
                     # only after the same fresh-quote and friction checks used
                     # by the primary path. It never reaches the publisher.
                     try:
+                        shadow_entry_time = _candidate_entry_boundary(shadow_candidate, c15, c30)
+                        shadow_max_age = 20 * 60 if shadow_candidate.timeframe == "15m" else 35 * 60
+                        if not 0 <= int(now) - shadow_entry_time <= shadow_max_age:
+                            raise ValueError("shadow candidate timeframe candle is stale")
                         shadow_book = await client.get_orderbook(contract.market_symbol)
                         if not orderbook_is_fresh(
                             shadow_book, now=time.time(), max_age_seconds=15,
@@ -800,7 +808,7 @@ async def _scan_market(
                             symbol=contract.market_symbol,
                             side=shadow_candidate.side,
                             setup_type=f"MAGIC_CAT_SHADOW_{shadow_candidate.setup_type}_{shadow_candidate.timeframe.upper()}",
-                            signal_time=_candidate_entry_boundary(shadow_candidate, c15, c30),
+                            signal_time=shadow_entry_time,
                             entry=shadow_entry,
                             stop=shadow_stop,
                             targets=shadow_targets,
