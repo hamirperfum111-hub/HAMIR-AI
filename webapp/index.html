@@ -446,6 +446,7 @@ function candleSvg(candles,signal,liveCandle){
 async function loadSignalCandles(signal){
  const target=document.getElementById('signalCandleChart');if(!target)return;const initData=await getTelegramInitData();if(!initData)return;
  const symbol=String(signal.symbol||'').toUpperCase();if(!/^[A-Z0-9]{2,24}USDT$/.test(symbol))return;
+ const resolution=({'5m':'5','15m':'15','30m':'30'})[String(signal.timeframe||'15m').toLowerCase()]||'15';
  target.innerHTML='<div class="empty">در حال دریافت کندل‌های زنده...</div>';
  try{
   const url='https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/candles?symbol='+encodeURIComponent(symbol)+'&resolution=15&countback=80';
@@ -458,6 +459,8 @@ async function loadSignalCandles(signal){
 function renderLatestSignal(){const el=document.getElementById('analysisLatest');if(!el)return;const s=panelSignals.find(x=>x.status==='OPEN')||panelSignals[0];if(!s){el.innerHTML='<div class="empty"><div class="emptyico">⌁</div>هنوز سیگنال ثبت‌شده‌ای برای نمایش وجود ندارد.</div>';return}el.innerHTML='<div class="listrow"><b>'+escapeHtml(s.symbol)+' · '+escapeHtml(s.side)+'</b><span class="'+(s.status==='SL'?'red':s.status==='TP'?'green':'gold')+'">'+escapeHtml(s.status==='TP'?'TP1':s.status)+'</span></div><div class="signal-chart" id="signalCandleChart">در حال دریافت کندل‌های زنده...</div>'+levelChart(s)+'<div class="levels"><div class="level"><span>Entry</span><b class="gold">'+Number(s.entry).toPrecision(8)+'</b></div><div class="level"><span>Stop Loss</span><b class="red">'+Number(s.stop).toPrecision(8)+'</b></div><div class="level"><span>TP1 / TP2 / TP3</span><b class="green">'+[s.tp1,s.tp2,s.tp3].map(v=>Number(v).toPrecision(7)).join(' / ')+'</b></div><div class="level"><span>نتیجه</span><b>'+((s.net_return_pct==null)?'در جریان':Number(s.net_return_pct).toFixed(3)+'%')+'</b></div></div><div class="muted">ستاپ: '+escapeHtml(s.setup_type)+' · زمان صدور: '+new Date(s.signal_time*1000).toLocaleString('fa-IR')+'</div>';loadSignalCandles(s)}
 function showSignalDetail(index){
  const signal=panelSignals[index];if(!signal)return;
+ const entry=Number(signal.entry),direction=String(signal.side).toUpperCase()==='SHORT'?-1:1;
+ const targetPct=value=>{const pct=direction*(Number(value)-entry)/entry*100;return (pct>=0?'+':'')+pct.toFixed(2)+'%'};
  const label=signal.status==='TP'?'تارگت '+(signal.target_stage||1)+' ثبت شد':signal.status==='SL'?'استاپ':'در حال رصد';
  const pnl=signal.net_return_pct==null?'در جریان':(Number(signal.net_return_pct)>0?'+':'')+Number(signal.net_return_pct).toFixed(3)+'%';
  const el=document.getElementById('signalDetailContent');
