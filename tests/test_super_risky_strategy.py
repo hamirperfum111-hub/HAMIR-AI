@@ -224,6 +224,7 @@ def test_super_risky_accepts_recent_sweep_followed_by_separate_micro_break():
         for i in range(220)
     ]
     # The sweep/reclaim occurs three closed bars before the decision candle.
+    candles[-15] = candles[-15].model_copy(update={"high": 101.5})
     candles[-4] = Candle(timestamp=candles[-4].timestamp, open=100.0, high=100.1, low=98.8, close=100.1, volume=180)
     candles[-3] = Candle(timestamp=candles[-3].timestamp, open=100.0, high=100.2, low=99.9, close=100.1, volume=100)
     candles[-2] = Candle(timestamp=candles[-2].timestamp, open=100.1, high=100.3, low=100.0, close=100.2, volume=100)
