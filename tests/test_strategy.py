@@ -41,6 +41,27 @@ def test_liquidity_sweep_displacement_fvg_retest_long():
     assert setup.fvg_high > setup.fvg_low
 
 
+def test_sweep_window_research_profile_changes_only_declared_sweep_window(monkeypatch):
+    import hamir_ai.strategy as strategy
+
+    captured = {}
+    def fake_find(bars, atr_value, **kwargs):
+        captured.update(kwargs)
+        return None
+
+    monkeypatch.setattr(strategy, "_find_liquidity_setup", fake_find)
+    rows = [(100, 100.3, 99.7, 100.05) for _ in range(230)]
+    bars15 = make_candles(rows)
+    bars1h = make_candles(rows, step=3600)
+    strategy.evaluate_hsltc_sweep_window_research(
+        bars15, [], bars1h, _prevalidated=True,
+    )
+    assert captured["sweep_lookback"] == 12
+    assert captured["max_age"] == 14
+    assert captured["min_displacement_atr"] == 0.8
+    assert captured["reclaim_fraction"] == 0.5
+
+
 def test_no_sweep_means_no_setup():
     rows = [(100, 100.2, 99.8, 100.05) for _ in range(40)]
     assert _find_liquidity_setup(make_candles(rows), .5) is None
