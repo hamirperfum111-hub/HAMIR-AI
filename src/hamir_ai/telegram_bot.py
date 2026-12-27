@@ -778,9 +778,13 @@ async def _scan_market(
                     _record_rejection_counts(gold_shadow_rejections, shadow_diagnostics)
             else:
                 shadow_diagnostics: list[str] = []
-                shadow_candidate = evaluate_regime_router_research(
-                    c15, c30, c60, diagnostics=shadow_diagnostics,
-                )
+                if _shadow_router_enabled():
+                    shadow_candidate = evaluate_regime_router_research(
+                        c15, c30, c60, diagnostics=shadow_diagnostics,
+                    )
+                else:
+                    shadow_candidate = None
+                    shadow_diagnostics.append("SHADOW_ROUTER_QUARANTINED_AFTER_NEGATIVE_HISTORICAL_EXPECTANCY")
                 if shadow_candidate is not None:
                     funnel["shadow_regime_router_candidates"] = (
                         funnel.get("shadow_regime_router_candidates", 0) + 1
