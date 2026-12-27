@@ -102,17 +102,19 @@ def test_30m_signal_does_not_replay_15m_bar_closed_before_entry(tmp_path):
     # candle at 900 is inside that signal candle and predates the entry.
     db.record_signal(
         symbol="BTCUSDT", side="LONG", setup_type="SWEEP_FVG_30M",
-        signal_time=1800, entry=100, stop=99, targets=(101, 102, 103), timeframe="30m",
+        signal_time=1800, entry=100, stop=99, targets=(101, 102, 103),
+        timeframe="30m",
     )
     changed = db.process_candles("BTCUSDT", [
-        candle(900, 100, 100.5, 98.5, 99),  # pre-entry stop touch: must be ignored
-        candle(1800, 100, 101.2, 99.5, 101.1),  # first eligible 15m candle: TP
-    ])
+        candle(900, 100, 100.5, 98.5, 99),
+        candle(1800, 100, 101.2, 99.5, 101.1),
+    ], timeframe="30m")
     report = db.report()
-    assert changed == 1
-    assert report["open"] == 0
-    assert report["tp"] == 1
+    assert changed == 0
+    assert report["open"] == 1
+    assert report["tp"] == 0
     assert report["sl"] == 0
+    assert db.export_records()[0]["target_stage"] == 1
 
 
 def test_export_records_returns_json_safe_open_and_closed_signal_snapshots(tmp_path):
