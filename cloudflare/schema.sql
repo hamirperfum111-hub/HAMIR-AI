@@ -29,8 +29,6 @@ CREATE TABLE IF NOT EXISTS paper_signals (
   last_processed_time INTEGER NOT NULL DEFAULT 0,
   stop_gap INTEGER NOT NULL DEFAULT 0,
   same_bar_collision INTEGER NOT NULL DEFAULT 0,
-  target_stage INTEGER NOT NULL DEFAULT 0,
-  target_stage_time INTEGER,
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_paper_signals_status_time
