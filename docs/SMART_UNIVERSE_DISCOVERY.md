@@ -29,9 +29,11 @@ Missing optional inputs are neutral in the composite and reduce the reported cov
 ## Smart Selection behavior
 
 - Rank the eligible crypto universe using historical price behavior and market quality.
-- Deep-analyze the top 15 candidates in rank order.
-- Return only the first candidate in that order that independently passes the current strategy and fresh executable quote checks.
-- If none passes, report no valid setup and show the ranking/funnel diagnostics; do not manufacture a signal.
+- Deep-analyze the top 15 candidates in rank order as the first latency-bounded batch.
+- If a batch produces no independently valid signal, expand to the next 15 ranked candidates, repeating until a valid candidate is found or the eligible history-ready universe is exhausted (up to 60).
+- Stop after the first batch containing a valid candidate; return the highest-ranked candidate in that batch that independently passes the current strategy and fresh executable quote checks.
+- If the full eligible universe produces no valid setup, report no valid setup and show the ranking/funnel diagnostics; do not manufacture a signal.
+- Record the number of batches and actual candidates evaluated so a failed scan cannot silently hide unexamined ranked candidates.
 - Scheduled publishing performs independent smart scans for crypto and gold so one engine's unapproved or unsuitable candidate cannot suppress the other engine's approved candidate.
 - Gold is not ranked with the crypto cross-section; it keeps its dedicated gold strategy.
 
