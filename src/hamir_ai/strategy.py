@@ -638,15 +638,17 @@ def evaluate_hsltc(
     ):
         reject("INVALID_CANDLE_SERIES")
         return None
-    if len(candles_15m) < 220 or (candles_1h and len(candles_1h) < 200):
-        reject(f"INSUFFICIENT_HISTORY:15m={len(candles_15m)},1h={len(candles_1h)}")
+    if len(candles_15m) < 220:
+        reject(f"INSUFFICIENT_PRIMARY_15M_HISTORY:{len(candles_15m)}")
         return None
-    if candles_30m and len(candles_30m) < 220:
-        reject(f"INVALID_OR_INSUFFICIENT_30M_HISTORY:{len(candles_30m)}")
-        return None
+    # Short/missing context feeds are not fatal: use only fully formed
+    # 200-bar regimes, otherwise continue down the 30m -> 15m hierarchy.
     if candles_30m and not _prevalidated and not _valid_series(candles_30m):
-        reject(f"INVALID_OR_INSUFFICIENT_30M_HISTORY:{len(candles_30m)}")
-        return None
+        reject("INVALID_OPTIONAL_30M_CONTEXT")
+        candles_30m = []
+    if candles_1h and not _prevalidated and not _valid_series(candles_1h):
+        reject("INVALID_OPTIONAL_1H_CONTEXT")
+        candles_1h = []
 
     # Adaptive regime hierarchy: 1h first, then 30m, then 15m.
     # A neutral higher timeframe is not an automatic veto; a lower timeframe
@@ -656,7 +658,7 @@ def evaluate_hsltc(
         if len(candles_1h) >= 200 else "NEUTRAL"
     )
     bias_timeframe = "1h" if bias != "NEUTRAL" else "NEUTRAL"
-    if bias == "NEUTRAL" and candles_30m:
+    if bias == "NEUTRAL" and len(candles_30m) >= 200:
         bias = _directional_bias(candles_30m, prevalidated=_prevalidated)
         if bias != "NEUTRAL":
             bias_timeframe = "30m"
