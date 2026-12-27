@@ -51,3 +51,8 @@ Missing optional inputs are neutral in the composite and reduce the reported cov
 
 - Begin with the top 60 crypto futures contracts by reported quote turnover. If order-book or spread checks reject some, backfill from the next highest-volume contracts in bounded batches until 60 eligible symbols are available or the exchange catalogue is exhausted. Dedicated gold contracts remain separately eligible.
 The funnel separately reports the number of backfill contracts checked and the number of additional eligible symbols added. The scan does not silently treat the first 60 volume-ranked tickers as 60 eligible instruments.
+
+
+## Component overlap and weight policy
+
+The directional score uses three price-derived features on overlapping horizons: 1h path efficiency, 6h cross-sectional return, and the most recent 1h impulse measured on 15m bars. These are different properties (path cleanliness, medium-horizon magnitude, and near-term acceleration), but they are not statistically independent and can double-count the same directional move. Therefore they remain prioritization inputs only, not three independent signal confirmations. The scan report exposes each component separately. Weight changes require chronological out-of-sample ablation and correlation/stability checks; do not increase the number of price-derived votes. Order-book imbalance/microprice and basis remain shadow diagnostics until same-venue, horizon-matched net-of-cost evidence supports promotion.
