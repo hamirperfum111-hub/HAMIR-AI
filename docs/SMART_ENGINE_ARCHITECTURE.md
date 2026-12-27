@@ -72,3 +72,20 @@ Historical backtests currently omit verified historical spread and funding cover
 A setup remains research-only until it has enough completed, non-overlapping out-of-sample trades, multiple chronological folds, positive net expectancy after all venue-specific costs including funding, acceptable profit factor and confidence interval, stable symbol/regime performance, friction robustness, and prospective forward-paper confirmation. No thresholds are loosened solely to increase signal count.
 
 TheTrueTrade remains the primary venue. Toobit data may not be blended with TheTrueTrade prices, order books, fees or funding. Toobit signals, if ever enabled, require a separately labelled and independently validated pipeline.
+
+
+## 2026-12-27 research quarantine
+
+The 120-day historical report showed negative net expectancy for the experimental
+regime router (1,517 trades; TP1 net expectancy -0.2032%, profit factor 0.516).
+Its range-edge family (1,032 trades; -0.2137%, PF 0.503) and EMA20 pullback
+family (485 trades; -0.1809%, PF 0.547) both failed the release criteria.
+These families are therefore quarantined from live-scan shadow paper generation
+by default (HAMIR_ENABLE_SHADOW_ROUTER=false). Their evaluators remain in the
+offline research/backtest suite for future controlled experiments; this is not
+a promotion or deletion of their research code.
+
+The dedicated gold technical sample was only three trades and negative, so Gold
+publishing remains independently approval-gated. Super-Risky 5m also remains
+research-only until the dedicated history, execution-cost, margin-tier and
+forward-paper gates are complete. No strategy is approved by these results.
