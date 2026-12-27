@@ -44,3 +44,12 @@ The 5m report contained zero bars and zero trades; this is a data/activation gap
 - Prospective TheTrueTrade Paper-forward evidence, including quote freshness, entry drift, stop-gap and duplicate-publication audits.
 
 Until those checks pass, the correct behavior is to keep trading publication locked rather than manufacture a replacement or loosen filters to increase signal count.
+
+
+## Post-audit operational corrections
+
+- Paper trades now persist their timeframe and advance only on matching closed candles. The uniqueness key includes timeframe, preventing simultaneous 15m/30m records from colliding.
+- Legacy 30m records are reopened and replayed using 30m candles because prior TIME outcomes may have counted 15m bars. Legacy 15m panel identifiers remain compatible; 30m identifiers carry a timeframe suffix so D1 restore can distinguish them.
+- All legacy 30m D1 records without a timeframe-aware identifier are normalized for one-time replay. New timeframe-suffixed 30m records are preserved during subsequent restores.
+- Production scanning has a source-controlled release lock. The historically negative EMA20 pullback and range-edge families are excluded from the revised research router; the remaining sweep-reclaim and momentum families remain offline/shadow research only and are not user-facing signals.
+- Unapproved candidates may be recorded privately in Paper, but are filtered from actionable panel results and channel publication.
