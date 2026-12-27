@@ -1084,111 +1084,89 @@ def evaluate_regime_router_research(
     diagnostics: list[str] | None = None,
     _prevalidated: bool = False,
 ) -> SignalCandidate | None:
-    """Route to one matching research setup family; never used by live publishing.
+    """Route only to research families not quarantined by negative pooled tests.
 
-    TREND -> EMA20 pullback/reclaim, then aligned sweep-reclaim and momentum breakout.
-    RANGE -> bounded range-edge rejection, then aligned sweep-reclaim/breakout.
-    TRANSITION -> local sweep-reclaim or high-quality momentum breakout only.
-    All alternatives remain research-only and are evaluated against live quote
-    and friction constraints before being recorded in the shadow paper bucket.
+    Historical trend-pullback and range-edge families are excluded from this
+    router after negative TheTrueTrade expectancy. TREND and RANGE now try
+    aligned sweep-reclaim first, then momentum expansion. TRANSITION may use
+    only an explicit sweep-reclaim or qualified momentum expansion.
+    Every result remains research-only and cannot reach the publisher.
     """
     regime = classify_market_regime(
         candles_15m, candles_30m, candles_1h, _prevalidated=_prevalidated,
     )
+
     if regime.label == "TREND":
-        candidate = evaluate_trend_pullback_research(
-            candles_15m, regime.direction, timeframe="15m",
-            _prevalidated=_prevalidated,
-        )
-        if candidate is None and candles_30m:
-            candidate = evaluate_trend_pullback_research(
-                candles_30m, regime.direction, timeframe="30m",
+        if diagnostics is not None:
+            diagnostics.append("TREND_PULLBACK_QUARANTINED_NEGATIVE_HISTORICAL_EXPECTANCY")
+        for bars, timeframe in ((candles_15m, "15m"), (candles_30m, "30m")):
+            if not bars:
+                continue
+            candidate = evaluate_sweep_reclaim_research(
+                bars, timeframe=timeframe, diagnostics=diagnostics,
                 _prevalidated=_prevalidated,
             )
-        if candidate is None:
-            for bars, timeframe in ((candles_15m, "15m"), (candles_30m, "30m")):
-                if not bars:
-                    continue
-                candidate = evaluate_sweep_reclaim_research(
-                    bars, timeframe=timeframe, diagnostics=diagnostics,
-                    _prevalidated=_prevalidated,
-                )
-                if candidate is not None and candidate.side != regime.direction:
-                    if diagnostics is not None:
-                        diagnostics.append("SWEEP_RECLAIM_COUNTERTREND_TO_TREND_CONTEXT")
-                    candidate = None
-                if candidate is not None:
-                    return candidate
-        if candidate is None:
-            for bars, timeframe in ((candles_15m, "15m"), (candles_30m, "30m")):
-                if not bars:
-                    continue
-                candidate = evaluate_momentum_breakout_research(
-                    bars, timeframe=timeframe, _prevalidated=_prevalidated,
-                )
-                if candidate is not None and candidate.side != regime.direction:
-                    candidate = None
-                if candidate is not None:
-                    return candidate
-        if candidate is None and diagnostics is not None:
-            diagnostics.append("TREND_REGIME_NO_QUALIFYING_SETUP_FAMILY")
-        return candidate
+            if candidate is not None and candidate.side != regime.direction:
+                if diagnostics is not None:
+                    diagnostics.append("SWEEP_RECLAIM_COUNTERTREND_TO_TREND_CONTEXT")
+                continue
+            if candidate is not None:
+                return candidate
+        for bars, timeframe in ((candles_15m, "15m"), (candles_30m, "30m")):
+            if not bars:
+                continue
+            candidate = evaluate_momentum_breakout_research(
+                bars, timeframe=timeframe, _prevalidated=_prevalidated,
+            )
+            if candidate is not None and candidate.side != regime.direction:
+                if diagnostics is not None:
+                    diagnostics.append("MOMENTUM_BREAKOUT_COUNTERTREND_TO_TREND_CONTEXT")
+                continue
+            if candidate is not None:
+                return candidate
+        if diagnostics is not None:
+            diagnostics.append("TREND_REGIME_NO_QUALIFYING_NON_QUARANTINED_SETUP")
+        return None
 
     if regime.label == "RANGE":
-        # Try the timeframe that actually established the range first, then
-        # the other supported execution timeframe. Never mix price levels.
+        if diagnostics is not None:
+            diagnostics.append("RANGE_EDGE_REJECTION_QUARANTINED_NEGATIVE_HISTORICAL_EXPECTANCY")
         preferred = regime.source_timeframe or "15m"
         ordered = (
             ((candles_15m, "15m"), (candles_30m, "30m"))
             if preferred == "15m"
             else ((candles_30m, "30m"), (candles_15m, "15m"))
         )
-        candidate = None
         for bars, timeframe in ordered:
             if not bars:
                 continue
-            candidate = evaluate_range_edge_rejection_research(
+            candidate = evaluate_sweep_reclaim_research(
                 bars, timeframe=timeframe, diagnostics=diagnostics,
                 _prevalidated=_prevalidated,
-                _regime_validated=(timeframe == preferred),
             )
             if candidate is not None and regime.direction in {"LONG", "SHORT"} and candidate.side != regime.direction:
                 if diagnostics is not None:
-                    diagnostics.append("RANGE_REJECTION_COUNTERTREND_TO_HIGHER_TIMEFRAME_CONTEXT")
-                candidate = None
+                    diagnostics.append("SWEEP_RECLAIM_COUNTERTREND_TO_RANGE_CONTEXT")
                 continue
             if candidate is not None:
-                break
-        if candidate is None:
-            for bars, timeframe in ordered:
-                if not bars:
-                    continue
-                candidate = evaluate_sweep_reclaim_research(
-                    bars, timeframe=timeframe, diagnostics=diagnostics,
-                    _prevalidated=_prevalidated,
-                )
-                if candidate is not None and regime.direction in {"LONG", "SHORT"} and candidate.side != regime.direction:
-                    candidate = None
-                if candidate is not None:
-                    return candidate
-        if candidate is None:
-            for bars, timeframe in ordered:
-                if not bars:
-                    continue
-                candidate = evaluate_momentum_breakout_research(
-                    bars, timeframe=timeframe, _prevalidated=_prevalidated,
-                )
-                if candidate is not None and regime.direction in {"LONG", "SHORT"} and candidate.side != regime.direction:
-                    candidate = None
-                if candidate is not None:
-                    return candidate
-        if candidate is None and diagnostics is not None:
-            diagnostics.append("RANGE_REGIME_NO_QUALIFYING_SETUP_FAMILY")
-        return candidate
+                return candidate
+        for bars, timeframe in ordered:
+            if not bars:
+                continue
+            candidate = evaluate_momentum_breakout_research(
+                bars, timeframe=timeframe, _prevalidated=_prevalidated,
+            )
+            if candidate is not None and regime.direction in {"LONG", "SHORT"} and candidate.side != regime.direction:
+                if diagnostics is not None:
+                    diagnostics.append("MOMENTUM_BREAKOUT_COUNTERTREND_TO_RANGE_CONTEXT")
+                continue
+            if candidate is not None:
+                return candidate
+        if diagnostics is not None:
+            diagnostics.append("RANGE_REGIME_NO_QUALIFYING_NON_QUARANTINED_SETUP")
+        return None
 
-    # Transition is not an excuse to force a direction. It may still qualify
-    # through an explicit local sweep/reclaim or a statistically strong range
-    # expansion with volume and close-location confirmation.
+    # Transition is not an excuse to force a direction.
     for bars, timeframe in ((candles_15m, "15m"), (candles_30m, "30m")):
         if not bars:
             continue
@@ -1209,4 +1187,3 @@ def evaluate_regime_router_research(
     if diagnostics is not None:
         diagnostics.append("TRANSITION_REGIME_ABSTAIN")
     return None
-
