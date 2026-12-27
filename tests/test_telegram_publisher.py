@@ -246,3 +246,24 @@ def test_publisher_does_not_scan_when_only_runtime_approval_is_set(monkeypatch):
         raise AssertionError("source-controlled release hold must prevent scans")
     monkeypatch.setattr(publisher, "_scan_market", forbidden_scan)
     assert asyncio.run(publisher.publish_once()) == 0
+
+
+def test_super_risky_signal_is_identified_and_keeps_structural_single_target_metadata():
+    from hamir_ai.publisher import _format_signal_message, _signal_engine, _signal_event_details
+
+    signal = (
+        "BTCUSDT | LONG\n"
+        "Entry (order book): 90000\n"
+        "SL: 89500\n"
+        "TP1/2/3: 91000 / 91000 / 91000\n"
+        "Setup: M5_EMA200_SWEEP_RECLAIM | TF: 5m\n"
+        "Signal candle: 2026-12-27 13:00 UTC\n"
+        "Net RR after spread and costs: 1.25R\n"
+    )
+    assert _signal_engine(signal) == "super_risky"
+    details = _signal_event_details(signal)
+    assert details["timeframe"] == "5m"
+    assert details["setup_type"] == "M5_EMA200_SWEEP_RECLAIM"
+    assert details["tp1"] == details["tp2"] == details["tp3"] == 91000
+    message = _format_signal_message(signal)
+    assert "سوپرریسکی ۵ دقیقه‌ای" in message
