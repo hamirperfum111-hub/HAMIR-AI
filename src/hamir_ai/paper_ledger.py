@@ -448,7 +448,6 @@ class PaperLedger:
                    SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open,
                    SUM(CASE WHEN status='TP' THEN 1 ELSE 0 END) AS tp,
                    SUM(CASE WHEN status='SL' THEN 1 ELSE 0 END) AS sl,
-                   SUM(CASE WHEN status='TIME' THEN 1 ELSE 0 END) AS time,
                    COUNT(CASE WHEN status!='OPEN' THEN 1 END) AS closed,
                    AVG(CASE WHEN status!='OPEN' THEN net_return_pct END) AS mean_net_return_pct
                    FROM paper_trades GROUP BY setup_type ORDER BY setup_type"""
@@ -484,7 +483,7 @@ class PaperLedger:
                 bucket["_returns_count"] += int(row["closed"])
             bucket["setup_types"][str(row["setup_type"])] = {
                 "open": int(row["open"] or 0), "tp": int(row["tp"] or 0),
-                "sl": int(row["sl"] or 0), "time": int(row["time"] or 0),
+                "sl": int(row["sl"] or 0),
                 "closed": int(row["closed"] or 0),
             }
         for bucket in by_strategy.values():
