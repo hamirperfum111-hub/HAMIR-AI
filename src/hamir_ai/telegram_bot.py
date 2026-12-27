@@ -819,6 +819,22 @@ async def _scan_market_with_http_client(
             return None
         candidate = selected_candidate or candidate
         entry, stop, targets = rebased
+        if not is_gold:
+            # Re-check the user's TP bands against the final executable quote,
+            # not just the candle-close reference used by the strategy.
+            actual_moves = [
+                (target - entry) / entry if candidate.side == "LONG"
+                else (entry - target) / entry
+                for target in targets
+            ]
+            bands = ((0.004, 0.007), (0.006, 0.008), (0.008, 0.015))
+            if any(not (low - 1e-12 <= move <= high + 1e-12)
+                   for move, (low, high) in zip(actual_moves, bands)):
+                funnel["entry_rejections"] = funnel.get("entry_rejections", 0) + 1
+                rejection_counts["FINAL_EXECUTABLE_ENTRY_OUTSIDE_TARGET_BANDS"] = rejection_counts.get(
+                    "FINAL_EXECUTABLE_ENTRY_OUTSIDE_TARGET_BANDS", 0
+                ) + 1
+                return None
         gold_order_type = None
         gold_spread_bps = None
         if is_gold:
