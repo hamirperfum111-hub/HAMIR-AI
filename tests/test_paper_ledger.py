@@ -503,7 +503,7 @@ def test_super_risky_single_structural_target_is_valid_in_paper_ledger(tmp_path)
         for i in range(1, 4)
     ]
     candles[0] = candles[0].model_copy(update={"high": 101.6})
-    assert ledger.process_candles("BTCUSDT", candles, timeframe="5m", max_hold_bars=3) == 1
+    assert ledger.process_candles("BTCUSDT", candles, timeframe="5m") == 1
     row = ledger.export_records()[0]
     assert row["status"] == "TP"
     assert row["timeframe"] == "5m"
