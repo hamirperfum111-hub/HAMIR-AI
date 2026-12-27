@@ -205,27 +205,26 @@ MAGIC_CAT_TARGET_BANDS = ((0.004, 0.007), (0.006, 0.008), (0.008, 0.015))
 def _bounded_magic_cat_targets(
     entry: float, side: str, structural_targets: tuple[float, float, float],
 ) -> tuple[float, float, float] | None:
-    """Keep adaptive liquidity targets inside the configured market-move bands."""
+    """Clamp adaptive liquidity/R targets into the configured market-move bands."""
     if entry <= 0 or side not in {"LONG", "SHORT"}:
         return None
     direction = 1.0 if side == "LONG" else -1.0
     chosen: list[float] = []
+    previous_pct = 0.0
     for (minimum, maximum), structural in zip(MAGIC_CAT_TARGET_BANDS, structural_targets):
         structural_pct = direction * (float(structural) - entry) / entry
-        # Prefer an actual swing/liquidity level when it lies in this target band.
-        if minimum <= structural_pct <= maximum and (
-            not chosen or direction * (float(structural) - chosen[-1]) > 0
-        ):
-            target = float(structural)
-        else:
-            floor_pct = minimum if not chosen else max(minimum, direction * (chosen[-1] - entry) / entry + 0.0001)
-            if floor_pct > maximum:
-                return None
-            # Use the far edge only when structure does not provide a valid level.
-            target = entry * (1.0 + direction * maximum)
+        # Keep each target as close as possible to the market-structure/R target,
+        # while enforcing the user's minimum/maximum price-move band.
+        target_pct = min(max(structural_pct, minimum), maximum)
+        if chosen and target_pct <= previous_pct:
+            target_pct = previous_pct + 0.0001
+        if target_pct > maximum:
+            return None
+        target = entry * (1.0 + direction * target_pct)
         if chosen and direction * (target - chosen[-1]) <= 0:
             return None
         chosen.append(target)
+        previous_pct = target_pct
     return (chosen[0], chosen[1], chosen[2])
 
 
