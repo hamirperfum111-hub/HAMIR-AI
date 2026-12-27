@@ -30,7 +30,7 @@ async def _measure(name: str, operation: Callable[[], Awaitable[tuple[list[str],
         "within_20s": elapsed <= MAX_SCAN_SECONDS,
     }
     print("PANEL_SCAN_BENCHMARK " + json.dumps(result, ensure_ascii=False, sort_keys=True))
-    print("PANEL_SCAN_DIAGNOSTICS " + name + "\\n" + summary[:10000])
+    print("PANEL_SCAN_DIAGNOSTICS " + name + "\n" + summary[:10000])
     if evaluated <= 0:
         raise RuntimeError(f"{name} benchmark did not evaluate any symbols; refusing to count an empty scan as fast.")
     if elapsed > MAX_SCAN_SECONDS:
