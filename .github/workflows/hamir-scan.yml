@@ -190,13 +190,28 @@ jobs:
           const channelId = process.env.TELEGRAM_CHANNEL_ID;
           let ready = false;
           async function telegram(method, params = {}) {
-            const response = await fetch("https://api.telegram.org/bot" + token + "/" + method, {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify(params)
-            });
-            const data = await response.json();
-            return { response, data };
+            let lastError;
+            for (let attempt = 0; attempt < 5; attempt++) {
+              try {
+                const response = await fetch("https://api.telegram.org/bot" + token + "/" + method, {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify(params),
+                  signal: AbortSignal.timeout(12000)
+                });
+                const data = await response.json();
+                if (response.ok && data.ok) return { response, data };
+                lastError = new Error(data.description || "Telegram HTTP " + response.status);
+              } catch (error) {
+                lastError = error;
+              }
+              if (attempt < 4) {
+                const waitMs = Math.min(1000 * (2 ** attempt), 8000);
+                console.warn("Telegram " + method + " attempt " + (attempt + 1) + " failed; retrying in " + waitMs + "ms.");
+                await new Promise(resolve => setTimeout(resolve, waitMs));
+              }
+            }
+            throw lastError || new Error("Telegram " + method + " failed after retries.");
           }
           if (!token || !channelId) {
             console.warn("Telegram publishing skipped: bot token or channel identifier is missing.");
