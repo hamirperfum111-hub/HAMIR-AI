@@ -89,3 +89,16 @@ The dedicated gold technical sample was only three trades and negative, so Gold
 publishing remains independently approval-gated. Super-Risky 5m also remains
 research-only until the dedicated history, execution-cost, margin-tier and
 forward-paper gates are complete. No strategy is approved by these results.
+
+
+## Paper ledger timeframe integrity
+
+Paper records now persist their own `timeframe` and are advanced only by matching
+closed candles: 15m records use 15m bars and 30m records use 30m bars. The
+uniqueness key includes timeframe, so simultaneous same-symbol/same-side entries
+at a shared 15m/30m boundary cannot overwrite each other. Legacy 30m rows are
+reopened and replayed on 30m candles because prior TIME outcomes may have counted
+15m bars; those historical 30m exits are not treated as verified results. The
+legacy 15m panel signal ID format is preserved for backward compatibility.
+Unapproved candidates remain private Paper research and are no longer returned
+as actionable panel signals or channel posts.
