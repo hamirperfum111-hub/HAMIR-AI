@@ -346,7 +346,11 @@ async function handlePanelApi(request, env, url) {
     const stop = get(/^SL:\s*([0-9.eE+-]+)/m);
     const targets = get(/^TP1\/2\/3:\s*([^\n]+)/m);
     const setup = get(/^Setup:\s*([^|\n]+)/m);
-    if (!symbol || !side || !entry || !stop || !targets || !setup) return panelJson({ ok: false, error: "signal_fields_incomplete" }, 422);
+    const signalCandle = get(/^Signal candle:\s*(.+)$/m);
+    const signalTime = signalCandle ? Math.floor(Date.parse(signalCandle.replace(" UTC", "Z")) / 1000) : NaN;
+    const timeframeMatch = setup ? setup.match(/\b(5m|15m|30m)\b/i) : null;
+    const timeframe = timeframeMatch ? timeframeMatch[1].toLowerCase() : "15m";
+    if (!symbol || !side || !entry || !stop || !targets || !setup || !Number.isFinite(signalTime) || signalTime <= 0) return panelJson({ ok: false, error: "signal_fields_incomplete" }, 422);
     const tp = targets.split("/").map(v => Number(v.trim()));
     const prices = [Number(entry), Number(stop), ...tp];
     if (tp.length !== 3 || !prices.every(Number.isFinite) || prices.some(v => v <= 0)) return panelJson({ ok: false, error: "signal_prices_invalid" }, 422);
@@ -368,7 +372,10 @@ async function handlePanelApi(request, env, url) {
     try {
       const sent = await telegram(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID, text, disable_web_page_preview: true });
       await env.UPDATES.prepare("INSERT INTO telegram_channel_events (event_id,event_type,status,created_at,message_id,signal_key,symbol,side,error,details_json) VALUES (?,?,?,?,?,?,?,?,?,?)")
-        .bind(eventId, "signal", "sent", Date.now(), String(sent.message_id), signalKey, symbol, side, null, JSON.stringify({ request_id: requestId, approved_by: String(user.id) })).run();
+        .bind(eventId, "signal", "sent", Date.now(), String(sent.message_id), signalKey, symbol, side, null,
+          JSON.stringify({ request_id: requestId, approved_by: String(user.id), signal_time: signalTime,
+            entry: Number(entry), stop: Number(stop), tp1: tp[0], tp2: tp[1], tp3: tp[2],
+            setup_type: setup, timeframe })).run();
       return panelJson({ ok: true, message_id: sent.message_id, symbol, side });
     } catch (error) {
       await env.UPDATES.prepare("INSERT INTO telegram_channel_events (event_id,event_type,status,created_at,message_id,signal_key,symbol,side,error,details_json) VALUES (?,?,?,?,?,?,?,?,?,?)")
@@ -413,6 +420,38 @@ async function handlePanelApi(request, env, url) {
     if (typeof payload?.request_id !== "string" || !["completed","failed"].includes(payload.status)) return panelJson({ ok: false, error: "invalid_result" }, 400);
     const result = await env.UPDATES.prepare("UPDATE panel_scan_requests SET status=?,summary=?,signals_json=?,error=?,completed_at=? WHERE request_id=?")
       .bind(payload.status, String(payload.summary || "").slice(0,12000), JSON.stringify(Array.isArray(payload.signals) ? payload.signals.slice(0,20) : []), payload.error ? String(payload.error).slice(0,300) : null, Date.now(), payload.request_id).run();
+    return panelJson({ ok: true, updated: Number(result.meta?.changes || 0) });
+  }
+  if (url.pathname === "/internal/channel-outcomes" && request.method === "GET") {
+    const expected = String(env.WEBHOOK_SECRET || "");
+    if (!expected || request.headers.get("X-Hamir-Internal-Token") !== expected) return panelJson({ ok: false, error: "unauthorized" }, 401);
+    const result = await env.UPDATES.prepare(
+      "SELECT e.event_id,e.message_id,e.signal_key,e.symbol,e.side,e.details_json," +
+      "p.status,p.exit_time,p.exit_price,p.net_return_pct,p.signal_id " +
+      "FROM telegram_channel_events e JOIN paper_signals p " +
+      "ON p.symbol=e.symbol AND p.side=e.side " +
+      "AND p.signal_time=CAST(json_extract(e.details_json,'$.signal_time') AS INTEGER) " +
+      "AND p.entry=CAST(json_extract(e.details_json,'$.entry') AS REAL) " +
+      "AND p.stop=CAST(json_extract(e.details_json,'$.stop') AS REAL) " +
+      "AND p.tp1=CAST(json_extract(e.details_json,'$.tp1') AS REAL) " +
+      "AND p.tp2=CAST(json_extract(e.details_json,'$.tp2') AS REAL) " +
+      "AND p.tp3=CAST(json_extract(e.details_json,'$.tp3') AS REAL) " +
+      "WHERE e.event_type='signal' AND e.status='sent' AND p.status!='OPEN' " +
+      "AND json_extract(e.details_json,'$.result_sent_at') IS NULL " +
+      "ORDER BY p.exit_time ASC LIMIT 50"
+    ).all();
+    return panelJson({ ok: true, outcomes: result.results || [] });
+  }
+  if (url.pathname === "/internal/channel-outcome" && request.method === "POST") {
+    const expected = String(env.WEBHOOK_SECRET || "");
+    if (!expected || request.headers.get("X-Hamir-Internal-Token") !== expected) return panelJson({ ok: false, error: "unauthorized" }, 401);
+    let payload;
+    try { payload = await request.json(); } catch { return panelJson({ ok: false, error: "invalid_json" }, 400); }
+    const eventId = String(payload?.event_id || "");
+    if (!eventId || eventId.length > 160 || !Number.isInteger(Number(payload?.message_id))) return panelJson({ ok: false, error: "invalid_outcome_receipt" }, 400);
+    const result = await env.UPDATES.prepare(
+      "UPDATE telegram_channel_events SET details_json=json_set(COALESCE(details_json,'{}'),'$.result_sent_at',?,'$.result_message_id',?) WHERE event_id=? AND event_type='signal' AND status='sent' AND json_extract(details_json,'$.result_sent_at') IS NULL"
+    ).bind(Date.now(), String(payload.message_id), eventId).run();
     return panelJson({ ok: true, updated: Number(result.meta?.changes || 0) });
   }
   if (url.pathname === "/internal/paper-ledger" && request.method === "GET") {
