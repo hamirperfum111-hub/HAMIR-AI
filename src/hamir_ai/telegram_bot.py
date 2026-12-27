@@ -1205,8 +1205,7 @@ async def _scan_super_risky_market(selected_symbols: list[str] | None = None) ->
                 book = await client.get_orderbook(contract.market_symbol)
                 bid, ask = best_executable_quotes(book)
                 return contract.model_copy(update={"bid": bid, "ask": ask})
-            except Exception as exc:
-                reject_reason = f"ORDERBOOK_PREFILTER_ERROR:{type(exc).__name__}"
+            except Exception:
                 return None
 
     enriched = await asyncio.gather(*(enrich_contract(item) for item in contracts))
