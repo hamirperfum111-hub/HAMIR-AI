@@ -16,7 +16,7 @@ class FakeMessage:
         self.calls.append({"text": text, "reply_markup": reply_markup})
 
 
-def test_start_uses_reply_keyboard_for_mini_app_send_data(monkeypatch):
+def test_start_shows_only_one_entry_button_to_the_home_panel(monkeypatch):
     url = "https://hamirperfum111-hub.github.io/HAMIR-AI/"
     monkeypatch.setattr(telegram_bot.settings, "telegram_webapp_url", url)
     message = FakeMessage()
@@ -24,15 +24,16 @@ def test_start_uses_reply_keyboard_for_mini_app_send_data(monkeypatch):
 
     asyncio.run(telegram_bot._start(update, SimpleNamespace()))
 
-    assert len(message.calls) == 2
+    assert len(message.calls) == 1
     panel_keyboard = message.calls[0]["reply_markup"]
     assert isinstance(panel_keyboard, ReplyKeyboardMarkup)
     panel_button = panel_keyboard.keyboard[0][0]
+    assert panel_button.text == "🚀 ورود به پنل Hamir Sniper"
     assert panel_button.web_app.url == url
-    assert message.calls[1]["reply_markup"] is not None
+    assert "صفحه اصلی پنل" in message.calls[0]["text"]
 
 
-def test_start_without_mini_app_url_keeps_inline_actions(monkeypatch):
+def test_start_without_mini_app_url_does_not_expose_scan_actions(monkeypatch):
     monkeypatch.setattr(telegram_bot.settings, "telegram_webapp_url", None)
     message = FakeMessage()
     update = SimpleNamespace(message=message)
@@ -40,7 +41,8 @@ def test_start_without_mini_app_url_keeps_inline_actions(monkeypatch):
     asyncio.run(telegram_bot._start(update, SimpleNamespace()))
 
     assert len(message.calls) == 1
-    assert message.calls[0]["reply_markup"] is not None
+    assert message.calls[0]["reply_markup"] is None
+    assert "TELEGRAM_WEBAPP_URL" in message.calls[0]["text"]
 
 
 def test_selected_symbols_are_normalized_and_deduplicated():
@@ -111,7 +113,7 @@ def test_scan_result_polling_reuses_captured_telegram_init_data():
     start = html.index("async function pollPanelScan(")
     end = html.index("\nfunction requestScan()", start)
     poller = html[start:end]
-    assert "async function pollPanelScan(requestId,initData)" in poller
+    assert "async function pollPanelScan(requestId,initData,pageId='scanResult')" in poller
     assert "Authorization:'tma '+initData" in poller
     assert "Authorization:'tma '+tg.initData" not in poller
 
@@ -123,7 +125,8 @@ def test_super_risky_panel_action_refreshes_research_report_without_live_publish
     assert "async function requestRiskScan()" in html
     assert "openPage('strategyRisk')" in html
     assert "await loadAdminData()" in html
-    assert "سیگنال زنده منتشر نمی‌کند" in html
+    assert "سیگنال زنده ندارد" in html
+    assert "async function requestRiskScan(){openPage('risky')" in html
 
 
 def test_deployed_mini_app_has_unique_static_dom_ids():
@@ -143,3 +146,22 @@ def test_deployed_mini_app_has_unique_static_dom_ids():
     parser.feed(Path("webapp/index.html").read_text(encoding="utf-8"))
     duplicates = sorted(key for key, count in Counter(parser.ids).items() if count > 1)
     assert duplicates == []
+
+
+def test_gold_scan_has_a_dedicated_result_page_and_recovery_route():
+    from pathlib import Path
+
+    html = Path("webapp/index.html").read_text(encoding="utf-8")
+    assert 'id="goldResult"' in html
+    assert 'id="goldResultContent"' in html
+    assert "activeResultPageId=action==='gold_scan'?'goldResult':'scanResult'" in html
+    assert "pollPanelScan(data.request_id,initData,activeResultPageId)" in html
+    assert "localStorage.setItem('hamir-sniper-pending-page',activeResultPageId)" in html
+
+
+def test_super_risky_report_stays_inside_its_own_module_page():
+    from pathlib import Path
+
+    html = Path("webapp/index.html").read_text(encoding="utf-8")
+    assert 'id="riskResearchReport"' in html
+    assert "async function requestRiskScan(){openPage('risky')" in html
