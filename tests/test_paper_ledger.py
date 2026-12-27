@@ -506,3 +506,24 @@ def test_import_accepts_only_m5_single_target_for_equal_target_levels(tmp_path):
     }])
     assert imported == 1
     assert ledger.export_records()[0]["timeframe"] == "5m"
+
+
+def test_super_risky_paper_trade_exits_after_three_closed_5m_bars(tmp_path):
+    from hamir_ai.exchange.models import Candle
+    from hamir_ai.paper_ledger import PaperLedger
+
+    ledger = PaperLedger(tmp_path / "super-risky-time-exit.sqlite3")
+    signal_time = 1_800_000_000
+    assert ledger.record_signal(
+        symbol="ETHUSDT", side="SHORT", setup_type="M5_EMA200_SWEEP_RECLAIM",
+        signal_time=signal_time, entry=100, stop=101,
+        targets=(98.5, 98.5, 98.5), timeframe="5m",
+    )
+    candles = [
+        Candle(timestamp=signal_time + i * 300, open=100, high=100.2, low=99.8, close=100, volume=10)
+        for i in range(1, 4)
+    ]
+    assert ledger.process_candles("ETHUSDT", candles, timeframe="5m") == 1
+    row = ledger.export_records()[0]
+    assert row["status"] == "TIME"
+    assert row["bars_held"] == 3
