@@ -510,6 +510,29 @@ def test_super_risky_single_structural_target_is_valid_in_paper_ledger(tmp_path)
     assert row["tp1"] == row["tp2"] == row["tp3"] == 101.5
 
 
+
+def test_super_risky_remains_open_beyond_three_candles_until_target_or_stop(tmp_path):
+    from hamir_ai.exchange.models import Candle
+    from hamir_ai.paper_ledger import PaperLedger
+
+    ledger = PaperLedger(tmp_path / "super-risky-no-time-exit.sqlite3")
+    signal_time = 1_800_000_000
+    ledger.record_signal(
+        symbol="BTCUSDT", side="LONG", setup_type="M5_EMA200_SWEEP_RECLAIM",
+        signal_time=signal_time, entry=100, stop=99,
+        targets=(101.5, 101.5, 101.5), timeframe="5m",
+    )
+    bars = [
+        Candle(timestamp=signal_time + i * 300, open=100.1, high=100.8, low=99.8, close=100.2, volume=10)
+        for i in range(1, 10)
+    ]
+    assert ledger.process_candles("BTCUSDT", bars, timeframe="5m") == 0
+    row = ledger.export_records()[0]
+    assert row["status"] == "OPEN"
+    assert row["target_stage"] == 0
+    assert row["exit_time"] is None
+
+
 def test_import_accepts_only_m5_single_target_for_equal_target_levels(tmp_path):
     from hamir_ai.paper_ledger import PaperLedger
 
