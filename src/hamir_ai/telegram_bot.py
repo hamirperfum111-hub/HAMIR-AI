@@ -428,11 +428,19 @@ async def _scan_market_with_http_client(
     # whether any symbol has a valid setup; each candidate gets a fresh
     # executable book only after candle analysis. This preserves the final
     # spread/drift/freshness gate while removing dozens of wasted requests.
-    selected_by_symbol = {item.market_symbol: item for item in liquid[:MAX_SCAN_SYMBOLS]}
+    turnover_candidates = liquid[:MAX_SCAN_SYMBOLS]
+    selected_by_symbol = {
+        item.market_symbol: item for item in turnover_candidates
+        if item.last_price is not None and item.last_price > 0
+    }
     for gold in gold_contracts:
-        selected_by_symbol.setdefault(gold.market_symbol, gold)
+        if gold.last_price is not None and gold.last_price > 0 and gold.target_volume and gold.target_volume > 0:
+            selected_by_symbol.setdefault(gold.market_symbol, gold)
     selected = list(selected_by_symbol.values())
     semaphore = asyncio.Semaphore(6)
+    funnel["price_or_volume_missing"] = sum(
+        item.last_price is None or item.last_price <= 0 for item in turnover_candidates
+    )
     funnel["orderbooks_ok"] = 0
     funnel["orderbook_errors"] = 0
     funnel["quote_missing"] = 0
@@ -955,8 +963,9 @@ async def _scan_market_with_http_client(
     summary += "\nمراحل اسکن: " + _scan_funnel_line(funnel)
     summary += (
         f"\n\nنمادهای بررسی‌شده: {len(selected)}"
-        f" | خطاهای دفتر سفارش: {funnel.get('orderbook_errors', 0)}"
+        f" | خطاهای دفتر سفارش نهایی: {funnel.get('orderbook_errors', 0)}"
         f" | خطاهای کندل/تحلیل: {errors}"
+        "\nدفتر سفارش فقط پس از کشف ستاپ واقعی و برای اعتبارسنجی قیمت اجرایی دریافت شد."
     )
     if evaluation_failures:
         summary += "\nخطای تحلیل: " + " | ".join(
@@ -1121,6 +1130,7 @@ async def _webapp_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 async def _scan_super_risky_market(selected_symbols: list[str] | None = None) -> tuple[list[str], str]:
+    """Run isolated 5m research; validate order books only after a setup appears."""
     limits = httpx.Limits(max_connections=12, max_keepalive_connections=12)
     async with httpx.AsyncClient(timeout=8.0, limits=limits) as http_client:
         return await _scan_super_risky_market_with_http_client(
