@@ -25,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: hamir-scan-benchmark-\${{ github.ref }}
+  group: hamir-scan-benchmark-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -43,8 +43,8 @@ jobs:
       - name: Benchmark crypto, gold and Super-Risky scans against the 20s ceiling
         env:
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
-          T3_API_KEY: \${{ secrets.T3_API_KEY }}
-          T3_API_SECRET: \${{ secrets.T3_API_SECRET }}
+          T3_API_KEY: ${{ secrets.T3_API_KEY }}
+          T3_API_SECRET: ${{ secrets.T3_API_SECRET }}
           SCANNER_MAX_SPREAD_PCT: "0.15"
           SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
           HAMIR_PAPER_DB_PATH: data/benchmark-paper.sqlite3
