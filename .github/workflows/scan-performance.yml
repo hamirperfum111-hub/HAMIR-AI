@@ -21,6 +21,7 @@ on:
       - "src/hamir_ai/gold_strategy.py"
       - "src/hamir_ai/scan_benchmark.py"
       - ".github/workflows/scan-performance.yml"
+      - ".github/workflows/hamir-scan.yml"
 
 permissions:
   contents: read
