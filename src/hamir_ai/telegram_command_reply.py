@@ -5,7 +5,7 @@ import asyncio
 import json
 import logging
 import os
-from datetime import datetime, timezone
+import time
 
 import httpx
 
@@ -64,7 +64,7 @@ async def main() -> None:
         raise ValueError("A Telegram chat ID or panel request ID and a supported command are required")
 
     if command in {"scan", "gold_scan", "super_risky_scan", "discover"}:
-        started = datetime.now(timezone.utc)
+        started = time.perf_counter()
         try:
             raw_symbols = os.environ.get("TELEGRAM_SELECTED_SYMBOLS", "[]")
             try:
@@ -82,12 +82,12 @@ async def main() -> None:
                     engine="gold" if command == "gold_scan" else "crypto" if smart_scan else None,
                     discovery_only=command == "discover",
                 )
-            elapsed = (datetime.now(timezone.utc) - started).total_seconds()
+            elapsed = time.perf_counter() - started
             mode_label = "هوشمند" if smart_scan else "انتخاب نماد"
             engine_label = "طلا" if command == "gold_scan" else "سوپرریسکی ۵ دقیقه‌ای" if command == "super_risky_scan" else "کشف بازار" if command == "discover" else "کریپتو"
             message = (
                 f"📡 نتیجه نهایی اسکن Hamir Sniper | {engine_label}\n"
-                f"حالت: {mode_label} | زمان اجرا: {elapsed:.1f} ثانیه UTC\n"
+                f"حالت: {mode_label} | زمان تحلیل و صدور: {elapsed:.1f} ثانیه\n"
                 f"سیگنال معتبر: {len(signals)}\n\n{summary}"
             )
             log.info("Scan completed: command=%s mode=%s signals=%s elapsed=%.1fs summary=%s",
