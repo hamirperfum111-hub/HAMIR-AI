@@ -71,20 +71,12 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
     await sendText(env, chatId, "برای امنیت، Live Signal و گزارش فقط در گفت‌وگوی خصوصی با ربات اجرا می‌شوند.");
     return;
   }
-  if (action === "super_risky_scan") {
-    await sendText(
-      env,
-      chatId,
-      "موتور سوپرریسکی فعلاً فقط در مرحله تحقیق و تست کاغذی است؛ تا تکمیل بک‌تست مستقل و تأیید مارجین نگهداری و فرمول لیکوییدیشن هر قرارداد، سیگنال یا لوریج ۳۰ تا ۵۰ صادر نمی‌کند."
-    );
-    return;
-  }
   const admin = isAdmin(userId, env);
   if (action === "report" && !admin) {
     await sendText(env, chatId, "گزارش مدیریتی فقط برای مدیر ربات فعال است.");
     return;
   }
-  const scanRequest = action === "scan" || action === "gold_scan";
+  const scanRequest = action === "scan" || action === "gold_scan" || action === "super_risky_scan";
   if (scanRequest) {
     const pending = await env.UPDATES.prepare("SELECT request_id FROM panel_scan_requests WHERE user_id=? AND status='queued' ORDER BY created_at DESC LIMIT 1").bind(String(userId)).first();
     if (pending) {
@@ -96,7 +88,7 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
     ? ["XAUUSDT", "PAXGUSDT"]
     : Array.isArray(details.symbols) ? details.symbols : [];
   const mode = details.mode === "smart" ? "smart" : "manual";
-  await dispatchWorkflow(env, chatId, action === "report" ? "report" : action === "gold_scan" ? "gold_scan" : "scan", { symbols, mode });
+  await dispatchWorkflow(env, chatId, action === "report" ? "report" : action === "gold_scan" ? "gold_scan" : action === "super_risky_scan" ? "super_risky_scan" : "scan", { symbols, mode });
   await sendText(
     env,
     chatId,
@@ -104,7 +96,9 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
       ? "درخواست گزارش معاملات آزمایشی ثبت شد. گزارش پس از اجرای پایش ارسال می‌شود."
       : action === "gold_scan"
         ? "درخواست موتور اختصاصی طلا ثبت شد؛ پس از بررسی داده و خبرهای رسمی، نتیجه همین‌جا ارسال می‌شود."
-        : "درخواست اسکن ثبت شد. پس از پایان بررسی بازار، نتیجه همین‌جا ارسال می‌شود."
+        : action === "super_risky_scan"
+          ? "درخواست تحلیل مستقل سوپرریسکی ۵ دقیقه‌ای ثبت شد؛ نتیجه پژوهشی و بدون معامله واقعی پس از بررسی قیمت و دفتر سفارش ارسال می‌شود."
+          : "درخواست اسکن ثبت شد. پس از پایان بررسی بازار، نتیجه همین‌جا ارسال می‌شود."
   );
 }
 
