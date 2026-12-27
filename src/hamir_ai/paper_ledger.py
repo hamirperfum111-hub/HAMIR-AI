@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS paper_trades (
     symbol TEXT NOT NULL,
     side TEXT NOT NULL CHECK(side IN ('LONG','SHORT')),
     setup_type TEXT NOT NULL,
+    timeframe TEXT NOT NULL DEFAULT '15m',
     signal_time INTEGER NOT NULL,
     entry REAL NOT NULL,
     stop REAL NOT NULL,
@@ -53,10 +54,17 @@ class PaperLedger:
                 "max_favorable_r": "ALTER TABLE paper_trades ADD COLUMN max_favorable_r REAL NOT NULL DEFAULT 0",
                 "max_adverse_r": "ALTER TABLE paper_trades ADD COLUMN max_adverse_r REAL NOT NULL DEFAULT 0",
                 "stop_reason": "ALTER TABLE paper_trades ADD COLUMN stop_reason TEXT",
+                "timeframe": "ALTER TABLE paper_trades ADD COLUMN timeframe TEXT NOT NULL DEFAULT '15m'",
             }
             for column, statement in migrations.items():
                 if column not in existing:
                     db.execute(statement)
+            # Recover timeframe for previously persisted candidates whose setup
+            # labels already carried the explicit timeframe suffix.
+            db.execute(
+                "UPDATE paper_trades SET timeframe='30m' "
+                "WHERE upper(setup_type) LIKE '%30M%' AND timeframe='15m'"
+            )
 
     def _connect(self):
         db = sqlite3.connect(self.db_path, timeout=15)
@@ -67,7 +75,10 @@ class PaperLedger:
 
     def record_signal(self, *, symbol: str, side: str, setup_type: str,
                       signal_time: int, entry: float, stop: float,
-                      targets: tuple[float, float, float]) -> bool:
+                      targets: tuple[float, float, float],
+                      timeframe: str = "15m") -> bool:
+        if timeframe not in {"5m", "15m", "30m"}:
+            raise ValueError("unsupported paper timeframe")
         if side not in {"LONG", "SHORT"} or entry <= 0 or stop <= 0:
             raise ValueError("invalid paper signal levels")
         if side == "LONG" and not stop < entry < targets[0] < targets[1] < targets[2]:
@@ -77,22 +88,28 @@ class PaperLedger:
         with self._connect() as db:
             cur = db.execute(
                 """INSERT OR IGNORE INTO paper_trades
-                (symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,last_processed_time)
-                VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                (symbol, side, setup_type, int(signal_time), entry, stop,
+                (symbol,side,setup_type,timeframe,signal_time,entry,stop,tp1,tp2,tp3,last_processed_time)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (symbol, side, setup_type, timeframe, int(signal_time), entry, stop,
                  *targets, int(signal_time) - 1),
             )
             return cur.rowcount == 1
 
     def process_candles(self, symbol: str, candles: Iterable[object], *,
-                        max_hold_bars: int = 4, fee_bps_per_side: float = 6.0,
+                        timeframe: str = "15m", max_hold_bars: int = 4,
+                        fee_bps_per_side: float = 6.0,
                         slippage_bps_per_side: float = 3.0) -> int:
-        """Advance open records once per closed candle; stop wins same-bar collisions."""
+        """Advance only records on this timeframe; stop wins same-bar collisions."""
+        if timeframe not in {"5m", "15m", "30m"}:
+            raise ValueError("unsupported paper timeframe")
+        if max_hold_bars < 1:
+            raise ValueError("max_hold_bars must be positive")
         updated = 0
         ordered = sorted(candles, key=lambda c: int(c.timestamp))
         with self._connect() as db:
             rows = db.execute(
-                "SELECT * FROM paper_trades WHERE symbol=? AND status='OPEN'", (symbol,)
+                "SELECT * FROM paper_trades WHERE symbol=? AND timeframe=? AND status='OPEN'",
+                (symbol, timeframe),
             ).fetchall()
             for trade in rows:
                 for bar in ordered:
@@ -169,7 +186,7 @@ class PaperLedger:
             raise ValueError("export limit must be between 1 and 10000")
         with self._connect() as db:
             rows = db.execute(
-                """SELECT id, symbol, side, setup_type, signal_time, entry, stop,
+                """SELECT id, symbol, side, setup_type, timeframe, signal_time, entry, stop,
                    tp1, tp2, tp3, status, exit_time, exit_price, net_return_pct,
                    bars_held, last_processed_time, stop_gap, same_bar_collision, max_favorable_r,
                    max_adverse_r, stop_reason
@@ -180,7 +197,8 @@ class PaperLedger:
             {
                 "signal_id": f"{row['symbol']}:{row['side']}:{row['signal_time']}",
                 "symbol": row["symbol"], "side": row["side"],
-                "setup_type": row["setup_type"], "signal_time": int(row["signal_time"]),
+                "setup_type": row["setup_type"], "timeframe": row["timeframe"],
+                "signal_time": int(row["signal_time"]),
                 "entry": float(row["entry"]), "stop": float(row["stop"]),
                 "tp1": float(row["tp1"]), "tp2": float(row["tp2"]),
                 "tp3": float(row["tp3"]), "status": row["status"],
@@ -209,6 +227,12 @@ class PaperLedger:
                     symbol = str(item["symbol"]).strip()
                     side = str(item["side"]).upper()
                     setup_type = str(item.get("setup_type") or "UNKNOWN")
+                    timeframe = str(item.get("timeframe") or (
+                        "30m" if "30M" in setup_type.upper() else
+                        "5m" if "5M" in setup_type.upper() else "15m"
+                    )).lower()
+                    if timeframe not in {"5m", "15m", "30m"}:
+                        continue
                     signal_time = int(item["signal_time"])
                     entry = float(item["entry"])
                     stop = float(item["stop"])
@@ -256,12 +280,13 @@ class PaperLedger:
                     continue
                 cur = db.execute(
                     """INSERT INTO paper_trades
-                    (symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,
+                    (symbol,side,setup_type,timeframe,signal_time,entry,stop,tp1,tp2,tp3,status,
                      exit_time,exit_price,net_return_pct,bars_held,last_processed_time,
                      stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(symbol,side,signal_time) DO UPDATE SET
-                      setup_type=excluded.setup_type, entry=excluded.entry, stop=excluded.stop,
+                      setup_type=excluded.setup_type, timeframe=excluded.timeframe,
+                      entry=excluded.entry, stop=excluded.stop,
                       tp1=excluded.tp1, tp2=excluded.tp2, tp3=excluded.tp3,
                       status=excluded.status, exit_time=excluded.exit_time,
                       exit_price=excluded.exit_price, net_return_pct=excluded.net_return_pct,
@@ -271,7 +296,7 @@ class PaperLedger:
                       stop_reason=excluded.stop_reason
                     WHERE excluded.last_processed_time > paper_trades.last_processed_time
                        OR (excluded.status != 'OPEN' AND paper_trades.status = 'OPEN')""",
-                    (symbol, side, setup_type, signal_time, entry, stop, *targets, status,
+                    (symbol, side, setup_type, timeframe, signal_time, entry, stop, *targets, status,
                      exit_time, exit_price, net_return, bars_held, last_processed_time,
                      stop_gap, collision, max_favorable_r, max_adverse_r, stop_reason),
                 )
