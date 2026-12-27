@@ -149,14 +149,14 @@ async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             is_persistent=True,
         )
         text = (
-            "🐈 Hamir Sniper\\n"
-            "به پنل هوشمند تحلیل بازار خوش آمدی.\\n"
+            "🐈 Hamir Sniper\n"
+            "به پنل هوشمند تحلیل بازار خوش آمدی.\n"
             "برای ورود، دکمه زیر را بزن؛ صفحه اصلی پنل نمایش داده می‌شود."
         )
         await update.message.reply_text(text, reply_markup=panel_keyboard)
     else:
         await update.message.reply_text(
-            "🐈 Hamir Sniper\\n"
+            "🐈 Hamir Sniper\n"
             "پنل هنوز به نشانی Mini App متصل نشده است. لطفاً تنظیم TELEGRAM_WEBAPP_URL را بررسی کنید."
         )
 
