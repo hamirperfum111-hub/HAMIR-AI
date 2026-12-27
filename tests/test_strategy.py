@@ -563,7 +563,7 @@ def test_sp2l_short_is_directionally_symmetric():
 
     rows = [(100.0, 100.02, 99.98, 100.0) for _ in range(40)]
     rows += [
-        (100.12, 100.01, 99.99, 100.0),  # directional spike down
+        (100.12, 100.13, 99.99, 100.0),  # directional spike down
         (100.01, 100.06, 99.99, 100.04),  # first pullback
         (100.00, 100.01, 99.94, 99.97),  # second-leg break
     ]
