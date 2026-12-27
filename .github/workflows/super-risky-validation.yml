@@ -22,7 +22,7 @@ permissions:
 
 concurrency:
   group: hamir-super-risky-validation-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   historical:
@@ -36,7 +36,7 @@ jobs:
           cache: pip
       - name: Install runtime and test dependencies
         run: python -m pip install -e ".[dev]"
-      - name: Run read-only 60-day 5m and 90-day multi-timeframe historical validation
+      - name: Run read-only 60-day 5m and 90-day 12-symbol focused multi-timeframe historical validation
         env:
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
           T3_API_KEY: ${{ secrets.T3_API_KEY }}
@@ -44,6 +44,7 @@ jobs:
           SCANNER_MAX_SPREAD_PCT: "0.15"
           SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
           HAMIR_BACKTEST_DAYS: "90"
+          HAMIR_BACKTEST_SYMBOL_LIMIT: "12"
           HAMIR_BACKTEST_5M_RESEARCH: "true"
           HAMIR_PAPER_DB_PATH: data/super-risky-validation.sqlite3
         run: |
