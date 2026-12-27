@@ -433,9 +433,11 @@ def test_legacy_ledger_migrates_unique_key_without_losing_records(tmp_path):
 
     ledger = PaperLedger(path)
     assert ledger.export_records()[0]["timeframe"] == "15m"
-    assert ledger.record_signal(
+    # Migration reopens the legacy 30m record for correct-timeframe replay.
+    # A second record for the same symbol/side/boundary/timeframe is still a duplicate.
+    assert not ledger.record_signal(
         symbol="BTCUSDT", side="LONG", setup_type="NEW_30M",
         signal_time=1_800_000_000, entry=100, stop=99,
         targets=(102, 103, 104), timeframe="30m",
     )
-    assert len(ledger.export_records()) == 2
+    assert len(ledger.export_records()) == 1
