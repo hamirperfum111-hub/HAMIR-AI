@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 import httpx
 
 from hamir_ai.paper_ledger import PaperLedger
-from hamir_ai.telegram_bot import _paper_report_text, _scan_market
+from hamir_ai.telegram_bot import _paper_report_text, _scan_market, _scan_super_risky_market
 
 log = logging.getLogger("hamir_ai.telegram_command_reply")
 
@@ -60,10 +60,10 @@ async def main() -> None:
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     command = os.environ.get("TELEGRAM_COMMAND", "").strip().lower()
     request_id = os.environ.get("TELEGRAM_PANEL_REQUEST_ID", "").strip()
-    if (not chat_id and not request_id) or command not in {"scan", "gold_scan", "discover", "report"}:
+    if (not chat_id and not request_id) or command not in {"scan", "gold_scan", "super_risky_scan", "discover", "report"}:
         raise ValueError("A Telegram chat ID or panel request ID and a supported command are required")
 
-    if command in {"scan", "gold_scan", "discover"}:
+    if command in {"scan", "gold_scan", "super_risky_scan", "discover"}:
         started = datetime.now(timezone.utc)
         try:
             raw_symbols = os.environ.get("TELEGRAM_SELECTED_SYMBOLS", "[]")
@@ -74,14 +74,17 @@ async def main() -> None:
             if not isinstance(selected_symbols, list):
                 raise ValueError("TELEGRAM_SELECTED_SYMBOLS must be a JSON array")
             smart_scan = os.environ.get("TELEGRAM_SCAN_MODE", "manual").strip().lower() == "smart"
-            signals, summary = await _scan_market(
-                selected_symbols or None, smart=smart_scan,
-                engine="gold" if command == "gold_scan" else "crypto" if smart_scan else None,
-                discovery_only=command == "discover",
-            )
+            if command == "super_risky_scan":
+                signals, summary = await _scan_super_risky_market(selected_symbols or None)
+            else:
+                signals, summary = await _scan_market(
+                    selected_symbols or None, smart=smart_scan,
+                    engine="gold" if command == "gold_scan" else "crypto" if smart_scan else None,
+                    discovery_only=command == "discover",
+                )
             elapsed = (datetime.now(timezone.utc) - started).total_seconds()
             mode_label = "هوشمند" if smart_scan else "انتخاب نماد"
-            engine_label = "طلا" if command == "gold_scan" else "کشف بازار" if command == "discover" else "کریپتو"
+            engine_label = "طلا" if command == "gold_scan" else "سوپرریسکی ۵ دقیقه‌ای" if command == "super_risky_scan" else "کشف بازار" if command == "discover" else "کریپتو"
             message = (
                 f"📡 نتیجه نهایی اسکن Hamir Sniper | {engine_label}\n"
                 f"حالت: {mode_label} | زمان اجرا: {elapsed:.1f} ثانیه UTC\n"
@@ -102,7 +105,7 @@ async def main() -> None:
             log.exception("Telegram paper report generation failed")
             message = "❌ تهیه گزارش معاملات آزمایشی ناموفق بود. هیچ سفارش واقعی ارسال نشده است."
 
-    await _send(chat_id, message, signals=signals if command in {"scan", "gold_scan", "discover"} and "signals" in locals() else [])
+    await _send(chat_id, message, signals=signals if command in {"scan", "gold_scan", "super_risky_scan", "discover"} and "signals" in locals() else [])
 
 
 if __name__ == "__main__":
