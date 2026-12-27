@@ -965,6 +965,111 @@ def classify_market_regime(
     )
 
 
+def evaluate_sweep_reclaim_research(
+    candles: list[Candle], *, timeframe: str = "15m",
+    diagnostics: list[str] | None = None, _prevalidated: bool = False,
+) -> SignalCandidate | None:
+    """Research-only sweep/reclaim + micro-structure break without an FVG gate."""
+    def reject(reason: str) -> None:
+        if diagnostics is not None:
+            diagnostics.append(f"SWEEP_RECLAIM_{timeframe.upper()}_{reason}")
+
+    interval = 900 if timeframe == "15m" else 1800 if timeframe == "30m" else 0
+    if not interval or len(candles) < 100:
+        reject("INSUFFICIENT_HISTORY")
+        return None
+    if not _prevalidated and not _valid_series(candles):
+        reject("INVALID_CANDLE_SERIES")
+        return None
+    atr_value = atr(candles[-100:], 14)
+    if atr_value <= 0:
+        reject("ATR_UNAVAILABLE")
+        return None
+    last = candles[-1]
+    prior, micro = candles[-15:-3], candles[-3:-1]
+    if len(prior) != 12 or len(micro) != 2:
+        reject("INSUFFICIENT_STRUCTURE")
+        return None
+    prior_low = min(bar.low for bar in prior)
+    prior_high = max(bar.high for bar in prior)
+    micro_high = max(bar.high for bar in micro)
+    micro_low = min(bar.low for bar in micro)
+    pad = max(0.15 * atr_value, last.close * 0.0003)
+
+    if last.low < prior_low and last.close > prior_low and last.close > last.open and last.close > micro_high:
+        side, entry = "LONG", last.close
+        stop = last.low - pad
+        target1 = prior_high
+        risk, reward = entry - stop, target1 - entry
+    elif last.high > prior_high and last.close < prior_high and last.close < last.open and last.close < micro_low:
+        side, entry = "SHORT", last.close
+        stop = last.high + pad
+        target1 = prior_low
+        risk, reward = stop - entry, entry - target1
+    else:
+        reject("NO_SWEEP_RECLAIM_MICRO_BREAK")
+        return None
+    if risk <= 0 or reward <= 0:
+        reject("INVALID_RISK_REWARD")
+        return None
+    if reward / risk < 1.2:
+        reject("TP1_RR_BELOW_1_2")
+        return None
+    if risk >= entry * 0.015:
+        reject("STOP_EXCEEDS_1_5_PERCENT")
+        return None
+    direction = 1 if side == "LONG" else -1
+    target2 = entry + direction * 2.5 * risk
+    target3 = entry + direction * 3.5 * risk
+    targets = (
+        (target1, max(target2, target1 + 0.25 * risk), max(target3, target2 + 0.25 * risk))
+        if side == "LONG"
+        else (target1, min(target2, target1 - 0.25 * risk), min(target3, target2 - 0.25 * risk))
+    )
+    return SignalCandidate(
+        side=side, score=78, entry_reference=entry, stop=stop, targets=targets,
+        setup_type=f"SWEEP_RECLAIM_{timeframe.upper()}_NO_FVG_RESEARCH",
+        reasons=(
+            "research-only liquidity sweep and reclaim",
+            "last closed candle breaks the preceding two-bar micro structure",
+            "FVG is not required; stop remains beyond the sweep extreme",
+            "TP1 must provide at least 1.2R before friction validation",
+        ),
+        timeframe=timeframe,
+    )
+
+
+def evaluate_momentum_breakout_research(
+    candles: list[Candle], *, timeframe: str = "15m",
+    _prevalidated: bool = False,
+) -> SignalCandidate | None:
+    """Research-only 15m/30m range-expansion continuation candidate."""
+    if timeframe not in {"15m", "30m"} or len(candles) < 30:
+        return None
+    if not _prevalidated and not _valid_series(candles):
+        return None
+    atr_value = atr(candles[-100:], 14) if len(candles) >= 100 else atr(candles, 14)
+    if atr_value <= 0:
+        return None
+    for side in ("LONG", "SHORT"):
+        candidate = _momentum_breakout(candles, side, atr_value)
+        if candidate is not None:
+            return SignalCandidate(
+                side=candidate.side, score=candidate.score,
+                entry_reference=candidate.entry_reference, stop=candidate.stop,
+                targets=candidate.targets,
+                setup_type=f"MOMENTUM_BREAKOUT_{timeframe.upper()}_RESEARCH",
+                reasons=(
+                    f"research-only {timeframe} range expansion",
+                    "20-bar range break with strong ATR-normalized body",
+                    "relative volume expansion and close-location confirmation",
+                    "extension capped to avoid chasing an exhausted impulse",
+                ),
+                timeframe=timeframe,
+            )
+    return None
+
+
 def evaluate_regime_router_research(
     candles_15m: list[Candle],
     candles_30m: list[Candle],
@@ -975,10 +1080,11 @@ def evaluate_regime_router_research(
 ) -> SignalCandidate | None:
     """Route to one matching research setup family; never used by live publishing.
 
-    TREND -> simple EMA20 pullback/reclaim.
-    RANGE -> bounded range-edge rejection.
-    TRANSITION -> abstain until a separately validated transition/reversal
-    detector exists. A regime label is never converted into a directional vote.
+    TREND -> EMA20 pullback/reclaim, then aligned sweep-reclaim and momentum breakout.
+    RANGE -> bounded range-edge rejection, then aligned sweep-reclaim/breakout.
+    TRANSITION -> local sweep-reclaim or high-quality momentum breakout only.
+    All alternatives remain research-only and are evaluated against live quote
+    and friction constraints before being recorded in the shadow paper bucket.
     """
     regime = classify_market_regime(
         candles_15m, candles_30m, candles_1h, _prevalidated=_prevalidated,
@@ -993,8 +1099,33 @@ def evaluate_regime_router_research(
                 candles_30m, regime.direction, timeframe="30m",
                 _prevalidated=_prevalidated,
             )
+        if candidate is None:
+            for bars, timeframe in ((candles_15m, "15m"), (candles_30m, "30m")):
+                if not bars:
+                    continue
+                candidate = evaluate_sweep_reclaim_research(
+                    bars, timeframe=timeframe, diagnostics=diagnostics,
+                    _prevalidated=_prevalidated,
+                )
+                if candidate is not None and candidate.side != regime.direction:
+                    if diagnostics is not None:
+                        diagnostics.append("SWEEP_RECLAIM_COUNTERTREND_TO_TREND_CONTEXT")
+                    candidate = None
+                if candidate is not None:
+                    return candidate
+        if candidate is None:
+            for bars, timeframe in ((candles_15m, "15m"), (candles_30m, "30m")):
+                if not bars:
+                    continue
+                candidate = evaluate_momentum_breakout_research(
+                    bars, timeframe=timeframe, _prevalidated=_prevalidated,
+                )
+                if candidate is not None and candidate.side != regime.direction:
+                    candidate = None
+                if candidate is not None:
+                    return candidate
         if candidate is None and diagnostics is not None:
-            diagnostics.append("TREND_REGIME_NO_PULLBACK_RECLAIM")
+            diagnostics.append("TREND_REGIME_NO_QUALIFYING_SETUP_FAMILY")
         return candidate
 
     if regime.label == "RANGE":
@@ -1022,10 +1153,53 @@ def evaluate_regime_router_research(
                 continue
             if candidate is not None:
                 break
+        if candidate is None:
+            for bars, timeframe in ordered:
+                if not bars:
+                    continue
+                candidate = evaluate_sweep_reclaim_research(
+                    bars, timeframe=timeframe, diagnostics=diagnostics,
+                    _prevalidated=_prevalidated,
+                )
+                if candidate is not None and regime.direction in {"LONG", "SHORT"} and candidate.side != regime.direction:
+                    candidate = None
+                if candidate is not None:
+                    return candidate
+        if candidate is None:
+            for bars, timeframe in ordered:
+                if not bars:
+                    continue
+                candidate = evaluate_momentum_breakout_research(
+                    bars, timeframe=timeframe, _prevalidated=_prevalidated,
+                )
+                if candidate is not None and regime.direction in {"LONG", "SHORT"} and candidate.side != regime.direction:
+                    candidate = None
+                if candidate is not None:
+                    return candidate
         if candidate is None and diagnostics is not None:
-            diagnostics.append("RANGE_REGIME_NO_EDGE_REJECTION")
+            diagnostics.append("RANGE_REGIME_NO_QUALIFYING_SETUP_FAMILY")
         return candidate
 
+    # Transition is not an excuse to force a direction. It may still qualify
+    # through an explicit local sweep/reclaim or a statistically strong range
+    # expansion with volume and close-location confirmation.
+    for bars, timeframe in ((candles_15m, "15m"), (candles_30m, "30m")):
+        if not bars:
+            continue
+        candidate = evaluate_sweep_reclaim_research(
+            bars, timeframe=timeframe, diagnostics=diagnostics,
+            _prevalidated=_prevalidated,
+        )
+        if candidate is not None:
+            return candidate
+    for bars, timeframe in ((candles_15m, "15m"), (candles_30m, "30m")):
+        if not bars:
+            continue
+        candidate = evaluate_momentum_breakout_research(
+            bars, timeframe=timeframe, _prevalidated=_prevalidated,
+        )
+        if candidate is not None:
+            return candidate
     if diagnostics is not None:
         diagnostics.append("TRANSITION_REGIME_ABSTAIN")
     return None
