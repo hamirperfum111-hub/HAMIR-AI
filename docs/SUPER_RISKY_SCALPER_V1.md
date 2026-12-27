@@ -44,3 +44,8 @@ The current read-only market adapter does not normalize or validate the actual p
 - Neither paper validates this strategy. Only TheTrueTrade point-in-time fills, contract-specific MMR, realistic costs and forward paper results can do that.
 
 For the requested 12%–25% *margin* return band, the approximate net underlying move would be 0.24%–0.50% at 50x, or 0.40%–0.83% at 30x, before any differences in margin accounting. Fees, spread, slippage and funding reduce the net result. These are arithmetic translations of the requested ROI band, not fixed TP distances or a promise that the market will provide such a move. The single TP remains the nearest valid structural liquidity level; if it does not meet risk and venue-liquidation constraints, the setup is rejected rather than stretching the target.
+
+
+## December 27, 2026 risk metadata correction
+
+TheTrueTrade /futures/markets metadata exposes maintenanceMarginRate, maxLeverage, defaultLeverage and notional-based leverageTiers. Hamir Sniper now normalizes these fields and includes them in the research report. The raw MMR unit and the user's intended position notional are not yet independently verified, so the 5m engine withholds leverage and margin-ROI estimates by default. It still detects and tests the technical setup independently. The earlier hypothetical 0.5% MMR / 50x assumption is not treated as venue fact.

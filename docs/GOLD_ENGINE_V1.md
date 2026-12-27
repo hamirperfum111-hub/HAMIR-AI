@@ -45,3 +45,13 @@ Instrument: only the verified TheTrueTrade gold contract(s), each symbol indepen
 ## Research review note
 
 The 2025 preprint *Forecast-to-Fill: Benchmark-Neutral Alpha and Billion-Dollar Capacity in Gold Futures* ([arXiv:2511.08571](https://arxiv.org/abs/2511.08571)) uses daily COMEX GC futures, next-day close fills, a long-only trend/momentum model and leverage capped at 2x. Its reported metrics are not evidence for a 15m/5m TheTrueTrade strategy and are not copied into this engine. The useful transferable idea is the research discipline: point-in-time signals, executable fills, explicit friction and strict walk-forward tests.
+
+
+## December 27, 2026 validation updates
+
+- Gold price-action detection runs independent 15m primary and 30m fallback evaluations.
+- The technical evaluator requires 100 contiguous bars on its execution timeframe; 1h is optional descriptive context and does not veto a local structure setup.
+- A fresh high-impact news event still requires the separate macro price-reaction confirmation path; missing 200h macro confirmation cannot be bypassed by the technical fallback.
+- Trend-pullback/range-edge alternatives are tracked in an isolated gold shadow-paper bucket and are not publishable until their own chronological OOS gates pass.
+- Gold entry guidance selects MARKET only when top-of-book spread is at or below 2 bps. Above that, but within the scanner's safety spread ceiling, it emits a price-capped marketable LIMIT at best ask (LONG) or best bid (SHORT). This is not a resting passive limit; it caps execution price. No order is executed by the bot.
+- The report records timeframe-specific rejection reasons, spread, order type and price.
