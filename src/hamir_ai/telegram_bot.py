@@ -229,7 +229,8 @@ def _record_rejection_counts(counts: dict[str, int], diagnostics: list[str]) -> 
 def _scan_funnel_line(funnel: dict[str, int]) -> str:
     """Render deterministic scan-stage counts to explain where opportunities disappear."""
     order = (
-        "contracts", "orderbooks_ok", "orderbook_errors", "spread_eligible",
+        "contracts", "orderbooks_ok", "orderbook_errors", "quote_missing", "crossed_books",
+        "price_or_volume_missing", "spread_too_wide", "spread_eligible",
         "history_ready", "symbols_evaluated", "smart_batches", "smart_fallback_expansions",
         "smart_candidates_considered", "strategy_candidates", "strategy_rejections",
         "stale_candles", "stale_final_orderbooks", "quote_refresh_failures", "quote_invalid",
@@ -391,6 +392,8 @@ async def _scan_market(
             ):
                 selected.append(gold)
                 selected_symbols.add(gold.market_symbol)
+
+    funnel["spread_eligible"] = len(selected)
 
     # Reuse closed 15m/1h history for both discovery ranking and deep analysis.
     # This avoids an additional history request per symbol.
@@ -686,7 +689,7 @@ async def _scan_market(
     if missing_symbols:
         summary += "\nنمادهای در دسترس نبودند: " + ", ".join(sorted(missing_symbols))
     if rejection_counts:
-        top_reasons = sorted(rejection_counts.items(), key=lambda item: (-item[1], item[0]))[:5]
+        top_reasons = sorted(rejection_counts.items(), key=lambda item: (-item[1], item[0]))[:10]
         summary += "\nدلایل اصلی رد سیگنال: " + " | ".join(
             f"{reason}={count}" for reason, count in top_reasons
         )
