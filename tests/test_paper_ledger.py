@@ -608,6 +608,27 @@ def test_tp2_touch_after_two_hour_deadline_closes_at_tp1(tmp_path):
 
 
 
+
+def test_tp3_touch_after_two_hour_deadline_closes_at_tp2(tmp_path):
+    from hamir_ai.exchange.models import Candle
+    from hamir_ai.paper_ledger import PaperLedger
+
+    ledger = PaperLedger(tmp_path / "late-tp3.sqlite3")
+    signal_time = 1_800_000_000
+    ledger.record_signal(symbol="ETHUSDT", side="LONG", setup_type="MAGIC_CAT_15M",
+                         signal_time=signal_time, entry=100, stop=98,
+                         targets=(102, 104, 106), timeframe="15m")
+    tp1 = Candle(timestamp=signal_time + 900, open=100, high=102.2, low=99.5, close=102, volume=10)
+    tp2 = Candle(timestamp=signal_time + 1800, open=102, high=104.2, low=101.5, close=104, volume=10)
+    assert ledger.process_candles("ETHUSDT", [tp1, tp2], timeframe="15m") == 0
+    late_tp3 = Candle(timestamp=tp2.timestamp + 7200, open=104, high=106.2, low=103.5, close=106, volume=10)
+    assert ledger.process_candles("ETHUSDT", [late_tp3], timeframe="15m") == 1
+    row = ledger.export_records()[0]
+    assert row["status"] == "TP"
+    assert row["target_stage"] == 2
+    assert row["exit_price"] == 104
+
+
 def test_tp2_and_tp3_progression_uses_two_hour_windows(tmp_path):
     from hamir_ai.exchange.models import Candle
     from hamir_ai.paper_ledger import PaperLedger
