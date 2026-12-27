@@ -434,11 +434,11 @@ async function handlePanelApi(request, env, url) {
       "FROM telegram_channel_events e JOIN paper_signals p " +
       "ON p.symbol=e.symbol AND p.side=e.side " +
       "AND p.signal_time=CAST(json_extract(e.details_json,'$.signal_time') AS INTEGER) " +
-      "AND p.entry=CAST(json_extract(e.details_json,'$.entry') AS REAL) " +
-      "AND p.stop=CAST(json_extract(e.details_json,'$.stop') AS REAL) " +
-      "AND p.tp1=CAST(json_extract(e.details_json,'$.tp1') AS REAL) " +
-      "AND p.tp2=CAST(json_extract(e.details_json,'$.tp2') AS REAL) " +
-      "AND p.tp3=CAST(json_extract(e.details_json,'$.tp3') AS REAL) " +
+      "AND ABS(p.entry-CAST(json_extract(e.details_json,'$.entry') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.entry') AS REAL))*1e-7+1e-12 " +
+      "AND ABS(p.stop-CAST(json_extract(e.details_json,'$.stop') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.stop') AS REAL))*1e-7+1e-12 " +
+      "AND ABS(p.tp1-CAST(json_extract(e.details_json,'$.tp1') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.tp1') AS REAL))*1e-7+1e-12 " +
+      "AND ABS(p.tp2-CAST(json_extract(e.details_json,'$.tp2') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.tp2') AS REAL))*1e-7+1e-12 " +
+      "AND ABS(p.tp3-CAST(json_extract(e.details_json,'$.tp3') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.tp3') AS REAL))*1e-7+1e-12 "
       "WHERE e.event_type='signal' AND e.status='sent' AND p.status!='OPEN' " +
       "AND json_extract(e.details_json,'$.result_sent_at') IS NULL " +
       "ORDER BY p.exit_time ASC LIMIT 50"
@@ -451,7 +451,7 @@ async function handlePanelApi(request, env, url) {
     let payload;
     try { payload = await request.json(); } catch { return panelJson({ ok: false, error: "invalid_json" }, 400); }
     const eventId = String(payload?.event_id || "");
-    if (!eventId || eventId.length > 160 || !Number.isInteger(Number(payload?.message_id))) return panelJson({ ok: false, error: "invalid_outcome_receipt" }, 400);
+    if (!eventId || eventId.length > 160 || !Number.isInteger(Number(payload?.message_id)) || Number(payload.message_id) <= 0) return panelJson({ ok: false, error: "invalid_outcome_receipt" }, 400);
     const result = await env.UPDATES.prepare(
       "UPDATE telegram_channel_events SET details_json=json_set(COALESCE(details_json,'{}'),'$.result_sent_at',?,'$.result_message_id',?) WHERE event_id=? AND event_type='signal' AND status='sent' AND json_extract(details_json,'$.result_sent_at') IS NULL"
     ).bind(Date.now(), String(payload.message_id), eventId).run();
