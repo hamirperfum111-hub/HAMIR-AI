@@ -20,7 +20,6 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
-from hamir_ai.exchange.models import Candle
 from hamir_ai.scanner import best_executable_quotes, orderbook_is_fresh
 from hamir_ai.asset_selection import rank_contracts, rank_discovery_contracts
 from hamir_ai.strategy import evaluate_hsltc, evaluate_regime_router_research
@@ -438,7 +437,7 @@ async def _scan_market_with_http_client(
 
     # Reuse closed 15m/1h history for both discovery ranking and deep analysis.
     # This avoids an additional history request per symbol.
-    history_cache: dict[str, tuple[list, list]] = {}
+    history_cache: dict[str, tuple[list, list, list]] = {}
 
     async def fetch_one_history(symbol: str, resolution: str, seconds: int, countback: int = 221):
         async with semaphore:
