@@ -337,9 +337,6 @@ class PaperLedger:
                     target_stage = max(0, min(3, int(item.get("target_stage") or 0)))
                     target_stage_time = item.get("target_stage_time")
                     target_stage_time = int(target_stage_time) if target_stage_time is not None else None
-                    if status == "TIME":
-                        status, exit_time, exit_price, net_return = "OPEN", None, None, None
-                        target_stage, target_stage_time = 0, None
                     bars_held = max(0, int(item.get("bars_held") or 0))
                     last_processed_time = int(item.get("last_processed_time") or 0)
                     exit_time = item.get("exit_time")
@@ -360,6 +357,9 @@ class PaperLedger:
                         continue
                     if net_return is not None and not math.isfinite(net_return):
                         continue
+                    if status == "TIME":
+                        status, exit_time, exit_price, net_return = "OPEN", None, None, None
+                        target_stage, target_stage_time = 0, None
                     if exit_price is not None and not math.isfinite(exit_price):
                         continue
                     if not symbol or len(symbol) > 32 or side not in {"LONG", "SHORT"}:
