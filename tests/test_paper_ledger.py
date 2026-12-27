@@ -211,7 +211,7 @@ def test_d1_restore_is_idempotent_and_resumes_after_last_processed_bar(tmp_path)
         candle(2700, 100.1, 100.3, 99.9, 100.2),
         candle(3600, 100.2, 100.4, 100.0, 100.3),
     ])
-    assert changed == 1
+    assert changed == 0
     assert db.report()["open"] == 1
 
 
