@@ -687,7 +687,10 @@ async def _scan_market(
                 c30 = []
         # Advance prior paper positions only with closed 15m candles.
         ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
-        ledger.process_candles(contract.market_symbol, c15)
+        # Each paper record advances only on its own closed timeframe.
+        ledger.process_candles(contract.market_symbol, c15, timeframe="15m")
+        if c30:
+            ledger.process_candles(contract.market_symbol, c30, timeframe="30m")
         diagnostics: list[str] = []
         macro = None
         is_gold = contract.market_symbol in {"XAUUSDT", "PAXGUSDT"}
@@ -767,6 +770,7 @@ async def _scan_market(
                             setup_type=f"GOLD_SHADOW_{shadow_candidate.setup_type}_{shadow_candidate.timeframe.upper()}",
                             signal_time=shadow_entry_time, entry=shadow_entry,
                             stop=shadow_stop, targets=shadow_targets,
+                            timeframe=shadow_candidate.timeframe,
                         )
                         if inserted:
                             funnel["gold_shadow_paper_records"] = funnel.get("gold_shadow_paper_records", 0) + 1
@@ -826,6 +830,7 @@ async def _scan_market(
                             entry=shadow_entry,
                             stop=shadow_stop,
                             targets=shadow_targets,
+                            timeframe=shadow_candidate.timeframe,
                         )
                         if inserted:
                             funnel["shadow_paper_records"] = (
@@ -916,6 +921,7 @@ async def _scan_market(
             entry=entry,
             stop=stop,
             targets=targets,
+            timeframe=candidate.timeframe,
         )
         if inserted:
             funnel["paper_records"] = funnel.get("paper_records", 0) + 1
