@@ -249,7 +249,12 @@ jobs:
                 const admins = await call("getChatAdministrators", { chat_id: String(chat.id) });
                 admin = admins.find(item => Number(item.user?.id) === botId) || null;
               } catch (error) {
-                console.warn("getChatAdministrators unavailable: " + String(error.message || error));
+                console.warn("getChatAdministrators unavailable; trying direct bot membership lookup: " + String(error.message || error));
+                try {
+                  admin = await call("getChatMember", { chat_id: String(chat.id), user_id: String(botId) });
+                } catch (memberError) {
+                  console.warn("getChatMember unavailable: " + String(memberError.message || memberError));
+                }
               }
               const canPost = Boolean(admin) && ["administrator", "creator"].includes(admin.status) &&
                 !(admin.status === "administrator" && admin.can_post_messages === false);
