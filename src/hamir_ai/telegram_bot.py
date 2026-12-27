@@ -1197,8 +1197,21 @@ async def _scan_super_risky_market(selected_symbols: list[str] | None = None) ->
         if item.market_symbol not in {"XAUUSDT", "PAXGUSDT"}
         and (requested is None or item.market_symbol.upper() in requested)
     ]
+    prefilter_semaphore = asyncio.Semaphore(6)
+
+    async def enrich_contract(contract):
+        async with prefilter_semaphore:
+            try:
+                book = await client.get_orderbook(contract.market_symbol)
+                bid, ask = best_executable_quotes(book)
+                return contract.model_copy(update={"bid": bid, "ask": ask})
+            except Exception as exc:
+                reject_reason = f"ORDERBOOK_PREFILTER_ERROR:{type(exc).__name__}"
+                return None
+
+    enriched = await asyncio.gather(*(enrich_contract(item) for item in contracts))
     eligible = eligible_contracts(
-        contracts,
+        [item for item in enriched if item is not None],
         ScannerConfig(
             max_spread_pct=settings.scanner_max_spread_pct,
             require_two_sided_book=True,
