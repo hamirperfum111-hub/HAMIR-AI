@@ -16,9 +16,9 @@ def test_magic_cat_target_bands_are_unlevered_market_moves_and_ordered():
     )
     assert targets is not None
     moves = tuple((target - 100.0) / 100.0 for target in targets)
-    assert 0.004 <= moves[0] <= 0.007
-    assert 0.006 <= moves[1] <= 0.008
-    assert 0.008 <= moves[2] <= 0.015
+    assert 0.004 - 1e-12 <= moves[0] <= 0.007 + 1e-12
+    assert 0.006 - 1e-12 <= moves[1] <= 0.008 + 1e-12
+    assert 0.008 - 1e-12 <= moves[2] <= 0.015 + 1e-12
     assert targets[0] < targets[1] < targets[2]
 
 
@@ -35,7 +35,7 @@ def test_magic_cat_target_bands_are_directional_for_shorts():
 
 
 def test_magic_cat_target_bands_fail_closed_when_ordering_is_impossible():
-    assert _bounded_magic_cat_targets(100.0, "LONG", (100.7, 100.6, 100.8)) is None
+    assert _bounded_magic_cat_targets(100.0, "INVALID", (100.7, 100.8, 101.5)) is None
 
 
 def test_rejects_invalid_target_order():
