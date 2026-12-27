@@ -333,3 +333,50 @@ def test_paper_report_includes_gold_shadow_engine_label():
 
     source = Path("src/hamir_ai/telegram_bot.py").read_text(encoding="utf-8")
     assert '("gold_shadow", "طلا · موتور جایگزین پژوهشی")' in source
+
+
+def test_30m_paper_trade_advances_only_on_30m_candles(tmp_path):
+    from hamir_ai.exchange.models import Candle
+    from hamir_ai.paper_ledger import PaperLedger
+
+    ledger = PaperLedger(tmp_path / "timeframe.sqlite3")
+    signal_time = 1_800_000_000
+    assert ledger.record_signal(
+        symbol="BTCUSDT", side="LONG", setup_type="TEST_30M",
+        signal_time=signal_time, entry=100, stop=99,
+        targets=(102, 103, 104), timeframe="30m",
+    )
+
+    bars15 = [
+        Candle(timestamp=signal_time + i * 900, open=100.1, high=100.4,
+               low=99.9, close=100.2, volume=10)
+        for i in range(4)
+    ]
+    assert ledger.process_candles("BTCUSDT", bars15, timeframe="15m") == 0
+    assert ledger.report()["open"] == 1
+    assert ledger.export_records()[0]["timeframe"] == "30m"
+
+    bars30 = [
+        Candle(timestamp=signal_time + i * 1800, open=100.1, high=100.4,
+               low=99.9, close=100.2, volume=10)
+        for i in range(4)
+    ]
+    assert ledger.process_candles("BTCUSDT", bars30, timeframe="30m") == 1
+    report = ledger.report()
+    assert report["open"] == 0
+    assert report["time"] == 1
+
+
+def test_import_legacy_30m_setup_infers_timeframe(tmp_path):
+    from hamir_ai.paper_ledger import PaperLedger
+
+    ledger = PaperLedger(tmp_path / "legacy-timeframe.sqlite3")
+    imported = ledger.import_records([{
+        "symbol": "ETHUSDT", "side": "LONG",
+        "setup_type": "MAGIC_CAT_SHADOW_TEST_30M",
+        "signal_time": 1_800_000_000, "entry": 100, "stop": 99,
+        "tp1": 102, "tp2": 103, "tp3": 104, "status": "OPEN",
+        "bars_held": 0, "last_processed_time": 1_799_999_999,
+    }])
+    assert imported == 1
+    assert ledger.export_records()[0]["timeframe"] == "30m"
