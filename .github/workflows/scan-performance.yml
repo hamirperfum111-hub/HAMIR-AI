@@ -10,6 +10,7 @@ on:
       - "src/hamir_ai/gold_strategy.py"
       - "src/hamir_ai/scan_benchmark.py"
       - ".github/workflows/scan-performance.yml"
+      - ".github/workflows/hamir-scan.yml"
   push:
     branches: [main]
     paths:
@@ -34,7 +35,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Verify runner-provided Python 3.11 for low-latency panel scans
+      - name: Verify runner-provided Python and virtualenv for low-latency panel scans
         run: |
           command -v python3
           python3 --version
