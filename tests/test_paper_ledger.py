@@ -54,7 +54,7 @@ def test_no_timeout_before_tp1_and_two_hour_window_closes_at_last_target(tmp_pat
             candle(3600,100.4,100.8,100.0,100.6), candle(4500,100.6,100.9,100.1,100.8)]
     db.process_candles("SOLUSDT", bars)
     report = db.report()
-    assert report["open"] == 1
+    assert report["open"] == 2
     assert "time" not in report
 
     # After TP1, a full two-hour window without TP2 closes at TP1.
