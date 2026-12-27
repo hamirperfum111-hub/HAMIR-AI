@@ -124,3 +124,16 @@ def test_gold_entry_instruction_rejects_crossed_or_invalid_quotes():
 
     assert choose_gold_entry_instruction("LONG", 2001.0, 2000.0) is None
     assert choose_gold_entry_instruction("FLAT", 2000.0, 2000.1) is None
+
+
+def test_gold_technical_engine_can_run_without_hourly_history_when_macro_is_neutral():
+    c15 = _series(100, 900, 1_800_000_000)
+    c15[-15] = c15[-15].model_copy(update={"high": 101.5})
+    c15[-3] = c15[-3].model_copy(update={"high": 100.2})
+    c15[-2] = c15[-2].model_copy(update={"high": 100.2})
+    c15[-1] = Candle(
+        timestamp=c15[-1].timestamp,
+        open=100.1, high=100.8, low=99.79, close=100.5, volume=200,
+    )
+    candidate = evaluate_gold_15m(c15, [])
+    assert candidate is not None

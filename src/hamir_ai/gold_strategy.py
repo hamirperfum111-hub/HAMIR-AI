@@ -40,7 +40,13 @@ def _evaluate_gold_timeframe(
     validated 1h context sample; requiring 200 hourly bars here was redundant
     because this evaluator never uses an hourly EMA or hourly direction veto.
     """
-    if not _valid(candles, interval_seconds, 100) or not _valid(candles_1h, 3600, 3):
+    if not _valid(candles, interval_seconds, 100):
+        return None
+    # 1h is descriptive context for this technical engine, not a directional
+    # veto. If present it must be well-formed; if absent, local 15m/30m
+    # structure may still qualify. News-confirmed macro entries separately
+    # require the full 200-hour confirmation history in assess_gold_macro.
+    if candles_1h and not _valid(candles_1h, 3600, 3):
         return None
     last = candles[-1]
     prior = candles[-15:-3]

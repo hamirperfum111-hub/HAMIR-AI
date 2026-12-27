@@ -521,7 +521,8 @@ async def _scan_market(
             continue
         try:
             c15_closed = client.closed_candles(c15_raw, "15", now)
-            client.validate_candle_series(c15_closed, "15", minimum=220)
+            min_15m_history = 100 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 220
+            client.validate_candle_series(c15_closed, "15", minimum=min_15m_history)
         except ValueError as exc:
             discovery_histories[contract.market_symbol] = (None, None)
             log.warning("Required 15m discovery history rejected for %s: %s", contract.market_symbol, exc)
@@ -534,7 +535,8 @@ async def _scan_market(
         if c60_usable:
             try:
                 c60_closed = client.closed_candles(c60_raw, "60", now)
-                client.validate_candle_series(c60_closed, "60", minimum=200)
+                min_1h_context = 3 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 200
+                client.validate_candle_series(c60_closed, "60", minimum=min_1h_context)
             except ValueError as exc:
                 c60_usable = False
                 c60_closed = []
@@ -639,7 +641,8 @@ async def _scan_market(
         c15_raw, c60_raw = cached_history
         c15 = client.closed_candles(c15_raw, "15", now)
         c60 = client.closed_candles(c60_raw, "60", now)
-        client.validate_candle_series(c15, "15", minimum=220)
+        min_15m_history = 100 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 220
+        client.validate_candle_series(c15, "15", minimum=min_15m_history)
         if c60:
             # Gold's technical sweep engine uses 1h only as validated context,
             # not as a 200-period directional veto. Macro surprise confirmation
@@ -658,7 +661,8 @@ async def _scan_market(
         if not isinstance(c30_result, Exception):
             try:
                 c30_candidate = client.closed_candles(c30_result, "30", now)
-                client.validate_candle_series(c30_candidate, "30", minimum=220)
+                min_30m_history = 100 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 220
+                client.validate_candle_series(c30_candidate, "30", minimum=min_30m_history)
                 c30 = c30_candidate
             except ValueError:
                 c30 = []
