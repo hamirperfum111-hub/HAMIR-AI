@@ -20,6 +20,7 @@ on:
           - scan
           - discover
           - gold_scan
+          - super_risky_scan
           - report
       selected_symbols:
         description: "JSON array of selected USDT symbols"
