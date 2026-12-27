@@ -165,3 +165,12 @@ def test_super_risky_report_stays_inside_its_own_module_page():
     html = Path("webapp/index.html").read_text(encoding="utf-8")
     assert 'id="riskResearchReport"' in html
     assert "async function requestRiskScan(){openPage('risky')" in html
+
+
+def test_mini_app_launch_stays_on_home_unless_resume_is_explicit():
+    from pathlib import Path
+
+    html = Path("webapp/index.html").read_text(encoding="utf-8")
+    assert '<section class="page active" id="home">' in html
+    assert "if(tg?.initDataUnsafe?.start_param==='resume')resumePendingScan();" in html
+    assert "if(tg?.initDataUnsafe?.start_param!=='home')resumePendingScan();" not in html
