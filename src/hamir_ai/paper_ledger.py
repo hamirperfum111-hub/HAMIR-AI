@@ -62,8 +62,13 @@ class PaperLedger:
             # Recover timeframe for previously persisted candidates whose setup
             # labels already carried the explicit timeframe suffix.
             db.execute(
-                "UPDATE paper_trades SET timeframe='30m' "
-                "WHERE upper(setup_type) LIKE '%30M%' AND timeframe='15m'"
+                """UPDATE paper_trades
+                   SET timeframe='30m', status='OPEN', exit_time=NULL,
+                       exit_price=NULL, net_return_pct=NULL, bars_held=0,
+                       last_processed_time=signal_time-1, stop_gap=0,
+                       same_bar_collision=0, max_favorable_r=0,
+                       max_adverse_r=0, stop_reason=NULL
+                   WHERE upper(setup_type) LIKE '%30M%' AND timeframe='15m'"""
             )
             # The legacy unique key omitted timeframe, which could collapse
             # simultaneous 15m and 30m signals for the same symbol/direction.
@@ -288,7 +293,9 @@ class PaperLedger:
                     symbol = str(item["symbol"]).strip()
                     side = str(item["side"]).upper()
                     setup_type = str(item.get("setup_type") or "UNKNOWN")
-                    timeframe = str(item.get("timeframe") or (
+                    raw_timeframe = item.get("timeframe")
+                    legacy_timeframe = raw_timeframe is None
+                    timeframe = str(raw_timeframe or (
                         "30m" if "30M" in setup_type.upper() else
                         "5m" if "5M" in setup_type.upper() else "15m"
                     )).lower()
@@ -333,9 +340,24 @@ class PaperLedger:
                         continue
                     # Legacy D1 rows predate this column. Reconstruct their last
                     # processed 15m bar from the persisted bars_held counter.
-                    if last_processed_time <= 0:
+                    if legacy_timeframe and timeframe == "30m":
+                        # Legacy 30m rows were previously advanced on 15m bars.
+                        # Reopen and replay them on the correct timeframe.
+                        status = "OPEN"
+                        bars_held = 0
+                        last_processed_time = signal_time - 1
+                        exit_time = None
+                        exit_price = None
+                        net_return = None
+                        stop_gap = 0
+                        collision = 0
+                        max_favorable_r = 0.0
+                        max_adverse_r = 0.0
+                        stop_reason = None
+                    elif last_processed_time <= 0:
+                        interval = 1800 if timeframe == "30m" else 300 if timeframe == "5m" else 900
                         last_processed_time = (
-                            signal_time + (bars_held - 1) * 900 if bars_held else signal_time - 1
+                            signal_time + (bars_held - 1) * interval if bars_held else signal_time - 1
                         )
                 except (KeyError, TypeError, ValueError, OverflowError):
                     continue
