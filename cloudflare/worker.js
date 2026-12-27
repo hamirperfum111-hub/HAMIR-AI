@@ -77,13 +77,6 @@ async function handleAction(env, chatId, userId, action, chatType = "private", d
     return;
   }
   const scanRequest = action === "scan" || action === "gold_scan" || action === "super_risky_scan";
-  if (scanRequest) {
-    const pending = await env.UPDATES.prepare("SELECT request_id FROM panel_scan_requests WHERE user_id=? AND status='queued' ORDER BY created_at DESC LIMIT 1").bind(String(userId)).first();
-    if (pending) {
-      await sendText(env, chatId, "یک تحلیل هنوز در حال اجراست؛ پس از تکمیل آن می‌توانی درخواست بعدی را فوراً ثبت کنی.");
-      return;
-    }
-  }
   const symbols = action === "gold_scan"
     ? ["XAUUSDT", "PAXGUSDT"]
     : Array.isArray(details.symbols) ? details.symbols : [];
@@ -307,8 +300,8 @@ async function handlePanelApi(request, env, url) {
     const mode = command === "discover" ? "smart" : payload?.mode === "smart" ? "smart" : "manual";
     const symbols = command === "gold_scan" ? ["XAUUSDT", "PAXGUSDT"] : payload?.symbols;
     if (!Array.isArray(symbols) || symbols.length > 60 || symbols.some(s => typeof s !== "string" || !/^[A-Z0-9]{2,24}USDT$/.test(s))) return panelJson({ ok: false, error: "invalid_symbols" }, 400);
-    const pending = await env.UPDATES.prepare("SELECT request_id FROM panel_scan_requests WHERE user_id=? AND status='queued' ORDER BY created_at DESC LIMIT 1").bind(String(user.id)).first();
-    if (pending) return panelJson({ ok: false, error: "scan_in_progress", request_id: pending.request_id }, 409);
+    // Each scan receives its own request ID and workflow concurrency lane.
+    // Do not block a user from returning to the panel and starting another scan.
     const requestId = crypto.randomUUID();
     await env.UPDATES.prepare("INSERT INTO panel_scan_requests (request_id,user_id,command,status,created_at) VALUES (?,?,?,'queued',?)")
       .bind(requestId, String(user.id), command, Date.now()).run();
