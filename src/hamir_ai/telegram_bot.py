@@ -692,6 +692,45 @@ async def _scan_market(
                         f"{contract.market_symbol}:{shadow_candidate.side}/"
                         f"{shadow_candidate.setup_type}/{shadow_candidate.timeframe}"
                     )
+                    # A fallback is not useful unless its outcomes can be
+                    # measured. Record it in the isolated shadow engine bucket
+                    # only after the same fresh-quote and friction checks used
+                    # by the primary path. It never reaches the publisher.
+                    try:
+                        shadow_book = await client.get_orderbook(contract.market_symbol)
+                        if not orderbook_is_fresh(
+                            shadow_book, now=time.time(), max_age_seconds=15,
+                        ):
+                            raise ValueError("shadow order book stale or untimestamped")
+                        shadow_bid, shadow_ask = best_executable_quotes(shadow_book)
+                        if shadow_bid is None or shadow_ask is None:
+                            raise ValueError("shadow order book has no executable two-sided quote")
+                        shadow_mid = (shadow_bid + shadow_ask) / 2
+                        shadow_spread = (shadow_ask - shadow_bid) / shadow_mid * 100
+                        if shadow_spread > settings.scanner_max_spread_pct:
+                            raise ValueError("shadow spread exceeds configured safety ceiling")
+                        shadow_levels = _rebase_candidate_to_orderbook(
+                            shadow_candidate, shadow_bid, shadow_ask,
+                        )
+                        if shadow_levels is None:
+                            raise ValueError("shadow candidate failed executable-entry or net-RR validation")
+                        shadow_entry, shadow_stop, shadow_targets = shadow_levels
+                        inserted = ledger.record_signal(
+                            symbol=contract.market_symbol,
+                            side=shadow_candidate.side,
+                            setup_type=f"MAGIC_CAT_SHADOW_{shadow_candidate.setup_type}",
+                            signal_time=_paper_entry_boundary(c15),
+                            entry=shadow_entry,
+                            stop=shadow_stop,
+                            targets=shadow_targets,
+                        )
+                        if inserted:
+                            funnel["shadow_paper_records"] = (
+                                funnel.get("shadow_paper_records", 0) + 1
+                            )
+                    except Exception as exc:
+                        reason = f"SHADOW_PAPER_ENTRY_REJECTED:{str(exc)[:120]}"
+                        shadow_regime_rejections[reason] = shadow_regime_rejections.get(reason, 0) + 1
                 else:
                     funnel["shadow_regime_router_rejections"] = (
                         funnel.get("shadow_regime_router_rejections", 0) + 1

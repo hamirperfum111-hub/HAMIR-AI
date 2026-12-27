@@ -267,9 +267,14 @@ def test_report_groups_paper_outcomes_by_strategy_engine(tmp_path):
         symbol="DOGEUSDT", side="LONG", setup_type="M5_EMA200_SWEEP_RECLAIM",
         signal_time=102, entry=100, stop=99, targets=(101.5, 102.0, 102.5),
     )
+    assert ledger.record_signal(
+        symbol="SOLUSDT", side="SHORT", setup_type="MAGIC_CAT_SHADOW_TREND_EMA20_PULLBACK_RECLAIM",
+        signal_time=103, entry=100, stop=101, targets=(99, 98, 97),
+    )
     report = ledger.report()
     assert report["by_strategy"]["live"]["open"] == 1
     assert report["by_strategy"]["gold"]["open"] == 1
     assert report["by_strategy"]["super_risky"]["open"] == 1
     assert report["by_strategy"]["gold"]["tp"] == 0
     assert report["by_strategy"]["super_risky"]["sl"] == 0
+    assert report["by_strategy"]["magic_cat_shadow"]["open"] == 1

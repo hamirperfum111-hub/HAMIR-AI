@@ -332,7 +332,8 @@ class PaperLedger:
         for row in strategy_rows:
             setup = str(row["setup_type"] or "").lower()
             engine = (
-                "gold" if "gold" in setup or "xau" in setup or "paxg" in setup
+                "magic_cat_shadow" if "magic_cat_shadow" in setup or setup.startswith("shadow_")
+                else "gold" if "gold" in setup or "xau" in setup or "paxg" in setup
                 else "super_risky" if "super" in setup or "risky" in setup or setup.startswith("m5_")
                 else "live"
             )
