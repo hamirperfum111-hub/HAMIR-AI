@@ -630,7 +630,7 @@ async def _scan_market_with_http_client(
                     )
                 c30 = client.closed_candles(c30_raw, "30", now)
                 client.validate_candle_series(c30, "30", minimum=min_30m_history)
-            except (Exception,):
+            except Exception:
                 c30 = []
         # Advance prior paper positions only with closed 15m candles.
         ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
