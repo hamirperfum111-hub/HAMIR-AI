@@ -79,3 +79,15 @@ compared with a no-order-book baseline.
 - Bieganowski and Ślepaczuk (2026, arXiv preprint), *Explainable Patterns in Cryptocurrency Microstructure*, study order-book and trade features with time-series validation and conservative taker/maker execution tests. Their approach motivates the shadow-only top-of-book and depth features above, but their Binance 1-second results are not transferable as a live TheTrueTrade edge. https://arxiv.org/abs/2602.00776
 
 The common lesson is that statistical predictability and net tradability are separate tests. Do not add a reversal, clock-boundary or order-book direction rule because it appears in a paper. First verify field semantics, same-venue availability, point-in-time timing, and net edge after TheTrueTrade's actual fees, spread, slippage and funding.
+
+
+## One-factor HSLTC parameter ablation
+
+The production baseline remains sweep_lookback=20, sweep_max_age=10, min_displacement_atr=0.80, and fvg_reclaim_fraction=0.50. Research profiles are isolated so each experiment changes one parameter only:
+
+- Sweep range: sweep_lookback=12, with freshness held at 10.
+- Sweep freshness: sweep_max_age=14, with lookback held at 20.
+- Displacement: min_displacement_atr=0.65, with FVG reclaim held at 0.50.
+- FVG reclaim: fvg_reclaim_fraction=0.40, with displacement held at 0.80.
+
+Compare trade count and rejection-reason changes alongside net expectancy, profit factor, drawdown, and chronological stability under identical next-bar entry, fee, slippage, funding, and stop-first assumptions. More trades alone is not an improvement. These variants remain research-only until the full release gate is met.
