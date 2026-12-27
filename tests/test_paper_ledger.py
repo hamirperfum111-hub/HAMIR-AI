@@ -251,3 +251,25 @@ def test_forward_paper_report_keeps_scan_diagnostics(tmp_path, monkeypatch):
     assert report["scan"]["candidate_signals"] == 1
     assert "NO_SWEEP=50" in report["scan"]["summary"]
     assert saved["scan"] == report["scan"]
+
+
+def test_report_groups_paper_outcomes_by_strategy_engine(tmp_path):
+    ledger = PaperLedger(tmp_path / "strategy-groups.sqlite3")
+    assert ledger.record_signal(
+        symbol="BTCUSDT", side="LONG", setup_type="LIQUIDITY_SWEEP",
+        signal_time=100, entry=100, stop=99, targets=(102, 103, 104),
+    )
+    assert ledger.record_signal(
+        symbol="XAUUSDT", side="SHORT", setup_type="GOLD_15M_SWEEP_RECLAIM",
+        signal_time=101, entry=100, stop=101, targets=(98, 97, 96),
+    )
+    assert ledger.record_signal(
+        symbol="DOGEUSDT", side="LONG", setup_type="M5_EMA200_SWEEP_RECLAIM",
+        signal_time=102, entry=100, stop=99, targets=(101.5, 101.5, 101.5),
+    )
+    report = ledger.report()
+    assert report["by_strategy"]["live"]["open"] == 1
+    assert report["by_strategy"]["gold"]["open"] == 1
+    assert report["by_strategy"]["super_risky"]["open"] == 1
+    assert report["by_strategy"]["gold"]["tp"] == 0
+    assert report["by_strategy"]["super_risky"]["sl"] == 0
