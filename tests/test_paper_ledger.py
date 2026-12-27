@@ -212,7 +212,7 @@ def test_d1_restore_is_idempotent_and_resumes_after_last_processed_bar(tmp_path)
         candle(3600, 100.2, 100.4, 100.0, 100.3),
     ])
     assert changed == 1
-    assert db.report()["time"] == 1
+    assert db.report()["open"] == 1
 
 
 def test_d1_restore_does_not_downgrade_a_newer_local_closed_record(tmp_path):
@@ -365,10 +365,9 @@ def test_30m_paper_trade_advances_only_on_30m_candles(tmp_path):
                low=99.9, close=100.2, volume=10)
         for i in range(4)
     ]
-    assert ledger.process_candles("BTCUSDT", bars30, timeframe="30m") == 1
+    assert ledger.process_candles("BTCUSDT", bars30, timeframe="30m") == 0
     report = ledger.report()
-    assert report["open"] == 0
-    assert report["time"] == 1
+    assert report["open"] == 1
 
 
 def test_import_legacy_30m_setup_infers_timeframe(tmp_path):
@@ -468,9 +467,9 @@ def test_restore_keeps_timeframe_suffixed_d1_30m_outcome(tmp_path):
     assert imported == 1
     row = ledger.export_records()[0]
     assert row["timeframe"] == "30m"
-    assert row["status"] == "TIME"
+    assert row["status"] == "OPEN"
     assert row["bars_held"] == 4
-    assert row["net_return_pct"] == 0.08
+    assert row["net_return_pct"] is None
 
 
 def test_super_risky_single_structural_target_is_valid_in_paper_ledger(tmp_path):
