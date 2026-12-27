@@ -438,7 +438,7 @@ async function handlePanelApi(request, env, url) {
       "AND ABS(p.stop-CAST(json_extract(e.details_json,'$.stop') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.stop') AS REAL))*1e-7+1e-12 " +
       "AND ABS(p.tp1-CAST(json_extract(e.details_json,'$.tp1') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.tp1') AS REAL))*1e-7+1e-12 " +
       "AND ABS(p.tp2-CAST(json_extract(e.details_json,'$.tp2') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.tp2') AS REAL))*1e-7+1e-12 " +
-      "AND ABS(p.tp3-CAST(json_extract(e.details_json,'$.tp3') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.tp3') AS REAL))*1e-7+1e-12 "
+      "AND ABS(p.tp3-CAST(json_extract(e.details_json,'$.tp3') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.tp3') AS REAL))*1e-7+1e-12 " +
       "WHERE e.event_type='signal' AND e.status='sent' AND p.status!='OPEN' " +
       "AND json_extract(e.details_json,'$.result_sent_at') IS NULL " +
       "ORDER BY p.exit_time ASC LIMIT 50"
