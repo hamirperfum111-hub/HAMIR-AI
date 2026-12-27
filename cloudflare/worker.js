@@ -347,8 +347,11 @@ async function handlePanelApi(request, env, url) {
     const targets = get(/^TP1\/2\/3:\s*([^\n]+)/m);
     const setup = get(/^Setup:\s*([^|\n]+)/m);
     const signalCandle = get(/^Signal candle:\s*(.+)$/m);
-    const signalTime = signalCandle ? Math.floor(Date.parse(signalCandle.replace(" UTC", "Z")) / 1000) : NaN;
-    const timeframeMatch = setup ? setup.match(/\b(5m|15m|30m)\b/i) : null;
+    const candleMatch = signalCandle ? signalCandle.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) UTC$/) : null;
+    const signalTime = candleMatch
+      ? Math.floor(Date.UTC(Number(candleMatch[1]), Number(candleMatch[2]) - 1, Number(candleMatch[3]), Number(candleMatch[4]), Number(candleMatch[5])) / 1000)
+      : NaN;
+    const timeframeMatch = raw.match(/\bTF:\s*(5m|15m|30m)\b/i);
     const timeframe = timeframeMatch ? timeframeMatch[1].toLowerCase() : "15m";
     if (!symbol || !side || !entry || !stop || !targets || !setup || !Number.isFinite(signalTime) || signalTime <= 0) return panelJson({ ok: false, error: "signal_fields_incomplete" }, 422);
     const tp = targets.split("/").map(v => Number(v.trim()));
