@@ -921,6 +921,7 @@ test("authenticated Mini App can repeat scans after completion and clears stale 
     const secondBody = await second.json();
     assert.notEqual(firstBody.request_id, secondBody.request_id);
     assert.equal(dispatches.length, 2);
+    e.UPDATES.scanRequests.get(secondBody.request_id).status = "completed";
 
     e.UPDATES.scanRequests.set("stale-request", {
       request_id: "stale-request", user_id: "12345", command: "scan",
