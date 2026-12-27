@@ -716,6 +716,8 @@ async def _scan_market(
                     funnel["gold_shadow_router_candidates"] = funnel.get("gold_shadow_router_candidates", 0) + 1
                     gold_shadow_candidates.append(
                         f"{contract.market_symbol}:{shadow_candidate.side}/{shadow_candidate.setup_type}/{shadow_candidate.timeframe}"
+                        f"/ref={shadow_candidate.entry_reference:.8g}/SL={shadow_candidate.stop:.8g}"
+                        f"/TP1={shadow_candidate.targets[0]:.8g}"
                     )
                     try:
                         shadow_book = await client.get_orderbook(contract.market_symbol)
@@ -752,6 +754,8 @@ async def _scan_market(
                     shadow_regime_candidates.append(
                         f"{contract.market_symbol}:{shadow_candidate.side}/"
                         f"{shadow_candidate.setup_type}/{shadow_candidate.timeframe}"
+                        f"/ref={shadow_candidate.entry_reference:.8g}/SL={shadow_candidate.stop:.8g}"
+                        f"/TP1={shadow_candidate.targets[0]:.8g}"
                     )
                     # A fallback is not useful unless its outcomes can be
                     # measured. Record it in the isolated shadow engine bucket
