@@ -12,11 +12,11 @@ The search engine answers **which markets deserve analysis first**, not which di
 
 1. Read the TheTrueTrade perpetual contract catalogue and 24-hour market statistics.
 2. Keep the requested universe bounded to the highest-turnover eligible contracts (currently up to 60), with gold instruments explicitly retained when eligible.
-3. Enrich each market with its own TheTrueTrade order book. Reject missing, crossed, stale, or unexecutable top-of-book data.
-4. Apply the spread safety ceiling. A wide spread is an execution-quality failure, not a directional opinion.
-5. Rank the surviving universe by distinct quality fields: quote turnover, spread, open interest where supplied, and current funding burden normalized to a 24-hour equivalent using each contract's settlement interval; unknown intervals remain neutral. Keep signed mark/index basis separate from the quality score.
-6. Treat the ranking as evaluation priority, not an alpha signal and not an additional exclusion gate.
-7. Fetch closed 15m/30m/1h candles for the selected symbols. Preserve per-symbol history failures and missing-timeframe reasons rather than substituting data from another exchange.
+3. Select up to 60 turnover-ranked contracts with valid market price/volume; retain gold instruments independently.
+4. Fetch closed 15m and 1h histories. Derive aligned 30m bars from adjacent closed 15m candles, rejecting missing or misaligned pairs. This removes one history request per symbol without changing the execution timeframe.
+5. Evaluate the setup before requesting an order book. Only a genuine strategy candidate triggers a fresh same-venue bid/ask request; reject missing, crossed, stale, excessively wide or unexecutable quotes at final validation.
+6. Rank the analysis universe by distinct available fields: quote turnover, open interest where supplied, and current funding burden normalized to a 24-hour equivalent using each contract's settlement interval; unknown intervals remain neutral. Spread is checked at candidate execution, not assumed before the book is fetched. Keep signed mark/index basis separate from the quality score.
+7. Treat ranking as evaluation priority, not an alpha signal and not an additional exclusion gate. Preserve per-symbol history failures and missing-timeframe reasons rather than substituting data from another exchange.
 
 Order-book imbalance and microprice remain shadow diagnostics. They may be promoted only after timestamp-aligned TheTrueTrade forward tests show incremental net value beyond spread and price-action inputs.
 
