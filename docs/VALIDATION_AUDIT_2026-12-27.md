@@ -27,7 +27,8 @@ The 5m report contained zero bars and zero trades; this is a data/activation gap
 1. Added `src/hamir_ai/release_policy.py` with source-controlled approvals set to false for all three engines.
 2. Telegram bot and scheduled publisher now require both a source-controlled approval and the corresponding runtime environment flag. Setting a GitHub/Cloudflare environment variable to true can no longer bypass a failed research review.
 3. Added regression tests proving crypto, gold and Super-Risky remain blocked even when all runtime flags are true, and that the publisher does not start a scan under that condition.
-4. Informational gold-news publishing remains a separate path and does not imply a gold trading signal is approved.
+4. Quarantine the historically negative EMA20 trend-pullback and range-edge rejection families from the active shadow router; retain them only in offline research/backtests. The active router now evaluates sweep-reclaim and momentum expansion in trend/range regimes.
+5. Informational gold-news publishing remains a separate path and does not imply a gold trading signal is approved.
 
 ## Keep, replace, or remove
 
