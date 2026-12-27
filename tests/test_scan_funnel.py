@@ -198,3 +198,14 @@ def test_paper_entry_boundary_uses_candidate_timeframe():
     c30 = [Candle(timestamp=1_800_001_800, open=1, high=2, low=1, close=2, volume=1)]
     assert _candidate_entry_boundary(SimpleNamespace(timeframe="15m"), c15, c30) == 1_800_000_900
     assert _candidate_entry_boundary(SimpleNamespace(timeframe="30m"), c15, c30) == 1_800_003_600
+
+
+def test_loss_making_shadow_router_is_quarantined_by_default(monkeypatch):
+    from hamir_ai.telegram_bot import _shadow_router_enabled
+
+    monkeypatch.delenv("HAMIR_ENABLE_SHADOW_ROUTER", raising=False)
+    assert _shadow_router_enabled() is False
+    monkeypatch.setenv("HAMIR_ENABLE_SHADOW_ROUTER", "false")
+    assert _shadow_router_enabled() is False
+    monkeypatch.setenv("HAMIR_ENABLE_SHADOW_ROUTER", "true")
+    assert _shadow_router_enabled() is True
