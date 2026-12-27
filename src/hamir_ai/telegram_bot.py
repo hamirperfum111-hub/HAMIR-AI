@@ -574,6 +574,7 @@ async def _scan_market(
                 "کشف هوشمند انجام شد اما هیچ نامزد دارای تاریخچه کافی و قابل رتبه‌بندی پیدا نشد. "
                 "این نتیجه به معنی سیگنال فروش یا خرید نیست."
             )
+        summary += _discovery_components_line(ranked_candidates)
         summary += "\nمراحل کشف: " + _scan_funnel_line(funnel)
         return [], summary
     log.info(
