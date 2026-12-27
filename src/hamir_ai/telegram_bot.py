@@ -85,6 +85,16 @@ def _gold_strategy_approved() -> bool:
     return os.getenv("TELEGRAM_GOLD_STRATEGY_APPROVED", "false").strip().lower() == "true"
 
 
+def _shadow_router_enabled() -> bool:
+    """Keep historically loss-making experimental routers quarantined by default.
+
+    They remain available to dedicated backtests, but live scanning must not
+    keep creating shadow paper records from families with negative expectancy.
+    Explicit opt-in is reserved for controlled research runs only.
+    """
+    return os.getenv("HAMIR_ENABLE_SHADOW_ROUTER", "false").strip().lower() == "true"
+
+
 def _signal_engine(signal: str) -> str:
     lines = signal.splitlines()
     first = lines[0].split("|", 1) if lines else ["", ""]
@@ -722,9 +732,13 @@ async def _scan_market(
                 # sweep/reclaim engine can be compared with trend/range regimes
                 # without silently promoting an unvalidated strategy.
                 shadow_diagnostics: list[str] = []
-                shadow_candidate = evaluate_regime_router_research(
-                    c15, c30, c60, diagnostics=shadow_diagnostics,
-                )
+                if _shadow_router_enabled():
+                    shadow_candidate = evaluate_regime_router_research(
+                        c15, c30, c60, diagnostics=shadow_diagnostics,
+                    )
+                else:
+                    shadow_candidate = None
+                    shadow_diagnostics.append("SHADOW_ROUTER_QUARANTINED_AFTER_NEGATIVE_HISTORICAL_EXPECTANCY")
                 if shadow_candidate is not None and macro is not None and macro.status == "NEWS_AND_PRICE_CONFIRMED" and shadow_candidate.side != macro.bias:
                     gold_shadow_rejections["GOLD_SHADOW_MACRO_DIRECTION_CONFLICT"] = gold_shadow_rejections.get("GOLD_SHADOW_MACRO_DIRECTION_CONFLICT", 0) + 1
                     shadow_candidate = None
