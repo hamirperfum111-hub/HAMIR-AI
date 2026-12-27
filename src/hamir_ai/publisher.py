@@ -183,10 +183,7 @@ async def publish_once() -> int:
     news_enabled = os.getenv("TELEGRAM_NEWS_ENABLED", "false").strip().lower() == "true"
     crypto_approved = engine_release_approved("crypto")
     gold_approved = engine_release_approved("gold")
-    # Reserved independent release gate; the super-risky evaluator is not yet
-    # connected to _scan_market and therefore cannot publish any signal.
-    super_risky_approved = engine_release_approved("super_risky")
-    # Super-Risky has its own future gate, but is not part of the scan output yet.
+    # Super-Risky has an independent release gate and isolated 5m scanner.
     signals_enabled = settings.telegram_publish_enabled and (crypto_approved or gold_approved or super_risky_approved)
     if not news_enabled and not signals_enabled:
         log.info("News disabled and signal publishing is locked")
