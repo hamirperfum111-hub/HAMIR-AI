@@ -445,3 +445,25 @@ def test_legacy_ledger_migrates_unique_key_without_losing_records(tmp_path):
         targets=(102, 103, 104), timeframe="15m",
     )
     assert len(ledger.export_records()) == 2
+
+
+def test_restore_keeps_timeframe_suffixed_d1_30m_outcome(tmp_path):
+    from hamir_ai.paper_ledger import PaperLedger
+
+    ledger = PaperLedger(tmp_path / "restore-30m.sqlite3")
+    imported = ledger.import_records([{
+        "signal_id": "ETHUSDT:LONG:1800000000:30m",
+        "symbol": "ETHUSDT", "side": "LONG",
+        "setup_type": "MAGIC_CAT_30M",
+        "signal_time": 1_800_000_000, "entry": 100, "stop": 99,
+        "tp1": 102, "tp2": 103, "tp3": 104, "status": "TIME",
+        "exit_time": 1_800_007_200, "exit_price": 100.2,
+        "net_return_pct": 0.08, "bars_held": 4,
+        "last_processed_time": 1_800_007_200,
+    }])
+    assert imported == 1
+    row = ledger.export_records()[0]
+    assert row["timeframe"] == "30m"
+    assert row["status"] == "TIME"
+    assert row["bars_held"] == 4
+    assert row["net_return_pct"] == 0.08
