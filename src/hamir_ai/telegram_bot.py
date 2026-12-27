@@ -430,7 +430,6 @@ UUSDT", "PAXGUSDT"} and gold.market_symbol not in selected_symbols:
                 selected.append(gold)
                 selected_symbols.add(gold.market_symbol)
 
-    funnel["spread_eligible"] = len(selected)
 
     # Reuse closed 15m/1h history for both discovery ranking and deep analysis.
     # This avoids an additional history request per symbol.
