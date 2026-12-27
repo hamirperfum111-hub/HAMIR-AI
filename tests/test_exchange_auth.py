@@ -91,3 +91,8 @@ def test_exchange_client_retries_transient_transport_errors():
 def test_exchange_client_rejects_negative_request_interval():
     with pytest.raises(ValueError, match="request_interval"):
         TheTrueTradeClient(request_interval=-0.1)
+
+
+def test_exchange_client_uses_latency_budgeted_default_request_spacing():
+    client = TheTrueTradeClient()
+    assert client.request_interval == 0.10
