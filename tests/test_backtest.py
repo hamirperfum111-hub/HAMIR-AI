@@ -991,3 +991,31 @@ def test_block_bootstrap_expectancy_ci_refuses_small_samples():
     from hamir_ai.backtest import _block_bootstrap_expectancy_ci
 
     assert _block_bootstrap_expectancy_ci([])["status"] == "INSUFFICIENT_SAMPLE"
+
+
+def test_super_risky_metrics_handles_empty_trade_set():
+    from hamir_ai.backtest import super_risky_metrics
+
+    result = super_risky_metrics([])
+    assert result["signals"] == 0
+    assert result["net_underlying_expectancy_pct"] is None
+    assert result["underlying_profit_factor"] is None
+    assert "not estimable" in result["underlying_metrics_status"]
+
+
+def test_super_risky_metrics_handles_nonempty_trade_set():
+    from hamir_ai.backtest import super_risky_metrics
+
+    trade = Trade(
+        symbol="BTCUSDT", side="LONG", score=1, setup_type="TEST", reasons=(),
+        signal_time=1_700_000_000, entry_time=1_700_000_300,
+        entry=100, stop=99, tp1=102, tp2=102, tp3=102,
+        tp1_outcome="TP", tp1_net_return_pct=1.5,
+        tp2_outcome="TP", tp2_net_return_pct=1.5,
+        tp3_outcome="TP", tp3_net_return_pct=1.5,
+        leverage=5, margin_roi_net_pct=7.5,
+    )
+    result = super_risky_metrics([trade])
+    assert result["signals"] == 1
+    assert result["net_underlying_expectancy_pct"] == 1.5
+    assert result["underlying_metrics_status"] == "ESTIMABLE"
