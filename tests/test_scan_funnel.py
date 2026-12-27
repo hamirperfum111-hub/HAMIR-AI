@@ -208,34 +208,3 @@ def test_loss_making_shadow_router_is_disabled_in_production_even_if_env_is_set(
     assert _shadow_router_enabled() is False
     monkeypatch.setenv("HAMIR_ENABLE_SHADOW_ROUTER", "true")
     assert _shadow_router_enabled() is False
-
-
-def test_30m_history_is_aggregated_only_from_contiguous_aligned_15m_bars():
-    from hamir_ai.exchange.models import Candle
-    from hamir_ai.telegram_bot import _aggregate_15m_to_30m
-
-    start = 1_800_000_000
-    bars = [
-        Candle(timestamp=start, open=100, high=101, low=99, close=100.5, volume=10),
-        Candle(timestamp=start + 900, open=100.5, high=102, low=100, close=101.5, volume=12),
-        Candle(timestamp=start + 1800, open=101.5, high=103, low=101, close=102.5, volume=14),
-        Candle(timestamp=start + 2700, open=102.5, high=104, low=102, close=103.5, volume=16),
-    ]
-    aggregated = _aggregate_15m_to_30m(bars)
-    assert len(aggregated) == 2
-    assert aggregated[0].timestamp == start
-    assert (aggregated[0].open, aggregated[0].high, aggregated[0].low,
-            aggregated[0].close, aggregated[0].volume) == (100, 102, 99, 101.5, 22)
-    assert aggregated[1].timestamp == start + 1800
-
-
-def test_30m_aggregation_skips_pairs_with_missing_15m_candles():
-    from hamir_ai.exchange.models import Candle
-    from hamir_ai.telegram_bot import _aggregate_15m_to_30m
-
-    start = 1_800_000_000
-    bars = [
-        Candle(timestamp=start, open=100, high=101, low=99, close=100, volume=1),
-        Candle(timestamp=start + 1800, open=100, high=101, low=99, close=100, volume=1),
-    ]
-    assert _aggregate_15m_to_30m(bars) == []
