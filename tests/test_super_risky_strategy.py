@@ -216,3 +216,60 @@ def test_super_risky_rejects_gross_rr_that_fails_after_costs():
         round_trip_cost_bps=100,
     )
     assert candidate is None
+
+
+def test_super_risky_accepts_recent_sweep_followed_by_separate_micro_break():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    # The sweep/reclaim occurs three closed bars before the decision candle.
+    candles[-15] = candles[-15].model_copy(update={"high": 103.0})
+    candles[-4] = Candle(timestamp=candles[-4].timestamp, open=100.0, high=100.1, low=99.4, close=100.1, volume=180)
+    candles[-3] = Candle(timestamp=candles[-3].timestamp, open=100.0, high=100.2, low=99.9, close=100.1, volume=100)
+    candles[-2] = Candle(timestamp=candles[-2].timestamp, open=100.1, high=100.3, low=100.0, close=100.2, volume=100)
+    candles[-1] = Candle(timestamp=candles[-1].timestamp, open=100.2, high=101.0, low=100.1, close=100.8, volume=220)
+    candidate = evaluate_super_risky_5m(
+        candles, asof_timestamp=candles[-1].timestamp + 300,
+        maintenance_margin_rate=None, contract_max_leverage=None,
+        round_trip_cost_bps=10,
+    )
+    assert candidate is not None
+    assert candidate.side == "LONG"
+    assert candidate.stop < candles[-4].low
+
+
+def test_super_risky_rejects_recent_sweep_if_later_bar_breaks_sweep_extreme():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    candles[-4] = Candle(timestamp=candles[-4].timestamp, open=100.0, high=100.1, low=99.4, close=100.1, volume=180)
+    candles[-3] = Candle(timestamp=candles[-3].timestamp, open=100.0, high=100.2, low=99.3, close=100.1, volume=100)
+    candles[-2] = Candle(timestamp=candles[-2].timestamp, open=100.1, high=100.3, low=100.0, close=100.2, volume=100)
+    candles[-1] = Candle(timestamp=candles[-1].timestamp, open=100.2, high=101.0, low=100.1, close=100.8, volume=220)
+    assert evaluate_super_risky_5m(
+        candles, asof_timestamp=candles[-1].timestamp + 300,
+        maintenance_margin_rate=None, contract_max_leverage=None,
+        round_trip_cost_bps=10,
+    ) is None
+
+
+def test_super_risky_accepts_recent_short_sweep_with_separate_bearish_break():
+    candles = [
+        Candle(timestamp=1_800_000_000 + i * 300, open=100, high=100.2, low=99.8, close=100, volume=100)
+        for i in range(220)
+    ]
+    candles[-15] = candles[-15].model_copy(update={"low": 97.0})
+    candles[-4] = Candle(timestamp=candles[-4].timestamp, open=100.1, high=100.6, low=99.9, close=99.9, volume=180)
+    candles[-3] = Candle(timestamp=candles[-3].timestamp, open=100.0, high=100.2, low=99.8, close=99.9, volume=100)
+    candles[-2] = Candle(timestamp=candles[-2].timestamp, open=99.9, high=100.1, low=99.7, close=99.8, volume=100)
+    candles[-1] = Candle(timestamp=candles[-1].timestamp, open=99.8, high=99.9, low=98.8, close=99.2, volume=220)
+    candidate = evaluate_super_risky_5m(
+        candles, asof_timestamp=candles[-1].timestamp + 300,
+        maintenance_margin_rate=None, contract_max_leverage=None,
+        round_trip_cost_bps=10,
+    )
+    assert candidate is not None
+    assert candidate.side == "SHORT"
+    assert candidate.stop > candles[-4].high

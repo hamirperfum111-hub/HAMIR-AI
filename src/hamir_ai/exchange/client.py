@@ -27,7 +27,7 @@ class TheTrueTradeClient:
         api_secret: str | None = None,
         http_client: httpx.AsyncClient | None = None,
         max_retries: int = 5,
-        request_interval: float = 0.35,
+        request_interval: float = 0.10,
     ) -> None:
         if max_retries < 1:
             raise ValueError("max_retries must be at least one")
@@ -62,8 +62,8 @@ class TheTrueTradeClient:
     async def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         query = urlencode([(k, v) for k, v in (params or {}).items() if v is not None])
         uri = f"{path}?{query}" if query else path
-        headers = self._headers("GET", uri)
         for attempt in range(self.max_retries):
+            headers = self._headers("GET", uri)
             # Serialize request starts to respect the exchange rate limit, but
             # never hold the lock while waiting for network I/O.
             async with self._request_lock:

@@ -1043,3 +1043,26 @@ def test_backtest_gold_evaluator_includes_independent_30m_fallback():
     source = Path("src/hamir_ai/backtest.py").read_text(encoding="utf-8")
     assert "return evaluate_gold_15m(c15, c60) or evaluate_gold_30m(c30, c60)" in source
     assert '"strategy": "GOLD_15M_PRIMARY_30M_FALLBACK_SWEEP_RECLAIM"' in source
+
+
+def test_backtest_symbol_limit_defaults_to_full_top_60(monkeypatch):
+    from hamir_ai.backtest import _backtest_symbol_limit
+
+    monkeypatch.delenv("HAMIR_BACKTEST_SYMBOL_LIMIT", raising=False)
+    assert _backtest_symbol_limit() == 60
+
+
+def test_backtest_symbol_limit_accepts_focused_ci_sample(monkeypatch):
+    from hamir_ai.backtest import _backtest_symbol_limit
+
+    monkeypatch.setenv("HAMIR_BACKTEST_SYMBOL_LIMIT", "12")
+    assert _backtest_symbol_limit() == 12
+
+
+@pytest.mark.parametrize("value", ["0", "61", "invalid"])
+def test_backtest_symbol_limit_rejects_out_of_range_values(monkeypatch, value):
+    from hamir_ai.backtest import _backtest_symbol_limit
+
+    monkeypatch.setenv("HAMIR_BACKTEST_SYMBOL_LIMIT", value)
+    with pytest.raises(ValueError):
+        _backtest_symbol_limit()
