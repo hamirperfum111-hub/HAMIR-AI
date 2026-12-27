@@ -99,3 +99,28 @@ def test_gold_engine_supports_independent_30m_sweep_reclaim():
     assert candidate is not None
     assert candidate.timeframe == "30m"
     assert candidate.setup_type == "GOLD_30M_SWEEP_RECLAIM"
+
+
+def test_gold_entry_instruction_uses_market_when_spread_is_tight():
+    from hamir_ai.gold_strategy import choose_gold_entry_instruction
+
+    result = choose_gold_entry_instruction("LONG", 2000.0, 2000.2)
+    assert result is not None
+    assert result[0] == "MARKET"
+    assert result[1] == 2000.2
+
+
+def test_gold_entry_instruction_uses_price_capped_limit_when_spread_is_wider():
+    from hamir_ai.gold_strategy import choose_gold_entry_instruction
+
+    result = choose_gold_entry_instruction("SHORT", 2000.0, 2001.5)
+    assert result is not None
+    assert result[0] == "LIMIT"
+    assert result[1] == 2000.0
+
+
+def test_gold_entry_instruction_rejects_crossed_or_invalid_quotes():
+    from hamir_ai.gold_strategy import choose_gold_entry_instruction
+
+    assert choose_gold_entry_instruction("LONG", 2001.0, 2000.0) is None
+    assert choose_gold_entry_instruction("FLAT", 2000.0, 2000.1) is None

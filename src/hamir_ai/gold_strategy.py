@@ -116,3 +116,26 @@ def evaluate_gold_30m(
     return _evaluate_gold_timeframe(
         candles_30m, candles_1h, interval_seconds=1800, timeframe="30m",
     )
+
+
+def choose_gold_entry_instruction(
+    side: str, bid: float | None, ask: float | None, *,
+    market_max_spread_bps: float = 2.0,
+) -> tuple[str, float, float] | None:
+    """Choose market or a price-capped marketable limit from live top-of-book.
+
+    LIMIT here is explicitly marketable at best ask (LONG) / best bid (SHORT),
+    not a resting passive order. It caps the acceptable execution price and
+    therefore needs no unfilled-order state in the paper ledger.
+    """
+    if side not in {"LONG", "SHORT"} or bid is None or ask is None:
+        return None
+    if not all(isfinite(v) for v in (bid, ask, market_max_spread_bps)):
+        return None
+    if bid <= 0 or ask <= bid or market_max_spread_bps < 0:
+        return None
+    mid = (bid + ask) / 2
+    spread_bps = (ask - bid) / mid * 10_000
+    order_type = "MARKET" if spread_bps <= market_max_spread_bps else "LIMIT"
+    price = ask if side == "LONG" else bid
+    return order_type, price, spread_bps

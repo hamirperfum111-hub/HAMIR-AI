@@ -21,7 +21,7 @@ from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes, orderbook_pressure, orderbook_is_fresh
 from hamir_ai.asset_selection import rank_contracts, rank_discovery_contracts
 from hamir_ai.strategy import evaluate_hsltc, evaluate_regime_router_research
-from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m
+from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m, choose_gold_entry_instruction
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
 from hamir_ai.gold_macro import assess_gold_macro, fetch_gold_calendar
@@ -819,6 +819,20 @@ async def _scan_market(
             rejection_counts["STALE_OR_INVALID_EXECUTABLE_ENTRY"] = rejection_counts.get("STALE_OR_INVALID_EXECUTABLE_ENTRY", 0) + 1
             return None
         entry, stop, targets = rebased
+        gold_order_type = None
+        gold_spread_bps = None
+        if is_gold:
+            instruction = choose_gold_entry_instruction(candidate.side, fresh_bid, fresh_ask)
+            if instruction is None:
+                funnel["entry_rejections"] = funnel.get("entry_rejections", 0) + 1
+                rejection_counts["GOLD_ENTRY_INSTRUCTION_INVALID"] = rejection_counts.get("GOLD_ENTRY_INSTRUCTION_INVALID", 0) + 1
+                return None
+            gold_order_type, instructed_price, gold_spread_bps = instruction
+            # The instruction price must match the executable quote used by
+            # paper validation. LIMIT means a marketable, price-capped limit.
+            if abs(instructed_price - entry) > max(1e-12, entry * 1e-9):
+                rejection_counts["GOLD_ENTRY_INSTRUCTION_PRICE_MISMATCH"] = rejection_counts.get("GOLD_ENTRY_INSTRUCTION_PRICE_MISMATCH", 0) + 1
+                return None
         # Anchor paper evaluation after the latest closed 15m candle used by
         # the live decision, even when the underlying setup is 30m.
         paper_entry_time = _paper_entry_boundary(c15)
@@ -826,7 +840,7 @@ async def _scan_market(
         inserted = ledger.record_signal(
             symbol=contract.market_symbol,
             side=candidate.side,
-            setup_type=candidate.setup_type,
+            setup_type=(f"{candidate.setup_type}_{gold_order_type}" if is_gold else candidate.setup_type),
             signal_time=paper_entry_time,
             entry=entry,
             stop=stop,
@@ -837,7 +851,10 @@ async def _scan_market(
         return (
             f"{contract.market_symbol} | {candidate.side}\n"
             f"Entry (order book): {entry:.8g}\n"
-            f"SL: {stop:.8g}\n"
+            + (f"Entry order: {gold_order_type} | spread: {gold_spread_bps:.2f} bps"
+               + (" | price-capped marketable limit" if gold_order_type == "LIMIT" else " | immediate market")
+               + f" | price: {entry:.8g}\n" if is_gold else "")
+            + f"SL: {stop:.8g}\n"
             f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in targets) + "\n"
             f"Setup: {candidate.setup_type} | TF: {candidate.timeframe}\n"
             + (f"Gold session (Tehran): {session_context(now)['active_label']}\n" if is_gold else "")
