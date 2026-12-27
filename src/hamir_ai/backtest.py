@@ -1621,6 +1621,16 @@ async def fetch_history(
     return closed[-target_bars:]
 
 
+def _backtest_symbol_limit() -> int:
+    try:
+        limit = int(os.getenv("HAMIR_BACKTEST_SYMBOL_LIMIT", "60").strip())
+    except ValueError as exc:
+        raise ValueError("HAMIR_BACKTEST_SYMBOL_LIMIT must be an integer from 1 to 60") from exc
+    if not 1 <= limit <= 60:
+        raise ValueError("HAMIR_BACKTEST_SYMBOL_LIMIT must be between 1 and 60")
+    return limit
+
+
 def _backtest_history_targets(days: int) -> dict[str, int]:
     """Return closed-candle history targets for supported chronological runs."""
     if days not in {90, 120}:
@@ -1693,12 +1703,7 @@ async def run_live_historical_backtest() -> dict:
     # Default production research still covers the full eligible top 60.
     # A narrower explicit limit is permitted only for focused CI validation
     # runs; the report records the selected sample size.
-    try:
-        backtest_symbol_limit = int(os.getenv("HAMIR_BACKTEST_SYMBOL_LIMIT", "60").strip())
-    except ValueError as exc:
-        raise ValueError("HAMIR_BACKTEST_SYMBOL_LIMIT must be an integer from 1 to 60") from exc
-    if not 1 <= backtest_symbol_limit <= 60:
-        raise ValueError("HAMIR_BACKTEST_SYMBOL_LIMIT must be between 1 and 60")
+    backtest_symbol_limit = _backtest_symbol_limit()
     candidates = _select_backtest_universe(liquid, limit=backtest_symbol_limit)
     now = int(time.time())
     try:
