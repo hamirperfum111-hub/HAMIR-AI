@@ -162,7 +162,9 @@ def test_super_risky_backtest_uses_one_target_and_three_bar_horizon():
     assert trade.tp1 == trade.tp2 == trade.tp3
     assert trade.tp1_outcome == "TP"
     assert trade.bars_to_exit == 1
-    assert 30 <= trade.leverage <= 50
+    # Venue max leverage alone is insufficient: MMR units and notional tier
+    # are not yet verified, so the 5m candidate must not invent leverage.
+    assert trade.leverage is None
     report = super_risky_metrics(trades)
     assert report["single_target_outcomes"]["TP"] == 1
     assert report["signals_in_requested_12_to_25pct_margin_roi_band"] in (0, 1)
