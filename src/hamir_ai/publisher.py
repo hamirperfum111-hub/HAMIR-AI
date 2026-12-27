@@ -13,7 +13,7 @@ from pathlib import Path
 from telegram import Bot
 
 from hamir_ai.config import settings
-from hamir_ai.telegram_bot import _scan_market
+from hamir_ai.telegram_bot import _scan_market, _scan_super_risky_market
 from hamir_ai.gold_news_publisher import publish_gold_news_once
 from hamir_ai.release_policy import engine_release_approved
 
@@ -154,6 +154,8 @@ def _format_signal_message(signal: str) -> str:
             values[key.strip()] = value.strip()
 
     if symbol not in {"XAUUSDT", "PAXGUSDT"}:
+        if any(line.startswith("Setup: M5_") for line in lines[1:]):
+            return "⚡ HAMIR SNIPER | سوپرریسکی ۵ دقیقه‌ای\n━━━━━━━━━━━━━━━━━━\n" + signal + "\n⚠️ فقط پس از تأیید مستقل موتور و بررسی قیمت اجرایی معتبر است؛ سفارش خودکار انجام نمی‌شود."
         return "🎯 Hamir Sniper | سیگنال ارز دیجیتال\n\n" + signal
 
     instrument = "انس طلا (XAUUSDT)" if symbol == "XAUUSDT" else "طلای پشتوانه‌دار PAXG (PAXGUSDT)"
@@ -185,7 +187,7 @@ async def publish_once() -> int:
     # connected to _scan_market and therefore cannot publish any signal.
     super_risky_approved = engine_release_approved("super_risky")
     # Super-Risky has its own future gate, but is not part of the scan output yet.
-    signals_enabled = settings.telegram_publish_enabled and (crypto_approved or gold_approved)
+    signals_enabled = settings.telegram_publish_enabled and (crypto_approved or gold_approved or super_risky_approved)
     if not news_enabled and not signals_enabled:
         log.info("News disabled and signal publishing is locked")
         return 0
@@ -212,6 +214,9 @@ async def publish_once() -> int:
         if gold_approved:
             gold_signals, _ = await _scan_market(smart=True, engine="gold")
             signals.extend(gold_signals)
+        if super_risky_approved:
+            risky_signals, _ = await _scan_super_risky_market()
+            signals.extend(risky_signals)
         approved_signals = _approved_signals(
             signals,
             crypto=crypto_approved,
