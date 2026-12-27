@@ -91,3 +91,10 @@ The production baseline remains sweep_lookback=20, sweep_max_age=10, min_displac
 - FVG reclaim: fvg_reclaim_fraction=0.40, with displacement held at 0.80.
 
 Compare trade count and rejection-reason changes alongside net expectancy, profit factor, drawdown, and chronological stability under identical next-bar entry, fee, slippage, funding, and stop-first assumptions. More trades alone is not an improvement. These variants remain research-only until the full release gate is met.
+
+
+## Order-flow research boundary (December 2026)
+
+A December 2026 open-access study in *International Review of Economics & Finance* (DOI: 10.1016/j.iref.2026.105876) tests lagged second-level order-book and trade-flow features for adverse-selection/toxicity risk on BTC/USDT and ETH/USDT perpetuals on Bybit. Its target is short-horizon (seconds) adverse price impact, not 15m/30m directional trade alpha. It therefore supports using order-flow features as an execution-risk / adverse-selection monitor, but does not justify adding order-book imbalance or microprice as another directional vote in the 15m/30m discovery score. Keep same-venue, timestamp-aligned imbalance, microprice and spread observations in shadow diagnostics; promote only after TheTrueTrade-specific walk-forward evidence shows incremental net benefit beyond the existing price-action setup and executable-spread checks.
+
+The study's venue, assets, frequency and label horizon differ from Hamir Sniper. No claimed transfer of its reported effect size to TheTrueTrade is valid without local validation.
