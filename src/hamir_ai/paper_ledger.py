@@ -233,7 +233,7 @@ class PaperLedger:
                         status = "SL"
                     elif target_hit:
                         if single_target:
-                            stage, stage_time = 3, ts
+                            stage, stage_time = 1, ts
                             status, exit_price = "TP", float(trade["tp1"])
                         else:
                             stage += 1
