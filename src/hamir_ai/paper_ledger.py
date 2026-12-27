@@ -42,6 +42,20 @@ ON paper_trades(status, symbol);
 """
 
 
+def _valid_trade_levels(side: str, entry: float, stop: float, targets: tuple[float, float, float], setup_type: str, timeframe: str) -> bool:
+    """Validate ordinary multi-target trades and the isolated 5m single-target engine."""
+    single_target = (
+        timeframe == "5m"
+        and setup_type.upper().startswith("M5_")
+        and targets[0] == targets[1] == targets[2]
+    )
+    if side == "LONG":
+        return stop < entry < targets[0] and (single_target or targets[0] < targets[1] < targets[2])
+    if side == "SHORT":
+        return stop > entry > targets[0] and (single_target or targets[0] > targets[1] > targets[2])
+    return False
+
+
 class PaperLedger:
     def __init__(self, db_path: str | Path = "data/hamir_paper.sqlite3") -> None:
         self.db_path = str(db_path)
@@ -143,10 +157,8 @@ class PaperLedger:
             raise ValueError("unsupported paper timeframe")
         if side not in {"LONG", "SHORT"} or entry <= 0 or stop <= 0:
             raise ValueError("invalid paper signal levels")
-        if side == "LONG" and not stop < entry < targets[0] < targets[1] < targets[2]:
-            raise ValueError("invalid LONG level ordering")
-        if side == "SHORT" and not stop > entry > targets[0] > targets[1] > targets[2]:
-            raise ValueError("invalid SHORT level ordering")
+        if not _valid_trade_levels(side, entry, stop, targets, setup_type, timeframe):
+            raise ValueError("invalid trade level ordering for engine/timeframe")
         with self._connect() as db:
             cur = db.execute(
                 """INSERT OR IGNORE INTO paper_trades
@@ -336,9 +348,7 @@ class PaperLedger:
                         continue
                     if entry <= 0 or stop <= 0:
                         continue
-                    if side == "LONG" and not stop < entry < targets[0] < targets[1] < targets[2]:
-                        continue
-                    if side == "SHORT" and not stop > entry > targets[0] > targets[1] > targets[2]:
+                    if not _valid_trade_levels(side, entry, stop, targets, setup_type, timeframe):
                         continue
                     # Legacy D1 rows predate this column. Reconstruct their last
                     # processed 15m bar from the persisted bars_held counter.
