@@ -160,38 +160,32 @@ async function handleMessage(env, message) {
       ? env.WEBAPP_URL + "?startapp=home"
       : "";
     if (webAppUrl) {
-      // Telegram's menu button appears beside the message composer (near the sticker icon).
-      // Failure to configure it must not block /start or the reply-keyboard entry.
+      // Keep one obvious entry point; the Mini App opens on its home dashboard.
       try {
         await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/setChatMenuButton`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             chat_id: chatId,
-            menu_button: { type: "web_app", text: "ورود به سیگنال", web_app: { url: webAppUrl } },
+            menu_button: { type: "web_app", text: "ورود به پنل", web_app: { url: webAppUrl } },
           }),
         });
       } catch (error) {
         console.error("setChatMenuButton failed", String(error?.message || error).slice(0, 180));
       }
-    }
-    const menu = webAppUrl
-      ? {
-          keyboard: [
-            [{ text: "🚀 ورود به ربات", web_app: { url: webAppUrl } }],
-            [{ text: "🔐 Verification · Coming Soon" }],
-            [{ text: "🆘 Support" }],
-          ],
+      await sendText(
+        env,
+        chatId,
+        "🐈 Hamir Sniper\\nبه پنل هوشمند تحلیل بازار خوش آمدی.\\nبرای ورود، دکمه زیر را بزن؛ صفحه اصلی پنل نمایش داده می‌شود.",
+        {
+          keyboard: [[{ text: "🚀 ورود به پنل Hamir Sniper", web_app: { url: webAppUrl } }]],
           resize_keyboard: true,
           is_persistent: true,
         }
-      : undefined;
-    await sendText(
-      env,
-      chatId,
-      "🤖 Hamir Sniper\nبرای ورود به بخش سیگنال و تحلیل، از دکمه «ورود به ربات» یا دکمه «ورود به سیگنال» کنار کادر پیام استفاده کن.\nتحلیل فقط‌خواندنی است و هیچ سفارش معاملاتی ارسال نمی‌شود.",
-      menu
-    );
+      );
+    } else {
+      await sendText(env, chatId, "🐈 Hamir Sniper\\nپنل فقط از گفت‌وگوی خصوصی و پس از تنظیم نشانی Mini App قابل ورود است.");
+    }
     return;
   }
   if (command === "/whoami") {
