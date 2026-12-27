@@ -114,3 +114,13 @@ def test_scan_result_polling_reuses_captured_telegram_init_data():
     assert "async function pollPanelScan(requestId,initData)" in poller
     assert "Authorization:'tma '+initData" in poller
     assert "Authorization:'tma '+tg.initData" not in poller
+
+
+def test_super_risky_panel_action_refreshes_research_report_without_live_publish():
+    from pathlib import Path
+
+    html = Path("webapp/index.html").read_text(encoding="utf-8")
+    assert "async function requestRiskScan()" in html
+    assert "openPage('strategyRisk')" in html
+    assert "await loadAdminData()" in html
+    assert "سیگنال زنده منتشر نمی‌کند" in html
