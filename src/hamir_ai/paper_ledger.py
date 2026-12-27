@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS paper_trades (
     max_favorable_r REAL NOT NULL DEFAULT 0,
     max_adverse_r REAL NOT NULL DEFAULT 0,
     stop_reason TEXT,
-    UNIQUE(symbol, side, signal_time)
+    UNIQUE(symbol, side, signal_time, timeframe)
 );
 CREATE INDEX IF NOT EXISTS idx_paper_status_symbol
 ON paper_trades(status, symbol);
@@ -65,6 +65,63 @@ class PaperLedger:
                 "UPDATE paper_trades SET timeframe='30m' "
                 "WHERE upper(setup_type) LIKE '%30M%' AND timeframe='15m'"
             )
+            # The legacy unique key omitted timeframe, which could collapse
+            # simultaneous 15m and 30m signals for the same symbol/direction.
+            unique_indexes = db.execute("PRAGMA index_list(paper_trades)").fetchall()
+            legacy_unique = None
+            for index in unique_indexes:
+                if int(index["unique"]):
+                    columns = [
+                        row["name"] for row in db.execute(
+                            "PRAGMA index_info('" + index["name"] + "')"
+                        ).fetchall()
+                    ]
+                    if columns != ["symbol", "side", "signal_time", "timeframe"]:
+                        legacy_unique = index["name"]
+                        break
+            if legacy_unique is not None:
+                db.execute("""
+                    CREATE TABLE paper_trades_new (
+                        id INTEGER PRIMARY KEY,
+                        symbol TEXT NOT NULL,
+                        side TEXT NOT NULL CHECK(side IN ('LONG','SHORT')),
+                        setup_type TEXT NOT NULL,
+                        timeframe TEXT NOT NULL DEFAULT '15m',
+                        signal_time INTEGER NOT NULL,
+                        entry REAL NOT NULL,
+                        stop REAL NOT NULL,
+                        tp1 REAL NOT NULL,
+                        tp2 REAL NOT NULL,
+                        tp3 REAL NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','TP','SL','TIME')),
+                        exit_time INTEGER,
+                        exit_price REAL,
+                        net_return_pct REAL,
+                        bars_held INTEGER NOT NULL DEFAULT 0,
+                        last_processed_time INTEGER NOT NULL DEFAULT 0,
+                        stop_gap INTEGER NOT NULL DEFAULT 0,
+                        same_bar_collision INTEGER NOT NULL DEFAULT 0,
+                        max_favorable_r REAL NOT NULL DEFAULT 0,
+                        max_adverse_r REAL NOT NULL DEFAULT 0,
+                        stop_reason TEXT,
+                        UNIQUE(symbol, side, signal_time, timeframe)
+                    )
+                """)
+                columns = (
+                    "id,symbol,side,setup_type,timeframe,signal_time,entry,stop,tp1,tp2,tp3,"
+                    "status,exit_time,exit_price,net_return_pct,bars_held,last_processed_time,"
+                    "stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason"
+                )
+                db.execute(
+                    "INSERT INTO paper_trades_new (" + columns + ") SELECT " +
+                    columns + " FROM paper_trades"
+                )
+                db.execute("DROP TABLE paper_trades")
+                db.execute("ALTER TABLE paper_trades_new RENAME TO paper_trades")
+                db.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_paper_status_symbol "
+                    "ON paper_trades(status, symbol)"
+                )
 
     def _connect(self):
         db = sqlite3.connect(self.db_path, timeout=15)
@@ -195,7 +252,7 @@ class PaperLedger:
             ).fetchall()
         return [
             {
-                "signal_id": f"{row['symbol']}:{row['side']}:{row['signal_time']}",
+                "signal_id": f"{row['symbol']}:{row['side']}:{row['signal_time']}:{row['timeframe']}",
                 "symbol": row["symbol"], "side": row["side"],
                 "setup_type": row["setup_type"], "timeframe": row["timeframe"],
                 "signal_time": int(row["signal_time"]),
@@ -284,7 +341,7 @@ class PaperLedger:
                      exit_time,exit_price,net_return_pct,bars_held,last_processed_time,
                      stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                    ON CONFLICT(symbol,side,signal_time) DO UPDATE SET
+                    ON CONFLICT(symbol,side,signal_time,timeframe) DO UPDATE SET
                       setup_type=excluded.setup_type, timeframe=excluded.timeframe,
                       entry=excluded.entry, stop=excluded.stop,
                       tp1=excluded.tp1, tp2=excluded.tp2, tp3=excluded.tp3,
