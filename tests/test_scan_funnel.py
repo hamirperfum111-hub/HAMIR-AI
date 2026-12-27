@@ -200,12 +200,10 @@ def test_paper_entry_boundary_uses_candidate_timeframe():
     assert _candidate_entry_boundary(SimpleNamespace(timeframe="30m"), c15, c30) == 1_800_003_600
 
 
-def test_loss_making_shadow_router_is_quarantined_by_default(monkeypatch):
+def test_loss_making_shadow_router_is_disabled_in_production_even_if_env_is_set(monkeypatch):
     from hamir_ai.telegram_bot import _shadow_router_enabled
 
     monkeypatch.delenv("HAMIR_ENABLE_SHADOW_ROUTER", raising=False)
     assert _shadow_router_enabled() is False
-    monkeypatch.setenv("HAMIR_ENABLE_SHADOW_ROUTER", "false")
-    assert _shadow_router_enabled() is False
     monkeypatch.setenv("HAMIR_ENABLE_SHADOW_ROUTER", "true")
-    assert _shadow_router_enabled() is True
+    assert _shadow_router_enabled() is False
