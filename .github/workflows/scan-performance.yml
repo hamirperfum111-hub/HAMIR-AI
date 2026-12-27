@@ -36,15 +36,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify runner-provided Python 3.11 for low-latency panel scans
         run: |
-          command -v python3.11
-          python3.11 --version
-          python3.11 -m venv --help >/dev/null
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
+          command -v python3
+          python3 --version
+          python3 -m venv .venv-probe
+          .venv-probe/bin/python -c "import sys; assert sys.version_info >= (3, 11)"
+          rm -rf .venv-probe
       - name: Install runtime dependencies
-        run: python -m pip install -e .
+        run: python3 -m pip install -e .
       - name: Benchmark crypto, gold and Super-Risky scans against the 20s ceiling
         env:
           T3_API_BASE_URL: https://apiv2.thetruetrade.io
@@ -53,4 +51,4 @@ jobs:
           SCANNER_MAX_SPREAD_PCT: "0.15"
           SCANNER_REQUIRE_TWO_SIDED_BOOK: "true"
           HAMIR_PAPER_DB_PATH: data/benchmark-paper.sqlite3
-        run: python -m hamir_ai.scan_benchmark
+        run: python3 -m hamir_ai.scan_benchmark
