@@ -102,7 +102,7 @@ def test_advisory_suggests_exact_next_liquidity_target_after_tp1():
         (106, 106.8, 105.8, 106.4), (106.4, 107, 106.2, 106.8),
         (106.8, 107.2, 106.5, 107.0),
     ])
-    advice = build_trade_advice(trade, 105.0, structure)
+    advice = build_trade_advice(trade, 103.8, structure)
     assert advice is not None
     assert advice.code == "TP2_SCENARIO_STRENGTHENED"
     assert "108" in advice.text
