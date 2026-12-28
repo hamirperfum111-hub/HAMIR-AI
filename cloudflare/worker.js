@@ -154,6 +154,9 @@ async function handleMessage(env, message) {
       image.search = "";
       image.hash = "";
       image.pathname = image.pathname.replace(/\/$/, "") + "/welcome-hero.png";
+      // Force Telegram to fetch the latest deployed artwork instead of reusing
+      // a previously cached URL after the welcome image is replaced.
+      image.searchParams.set("v", "hamir-sniper-welcome-20261228");
       welcomeImageUrl = image.toString();
     }
     if (webAppUrl) {
