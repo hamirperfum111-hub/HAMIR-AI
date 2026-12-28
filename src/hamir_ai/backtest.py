@@ -1804,6 +1804,7 @@ async def run_live_historical_backtest() -> dict:
     research_5m_trades: list[Trade] = []
     research_5m_baseline_trades: list[Trade] = []
     super_risky_5m_trades: list[Trade] = []
+    super_risky_5m_be_trades: list[Trade] = []
     research_5m_symbols: list[str] = []
     research_gold_trades: list[Trade] = []
     research_structure_trades: list[Trade] = []
@@ -1969,6 +1970,9 @@ async def run_live_historical_backtest() -> dict:
             ))
             super_risky_5m_trades.extend(simulate_super_risky_5m(
                 symbol, histories["5"]
+            ))
+            super_risky_5m_be_trades.extend(simulate_super_risky_5m(
+                symbol, histories["5"], break_even_trigger_r=0.5
             ))
     rejection_totals: dict[str, int] = {}
     for symbol_counts in rejection_diagnostics_by_symbol.values():
@@ -2229,6 +2233,13 @@ async def run_live_historical_backtest() -> dict:
                 if contract.market_symbol in research_5m_symbols
             },
             "metrics": super_risky_metrics(super_risky_5m_trades),
+            "break_even_management_experiment": {
+                "status": "research_only_not_used_for_live_or_paper_execution",
+                "rule": "After a fully closed 5m candle first reaches +0.5R, move stop to entry for subsequent candles only; gaps through entry remain losses; stop-first on same-bar collisions.",
+                "metrics": super_risky_metrics(super_risky_5m_be_trades),
+                "stop_diagnostics": _stop_diagnostics(super_risky_5m_be_trades),
+                "trades": [asdict(t) for t in super_risky_5m_be_trades],
+            },
             "trades": [asdict(t) for t in super_risky_5m_trades],
         },
         "research_5m": {
