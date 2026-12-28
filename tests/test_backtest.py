@@ -1043,7 +1043,9 @@ def test_backtest_gold_evaluator_includes_independent_30m_fallback():
     from pathlib import Path
 
     source = Path("src/hamir_ai/backtest.py").read_text(encoding="utf-8")
-    assert "return evaluate_gold_15m(c15, c60) or evaluate_gold_30m(c30, c60)" in source
+    assert "evaluate_gold_15m(c15, c60)" in source
+    assert "evaluate_gold_30m(c30, c60)" in source
+    assert "evaluate_gold_breakout_retest_research(c15, c30)" in source
     assert '"strategy": "GOLD_15M_PRIMARY_30M_FALLBACK_SWEEP_RECLAIM"' in source
 
 
