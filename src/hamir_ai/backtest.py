@@ -29,6 +29,27 @@ from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
 
 
+def sp2l_backtest_evaluator(c15, c30, c60, diagnostics=None, _prevalidated=False):
+    """Select an as-of SP2L candidate without depending on EMA, sweep, or FVG."""
+    candidates = []
+    for bars, timeframe in ((c15, "15m"), (c30, "30m")):
+        candidate = evaluate_sp2l_research(
+            bars, timeframe=timeframe, _prevalidated=_prevalidated,
+        )
+        if candidate is not None:
+            candidates.append(candidate)
+    directions = {candidate.side for candidate in candidates}
+    if len(directions) > 1:
+        if diagnostics is not None:
+            diagnostics.append("SP2L_15M_30M_DIRECTION_CONFLICT")
+        return None
+    if not candidates:
+        if diagnostics is not None:
+            diagnostics.append("SP2L_NO_SPIKE_PULLBACK_SECOND_LEG")
+        return None
+    return max(candidates, key=lambda item: (item.score, item.timeframe == "15m"))
+
+
 @dataclass
 class Trade:
     symbol: str
@@ -1824,27 +1845,6 @@ async def run_live_historical_backtest() -> dict:
             or evaluate_gold_breakout_retest_research(c15, c30)
         )
 
-    def sp2l_backtest_evaluator(c15, c30, c60, diagnostics=None, _prevalidated=False):
-        # SP2L is measured independently from the sweep/FVG baseline. The
-        # simulator supplies only closed, as-of decision bars; 30m is an
-        # optional parallel candidate, not an EMA or sweep prerequisite.
-        candidates = []
-        for bars, timeframe in ((c15, "15m"), (c30, "30m")):
-            candidate = evaluate_sp2l_research(
-                bars, timeframe=timeframe, _prevalidated=_prevalidated,
-            )
-            if candidate is not None:
-                candidates.append(candidate)
-        directions = {candidate.side for candidate in candidates}
-        if len(directions) > 1:
-            if diagnostics is not None:
-                diagnostics.append("SP2L_15M_30M_DIRECTION_CONFLICT")
-            return None
-        if not candidates:
-            if diagnostics is not None:
-                diagnostics.append("SP2L_NO_SPIKE_PULLBACK_SECOND_LEG")
-            return None
-        return max(candidates, key=lambda item: (item.score, item.timeframe == "15m"))
 
     loaded_results = await asyncio.gather(
         *(load_symbol_history(contract) for contract in candidates)
