@@ -66,3 +66,29 @@ def test_final_crypto_targets_follow_structure_and_only_require_directional_orde
     assert not _crypto_targets_within_bands(100.0, "LONG", (99.7, 100.7, 101.2))
     assert not _crypto_targets_within_bands(100.0, "LONG", (100.7, 100.3, 101.2))
     assert not _crypto_targets_within_bands(100.0, "SHORT", (99.7, 99.8, 98.8))
+
+def test_channel_crypto_signal_includes_compact_strategy_label():
+    from hamir_ai.telegram_bot import _format_channel_signal
+
+    raw = (
+        "BTCUSDT | LONG\\n"
+        "Entry (order book): 100\\nSL: 99\\n"
+        "TP1/2/3: 102 / 103 / 104\\n"
+        "Setup: LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST | TF: 15m\\n"
+        "Signal candle: 1800000000"
+    )
+    message = _format_channel_signal(raw)
+    assert "Strategy: کت جادویی" in message
+    assert "Strategy: کت جادویی\\nSetup:" in message
+
+
+def test_channel_sp2l_signal_is_labeled_sp2l():
+    from hamir_ai.telegram_bot import _format_channel_signal
+
+    raw = (
+        "ETHUSDT | SHORT\\nEntry (order book): 100\\nSL: 101\\n"
+        "TP1/2/3: 98 / 97 / 96\\n"
+        "Setup: SP2L_SPIKE_PULLBACK_SECOND_LEG_15M\\n"
+        "Signal candle: 1800000000"
+    )
+    assert "Strategy: SP2L" in _format_channel_signal(raw)
