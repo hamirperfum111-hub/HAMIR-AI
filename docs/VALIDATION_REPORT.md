@@ -134,3 +134,12 @@ Release decision remains NOT APPROVED. Keep all public trading-signal engine gat
 - A one-time informational channel send probe was executed. Telegram verified the configured bot @Gold_signal_Hai_Bot and destination @Hamir_Ai_signal (channel ID -1004323412269), but sendMessage returned: Forbidden: bot is not a member of the channel chat. This is the definitive channel delivery blocker. The bot must be added to the channel as an administrator with Post Messages permission by a channel owner/admin. No trading signal was sent.
 - The channel identity workflow now fails closed when getChatMember cannot expose membership: it falls back to getChatAdministrators and only marks the channel ready if the bot is actually an administrator with post permission. This prevents false-ready status and repeated failed publish attempts.
 - SP2L historical validation run #125 and Super-Risky historical validation rerun #84 are still pending/in progress respectively at this checkpoint; no historical metrics are claimed. Super-Risky forward paper remains negative: 64 closed, 14 TP, 50 SL, mean net return -0.3182%. Magic Cat shadow: 14 closed, 1 TP, 13 SL, mean net return -0.9804%. Baseline live: 2 closed, 1 TP, 1 SL, mean net return -0.6537%. These are reasons to keep release gates closed.
+
+
+## 2026-12-28 panel discovery and chart fixes
+
+- Smart discovery now has a direct authenticated Cloudflare endpoint; it ranks a compact liquid-market shortlist from fresh closed 15m candles and returns the selected symbol without waiting for a GitHub Actions scan queue. The client request has a 5.5-second deadline and falls back to the full research discovery path if the quick path times out.
+- The selected symbol is highlighted in the existing coin list; the user must explicitly press signal issuance to start full strategy validation.
+- Live candlestick panels are now present in crypto analysis, gold, and 5m high-risk modules. Chart retrieval remains read-only and uses TheTrueTrade UDF history.
+- Cloudflare integration tests: 42 passed. Panel integration tests: 378 passed.
+- A one-time non-trading Telegram channel delivery probe is requested by this commit; its result must be checked before declaring channel delivery operational.
