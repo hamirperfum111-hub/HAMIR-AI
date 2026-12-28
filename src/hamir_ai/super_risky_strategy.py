@@ -48,6 +48,74 @@ def _valid_5m(candles: list[Candle], minimum: int = 220) -> bool:
     return True
 
 
+
+def _resample_5m(candles: list[Candle], interval_seconds: int) -> list[Candle]:
+    """Build only complete, UTC-aligned higher-timeframe bars from closed 5m candles."""
+    if interval_seconds not in {900, 3600}:
+        raise ValueError("unsupported higher timeframe")
+    required = interval_seconds // 300
+    grouped: dict[int, list[Candle]] = {}
+    for bar in candles:
+        bucket = (int(bar.timestamp) // interval_seconds) * interval_seconds
+        grouped.setdefault(bucket, []).append(bar)
+    result: list[Candle] = []
+    for bucket, bars in sorted(grouped.items()):
+        bars = sorted(bars, key=lambda item: item.timestamp)
+        if len(bars) != required:
+            continue
+        if [int(item.timestamp) for item in bars] != [
+            bucket + index * 300 for index in range(required)
+        ]:
+            continue
+        result.append(Candle(
+            timestamp=bucket,
+            open=bars[0].open,
+            high=max(item.high for item in bars),
+            low=min(item.low for item in bars),
+            close=bars[-1].close,
+            volume=sum(item.volume for item in bars),
+        ))
+    return result
+
+
+def _higher_timeframe_bias(candles_5m: list[Candle]) -> str:
+    """Require 15m structure and 1h location to agree before calling a trend directional."""
+    bars15 = _resample_5m(candles_5m, 900)
+    bars60 = _resample_5m(candles_5m, 3600)
+    if len(bars15) < 55 or len(bars60) < 20:
+        return "NEUTRAL"
+    closes15 = [bar.close for bar in bars15]
+    closes60 = [bar.close for bar in bars60]
+    ema20_15, ema50_15 = ema(closes15, 20), ema(closes15, 50)
+    ema20_60 = ema(closes60, 20)
+    if closes15[-1] > ema50_15 and ema20_15 > ema50_15 and closes60[-1] > ema20_60:
+        return "LONG"
+    if closes15[-1] < ema50_15 and ema20_15 < ema50_15 and closes60[-1] < ema20_60:
+        return "SHORT"
+    return "NEUTRAL"
+
+
+def _countertrend_displacement_confirmed(
+    candle: Candle, atr_value: float, prior_volumes: list[float], side: str,
+) -> bool:
+    """Allow a countertrend reversal only when its trigger is a genuine impulse, not a weak wick break."""
+    candle_range = candle.high - candle.low
+    if candle_range <= 0 or atr_value <= 0 or not prior_volumes:
+        return False
+    median_volume = sorted(prior_volumes)[len(prior_volumes) // 2]
+    body = abs(candle.close - candle.open)
+    if body < 0.65 * atr_value or candle_range < 0.90 * atr_value:
+        return False
+    if median_volume <= 0 or candle.volume < 1.25 * median_volume:
+        return False
+    close_location = (
+        (candle.close - candle.low) / candle_range
+        if side == "LONG" else
+        (candle.high - candle.close) / candle_range
+    )
+    return close_location >= 0.80
+
+
 def _safe_leverage(
     stop_pct: float,
     maintenance_margin_rate: float,
@@ -143,6 +211,12 @@ def evaluate_super_risky_5m(
         return None
 
     ema_regime = "above" if last.close >= ema200 else "below"
+    higher_bias = _higher_timeframe_bias(candles_5m)
+    if higher_bias in {"LONG", "SHORT"} and side != higher_bias:
+        if not _countertrend_displacement_confirmed(
+            last, atr14, [bar.volume for bar in candles_5m[-21:-1]], side,
+        ):
+            return None
     entry = last.close
     if side == "LONG":
         stop = sweep_extreme - pad
@@ -202,7 +276,9 @@ def evaluate_super_risky_5m(
         estimated_margin_roi_pct=margin_roi,
         reasons=(
             "closed 5m liquidity sweep/reclaim followed by a separate micro-structure break within three bars",
-            f"EMA200 local context: price closed {ema_regime} the 200-period average; local sweep/structure trigger has priority",
+            f"EMA200 local context: price closed {ema_regime} the 200-period average",
+            f"15m/1h directional context: {higher_bias}",
+            "countertrend setup requires 0.65 ATR body, 1.25x median volume and close in outer 20% of trigger candle",
             "two-bar micro-structure break",
             "single structural target and sweep-extreme stop",
             leverage_reason,
