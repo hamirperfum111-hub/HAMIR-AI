@@ -323,6 +323,7 @@ def test_detailed_stop_simulation_flags_gap_and_same_bar_collision():
     assert details["stop_gap"] is True
     assert details["stop_gap_excess_pct"] == pytest.approx(2.0)
     assert details["bars_to_exit"] == 1
+    assert details["stop_reason"] == "GAP_STOP"
 
     collision = [Candle(
         timestamp=1_700_000_000, open=100, high=102, low=98, close=101, volume=100
@@ -333,6 +334,7 @@ def test_detailed_stop_simulation_flags_gap_and_same_bar_collision():
     )
     assert details["outcome"] == "SL"
     assert details["same_bar_stop_target_collision"] is True
+    assert details["stop_reason"] == "SAME_BAR_STOP_TARGET_COLLISION"
 
 
 def test_stop_diagnostics_separate_gaps_collisions_and_plain_touches():
