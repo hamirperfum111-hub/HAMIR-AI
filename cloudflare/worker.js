@@ -793,8 +793,21 @@ async function handlePanelApi(request, env, url) {
         });
       }
     }
+    const adviceRows = await env.UPDATES.prepare(
+      "SELECT p.signal_id,p.symbol,p.side,p.signal_time," +
+      "json_extract(e.details_json,'$.advice_code') AS advice_code," +
+      "json_extract(e.details_json,'$.advice_text') AS advice_text," +
+      "json_extract(e.details_json,'$.advice_sent_at') AS advice_sent_at " +
+      "FROM telegram_channel_events e JOIN paper_signals p " +
+      "ON p.symbol=e.symbol AND p.side=e.side " +
+      "AND p.signal_time=CAST(json_extract(e.details_json,'$.signal_time') AS INTEGER) " +
+      "AND ABS(p.entry-CAST(json_extract(e.details_json,'$.entry') AS REAL)) <= ABS(CAST(json_extract(e.details_json,'$.entry') AS REAL))*1e-7+1e-12 " +
+      "WHERE e.event_type='signal' AND e.status='sent' AND p.status='OPEN' " +
+      "AND json_extract(e.details_json,'$.advice_text') IS NOT NULL " +
+      "ORDER BY json_extract(e.details_json,'$.advice_sent_at') DESC LIMIT 100"
+    ).all();
     const aggregate = await env.UPDATES.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open_count,SUM(CASE WHEN status='TP' THEN 1 ELSE 0 END) AS tp_count,SUM(CASE WHEN status='SL' THEN 1 ELSE 0 END) AS sl_count,SUM(CASE WHEN status!='OPEN' AND net_return_pct>0 THEN 1 ELSE 0 END) AS profitable,SUM(CASE WHEN status!='OPEN' AND net_return_pct<0 THEN 1 ELSE 0 END) AS losing,AVG(CASE WHEN status!='OPEN' THEN net_return_pct END) AS avg_net_return FROM paper_signals").first();
-    return panelJson({ ok: true, signals: records.results || [], risk_history: riskHistory, stats: aggregate || {}, updated_at: Date.now() });
+    return panelJson({ ok: true, signals: records.results || [], risk_history: riskHistory, advice: adviceRows.results || [], stats: aggregate || {}, updated_at: Date.now() });
   }
   return panelJson({ ok: false, error: "not_found" }, 404);
 }
