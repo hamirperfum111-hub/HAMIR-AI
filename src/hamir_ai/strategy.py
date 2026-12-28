@@ -1132,8 +1132,6 @@ def evaluate_adaptive_best_research(
         key=lambda item: (
             item.score,
             item.timeframe == "15m",
-            abs(item.targets[0] - item.entry_reference)
-            / max(abs(item.entry_reference - item.stop), 1e-12),
         ),
     )
 
