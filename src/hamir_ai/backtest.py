@@ -469,6 +469,7 @@ def simulate_super_risky_5m(
     assumed_mmr: float | None = None,
     assumed_contract_max_leverage: int | None = None,
     break_even_trigger_r: float | None = None,
+    no_progress_exit: bool = False,
 ) -> list[Trade]:
     """Research-only one-target super-risky scalper.
 
@@ -480,6 +481,8 @@ def simulate_super_risky_5m(
         raise ValueError("invalid super-risky research parameters")
     if break_even_trigger_r is not None and not 0.1 <= break_even_trigger_r <= 2.0:
         raise ValueError("break-even trigger must be between 0.1R and 2R")
+    if break_even_trigger_r is not None and no_progress_exit:
+        raise ValueError("choose one Super-Risky management experiment at a time")
     if len(c5) < 221:
         return []
     trades: list[Trade] = []
@@ -511,15 +514,24 @@ def simulate_super_risky_5m(
         if risk <= 0 or reward <= 0 or (reward - friction) / (risk + friction) < 1.0:
             i += 1
             continue
-        details = _simulate_target_details(
-            c5, i + 1, candidate.side, entry, candidate.stop, candidate.target,
-            fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
-            break_even_trigger_r=break_even_trigger_r,
-        )
-        window = c5[i + 1:i + 1 + max_hold_bars]
+        if no_progress_exit:
+            details = _simulate_adaptive_time_exit(
+                c5, i + 1, candidate.side, entry, candidate.stop, candidate.target,
+                fee_bps=fee_bps, slippage_bps=slippage_bps,
+                checkpoint_bars=1, max_hold_bars=max_hold_bars,
+                no_progress_r=0.25, adverse_close_r=0.25, required_mfe_r=0.5,
+            )
+        else:
+            details = _simulate_target_details(
+                c5, i + 1, candidate.side, entry, candidate.stop, candidate.target,
+                fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+                break_even_trigger_r=break_even_trigger_r,
+            )
         before_exit = c5[i + 1:i + 1 + details["bars_to_exit"]]
-        mae, mfe = _excursions(window, candidate.side, entry)
-        mae_exit, mfe_exit = _excursions(before_exit, candidate.side, entry)
+        # Excursion metrics must stop at the actual exit candle; never include
+        # later bars after a closed trade.
+        mae, mfe = _excursions(before_exit, candidate.side, entry)
+        mae_exit, mfe_exit = mae, mfe
         net_margin_roi = (
             details["net_return_pct"] * candidate.leverage
             if candidate.leverage is not None else None
@@ -528,11 +540,17 @@ def simulate_super_risky_5m(
             symbol=symbol,
             side=candidate.side,
             score=1,
-            setup_type=(candidate.setup_type + f"_BE{break_even_trigger_r:g}R_RESEARCH"
-                        if break_even_trigger_r is not None else candidate.setup_type),
+            setup_type=(
+                candidate.setup_type + f"_BE{break_even_trigger_r:g}R_RESEARCH"
+                if break_even_trigger_r is not None else
+                candidate.setup_type + "_NO_PROGRESS_EXIT_RESEARCH"
+                if no_progress_exit else candidate.setup_type
+            ),
             reasons=candidate.reasons + ("hypothetical 0.5% MMR sensitivity; not a verified venue tier",) + (
                 (f"paper-only break-even stop after a completed candle reaches +{break_even_trigger_r:g}R; effective next candle",)
-                if break_even_trigger_r is not None else ()
+                if break_even_trigger_r is not None else
+                ("paper-only early exit after one completed candle without sufficient favorable progress",)
+                if no_progress_exit else ()
             ),
             signal_time=c5[i].timestamp,
             entry_time=entry_bar.timestamp,
@@ -550,14 +568,14 @@ def simulate_super_risky_5m(
             mae_pct=mae,
             mfe_pct=mfe,
             stop_distance_pct=abs(entry - candidate.stop) / entry * 100,
-            stop_gap=details["stop_gap"],
-            stop_gap_excess_pct=details["stop_gap_excess_pct"],
-            same_bar_stop_target_collision=details["same_bar_stop_target_collision"],
+            stop_gap=details.get("stop_gap", False),
+            stop_gap_excess_pct=details.get("stop_gap_excess_pct", 0.0),
+            same_bar_stop_target_collision=details.get("same_bar_stop_target_collision", False),
             bars_to_exit=details["bars_to_exit"],
             exit_price=details["exit_price"],
             mae_before_exit_pct=mae_exit,
             mfe_before_exit_pct=mfe_exit,
-            stop_reason=details["stop_reason"],
+            stop_reason=details.get("stop_reason", details.get("reason", "")),
             candle_context=[
                 {
                     "timestamp": bar.timestamp,
@@ -595,6 +613,7 @@ def super_risky_metrics(trades: list[Trade]) -> dict:
             "TIME": sum(t.tp1_outcome == "TIME" for t in ordered),
             "CENSORED": sum(t.tp1_outcome == "CENSORED" for t in ordered),
             "BE": sum(t.tp1_outcome == "BE" for t in ordered),
+            "EXIT": sum(t.tp1_outcome == "EXIT" for t in ordered),
         },
         "net_underlying_expectancy_pct": core["tp1_scenario"].get("net_expectancy_pct_per_trade"),
         "underlying_profit_factor": core["tp1_scenario"].get("profit_factor"),
@@ -1805,6 +1824,7 @@ async def run_live_historical_backtest() -> dict:
     research_5m_baseline_trades: list[Trade] = []
     super_risky_5m_trades: list[Trade] = []
     super_risky_5m_be_trades: list[Trade] = []
+    super_risky_5m_no_progress_trades: list[Trade] = []
     research_5m_symbols: list[str] = []
     research_gold_trades: list[Trade] = []
     research_structure_trades: list[Trade] = []
@@ -1973,6 +1993,9 @@ async def run_live_historical_backtest() -> dict:
             ))
             super_risky_5m_be_trades.extend(simulate_super_risky_5m(
                 symbol, histories["5"], break_even_trigger_r=0.5
+            ))
+            super_risky_5m_no_progress_trades.extend(simulate_super_risky_5m(
+                symbol, histories["5"], no_progress_exit=True
             ))
     rejection_totals: dict[str, int] = {}
     for symbol_counts in rejection_diagnostics_by_symbol.values():
@@ -2239,6 +2262,13 @@ async def run_live_historical_backtest() -> dict:
                 "metrics": super_risky_metrics(super_risky_5m_be_trades),
                 "stop_diagnostics": _stop_diagnostics(super_risky_5m_be_trades),
                 "trades": [asdict(t) for t in super_risky_5m_be_trades],
+            },
+            "no_progress_exit_experiment": {
+                "status": "research_only_not_used_for_live_or_paper_execution",
+                "rule": "After each fully closed 5m candle, exit at close if favorable excursion is below 0.25R, or if close is adverse by 0.25R while MFE remains below 0.5R; stop/target checks occur first.",
+                "metrics": super_risky_metrics(super_risky_5m_no_progress_trades),
+                "stop_diagnostics": _stop_diagnostics(super_risky_5m_no_progress_trades),
+                "trades": [asdict(t) for t in super_risky_5m_no_progress_trades],
             },
             "trades": [asdict(t) for t in super_risky_5m_trades],
         },
