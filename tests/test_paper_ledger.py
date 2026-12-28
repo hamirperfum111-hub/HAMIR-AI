@@ -664,3 +664,27 @@ def test_open_trades_returns_only_active_positions_for_scheduled_monitoring(tmp_
     rows = db.open_trades()
     assert [row["symbol"] for row in rows] == ["BTCUSDT"]
     assert rows[0]["status"] == "OPEN"
+
+
+def test_report_includes_each_stop_case_and_negative_setup_release_action(tmp_path):
+    db = ledger(tmp_path)
+    for i in range(35):
+        db.record_signal(
+            symbol="UNIUSDT", side="SHORT", setup_type="M5_EMA200_SWEEP_RECLAIM",
+            signal_time=900 + i * 900, entry=100, stop=101,
+            targets=(99, 99, 99), timeframe="5m",
+        )
+        # One adverse 5m bar hits the original stop with little/no progress.
+        db.process_candles(
+            "UNIUSDT",
+            [candle(1200 + i * 900, 100, 101.2, 99.95, 100.1)],
+            timeframe="5m",
+        )
+    report = db.report()
+    assert report["sl"] == 35
+    assert len(report["stop_cases"]) == 35
+    assert report["stop_cases"][0]["signal_id"].endswith(":5m")
+    assert report["stop_cases"][0]["evidence_status"] == "OBSERVED_PER_TRADE_METRICS_NO_TICK_LEVEL_CAUSAL_CLAIM"
+    action = next(x for x in report["strategy_health_actions"] if x["setup_type"] == "M5_EMA200_SWEEP_RECLAIM")
+    assert action["closed"] == 35
+    assert action["automatic_release_action"] == "HOLD_OUT_OF_LIVE_RELEASE_NEGATIVE_EXPECTANCY"
