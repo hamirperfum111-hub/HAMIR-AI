@@ -268,6 +268,20 @@ class PaperLedger:
                     break
         return updated
 
+    def open_trades(self, *, limit: int = 500) -> list[dict]:
+        """Return open trades in deterministic order for scheduled live monitoring."""
+        if limit < 1 or limit > 5000:
+            raise ValueError("open-trade limit must be between 1 and 5000")
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT id,symbol,side,setup_type,timeframe,signal_time,entry,stop,
+                   tp1,tp2,tp3,status,last_processed_time,target_stage,target_stage_time,
+                   max_favorable_r,max_adverse_r
+                   FROM paper_trades WHERE status='OPEN'
+                   ORDER BY signal_time ASC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
     def export_records(self, *, limit: int = 5000) -> list[dict]:
         """Return a bounded, JSON-safe snapshot for the authenticated panel sync."""
         if limit < 1 or limit > 10000:
