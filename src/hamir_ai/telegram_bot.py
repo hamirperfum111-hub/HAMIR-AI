@@ -1463,6 +1463,9 @@ async def _channel_publisher(app: Application) -> None:
     while True:
         try:
             signals, _ = await _scan_market()
+            if engine_release_approved("super_risky"):
+                risky_signals, _ = await _scan_super_risky_market()
+                signals.extend(risky_signals)
             for signal in signals:
                 if not _channel_signal_approved(signal):
                     continue
