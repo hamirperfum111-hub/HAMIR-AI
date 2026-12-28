@@ -468,13 +468,15 @@ async function handlePanelApi(request, env, url) {
     try { payload = await request.json(); } catch { return panelJson({ ok: false, error: "invalid_json" }, 400); }
     const eventId = String(payload?.event_id || "");
     const fingerprint = String(payload?.fingerprint || "");
+    const adviceCode = String(payload?.advice_code || "").slice(0, 80);
+    const adviceText = String(payload?.advice_text || "").slice(0, 1600);
     const messageId = Number(payload?.message_id);
-    if (!eventId || eventId.length > 160 || !fingerprint || fingerprint.length > 200 || !Number.isInteger(messageId) || messageId <= 0) return panelJson({ ok: false, error: "invalid_advice_receipt" }, 400);
+    if (!eventId || eventId.length > 160 || !fingerprint || fingerprint.length > 200 || !adviceCode || !adviceText || !Number.isInteger(messageId) || messageId <= 0) return panelJson({ ok: false, error: "invalid_advice_receipt" }, 400);
     const result = await env.UPDATES.prepare(
-      "UPDATE telegram_channel_events SET details_json=json_set(COALESCE(details_json,'{}'),'$.advice_fingerprint',?,'$.advice_sent_at',?,'$.advice_message_id',?) " +
+      "UPDATE telegram_channel_events SET details_json=json_set(COALESCE(details_json,'{}'),'$.advice_fingerprint',?,'$.advice_sent_at',?,'$.advice_message_id',?,'$.advice_code',?,'$.advice_text',?) " +
       "WHERE event_id=? AND event_type='signal' AND status='sent' " +
       "AND (json_extract(details_json,'$.advice_fingerprint') IS NULL OR json_extract(details_json,'$.advice_fingerprint')!=?)"
-    ).bind(fingerprint, Date.now(), String(messageId), eventId, fingerprint).run();
+    ).bind(fingerprint, Date.now(), String(messageId), adviceCode, adviceText, eventId, fingerprint).run();
     return panelJson({ ok: true, updated: Number(result.meta?.changes || 0) });
   }
   if (url.pathname === "/internal/channel-outcomes" && request.method === "GET") {
