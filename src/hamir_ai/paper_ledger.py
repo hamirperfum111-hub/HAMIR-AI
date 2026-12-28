@@ -456,6 +456,20 @@ class PaperLedger:
                    FROM paper_trades WHERE status='SL' GROUP BY COALESCE(stop_reason, 'UNKNOWN')
                    ORDER BY count DESC"""
             ).fetchall()
+            stop_rows = db.execute(
+                """SELECT id,symbol,side,setup_type,timeframe,signal_time,entry,stop,
+                   exit_time,exit_price,net_return_pct,bars_held,stop_gap,
+                   same_bar_collision,max_favorable_r,max_adverse_r,stop_reason
+                   FROM paper_trades WHERE status='SL' ORDER BY exit_time DESC"""
+            ).fetchall()
+            setup_health_rows = db.execute(
+                """SELECT setup_type,COUNT(*) AS closed,
+                   SUM(CASE WHEN status='SL' THEN 1 ELSE 0 END) AS stops,
+                   SUM(CASE WHEN status='TP' THEN 1 ELSE 0 END) AS targets,
+                   AVG(net_return_pct) AS expectancy
+                   FROM paper_trades WHERE status!='OPEN'
+                   GROUP BY setup_type ORDER BY setup_type"""
+            ).fetchall()
             grouped = db.execute(
                 """SELECT symbol,
                    SUM(CASE WHEN status='OPEN' THEN 1 ELSE 0 END) AS open,
@@ -515,6 +529,53 @@ class PaperLedger:
                 )
             del bucket["_returns_sum"]
             del bucket["_returns_count"]
+        stop_cases = []
+        for row in stop_rows:
+            risk = abs(float(row["entry"]) - float(row["stop"]))
+            mfe_r = float(row["max_favorable_r"] or 0)
+            mae_r = float(row["max_adverse_r"] or 0)
+            reason = str(row["stop_reason"] or "UNKNOWN")
+            recommendations = {
+                "NO_FOLLOW_THROUGH": "ورود زودهنگام/تأیید ناکافی: کندل شکست، تثبیت، بازآزمایی و هم‌جهتی تایم‌فریم بالاتر بررسی شود؛ حد ضرر بزرگ‌تر نشود.",
+                "FAVORABLE_THEN_REVERSAL": "حرکت مطلوب پیش از برگشت: مدیریت سود شناور و قاعده محافظت از نقطه ورود پس از پیشروی کافی در Paper مقایسه شود.",
+                "STOP_GAP": "گپ اجرایی: نقدشوندگی، خبر، اسپرد و قیمت بازشدن کندل بررسی شود؛ ریسک/حجم کاهش یابد.",
+                "IMMEDIATE_ADVERSE_INVALIDATION": "ابطال فوری: زمان ورود، کندل محرک و فاصله ورود تا قیمت اجرایی بررسی شود.",
+                "SAME_BAR_AMBIGUITY": "ترتیب برخورد درون کندل نامشخص است؛ داده ریزتر لازم است و برخورد محافظه‌کارانه ثبت می‌شود.",
+            }
+            stop_cases.append({
+                "signal_id": f"{row['symbol']}:{row['side']}:{row['signal_time']}:{row['timeframe']}",
+                "symbol": row["symbol"], "side": row["side"],
+                "setup_type": row["setup_type"], "timeframe": row["timeframe"],
+                "signal_time": int(row["signal_time"]),
+                "exit_time": int(row["exit_time"]) if row["exit_time"] is not None else None,
+                "entry": float(row["entry"]), "original_stop": float(row["stop"]),
+                "exit_price": float(row["exit_price"]) if row["exit_price"] is not None else None,
+                "net_return_pct": float(row["net_return_pct"] or 0),
+                "bars_held": int(row["bars_held"]),
+                "stop_reason": reason, "mfe_r": round(mfe_r, 4),
+                "mae_r": round(mae_r, 4),
+                "stop_gap": bool(row["stop_gap"]),
+                "same_bar_collision": bool(row["same_bar_collision"]),
+                "evidence_status": "OBSERVED_PER_TRADE_METRICS_NO_TICK_LEVEL_CAUSAL_CLAIM",
+                "recommended_review": recommendations.get(reason, "بررسی دستی داده قیمت و علت ثبت‌شده لازم است."),
+            })
+        strategy_health_actions = []
+        for row in setup_health_rows:
+            closed_count = int(row["closed"] or 0)
+            expectancy = float(row["expectancy"] or 0)
+            if closed_count >= 30 and expectancy < 0:
+                action = "HOLD_OUT_OF_LIVE_RELEASE_NEGATIVE_EXPECTANCY"
+            elif closed_count < 30:
+                action = "KEEP_PAPER_INSUFFICIENT_SAMPLE"
+            else:
+                action = "ELIGIBLE_FOR_FURTHER_OOS_REVIEW_NOT_AUTO_PROMOTED"
+            strategy_health_actions.append({
+                "setup_type": row["setup_type"], "closed": closed_count,
+                "stops": int(row["stops"] or 0),
+                "targets": int(row["targets"] or 0),
+                "net_expectancy_pct_per_trade": round(expectancy, 5),
+                "automatic_release_action": action,
+            })
         return {
             "open": totals.get("OPEN", 0), "tp": totals.get("TP", 0),
             "sl": totals.get("SL", 0),
@@ -524,6 +585,8 @@ class PaperLedger:
             "mean_net_return_pct": round(sum(returns) / len(returns), 4) if returns else None,
             "stop_gaps": int(stop_meta["gaps"] or 0),
             "same_bar_collisions": int(stop_meta["collisions"] or 0),
+            "stop_cases": stop_cases,
+            "strategy_health_actions": strategy_health_actions,
             "stop_diagnostics": {
                 row["reason"]: {
                     "count": int(row["count"]),
