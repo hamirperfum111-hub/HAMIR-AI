@@ -96,3 +96,14 @@ Research and maintenance decisions:
 
 ## Current decision
 Infrastructure and the read-only scanner are operating, but the service is NOT approved for public trading-signal publishing. The latest scheduled scan found zero candidates; prior completed 11-symbol backtests were negative or too small; the expanded top-60 result is still pending. The Telegram bot also lacks verified channel-admin permission, and the Trading Economics calendar key is missing. Keep both publishing and gold-entry gates closed until these blockers and the strategy evidence gates are resolved. Enhanced 90-day results: strict HSLTC 27 trades, expectancy -0.0925%, PF 0.717; relaxed HSLTC 29 trades, expectancy -0.1043%, PF 0.677; adaptive exit expectancy -0.1263%, PF 0.752. The 16-bar hold sensitivity was positive in the 9-trade holdout (+0.2503%, PF 1.472) but negative across the full 27 trades (-0.0798%, PF 0.864), so it is not promoted.
+
+
+## Latest verified checkpoint — 28 December 2026
+
+The latest inspected market-scan run is #1401 (GitHub Actions run ID 52286491263), completed successfully. Unit tests, undefined-name lint, read-only exchange smoke test, XRP probe, scheduled paper monitor, Worker/D1 sync, and report artifact upload succeeded. The paper scan evaluated 60 symbols and found zero valid baseline candidates; this is a no-setup result, not a software error. It evaluated SP2L on both 15m and 30m for 58 symbols each, but the adaptive research router produced zero valid candidates. Do not treat evaluation counts as SP2L validation metrics.
+
+The ledger synced 128 records (80 closed, 48 open). Super-Risky had 64 closed outcomes (14 TP, 50 SL) and 13 open, with -0.3182% mean net return; it remains out of live release. Magic Cat shadow had 14 closed and 35 open, with -0.9804% mean net return on closed shadow records. Baseline live had only 2 closed (1 TP, 1 SL), insufficient for any performance claim. The aggregate ledger mean was -0.4424% across 80 closed records, mixing engines and not representing a single strategy.
+
+SP2L standalone historical-validation PR #133 merged, but its backtest workflow run #120 was cancelled; no historical SP2L result is yet verified. Super-Risky historical-validation run #84 was also cancelled. The channel identity check verified the bot and channel names/IDs, but Telegram returned “member list is inaccessible”; actual post permission remains unproven. The publisher step was skipped on this push run, and zero outcome/advice replies were sent. Gold official feeds were reachable but had no qualifying item; no news message was sent.
+
+Next required work: rerun/complete SP2L and Super-Risky historical validation with artifacts; inspect per-engine outcomes and stop causes; verify channel posting using a real approved informational/test event rather than a fabricated trading signal; and keep all public signal release gates closed until independent OOS and forward-paper criteria pass.
