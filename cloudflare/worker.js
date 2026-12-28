@@ -166,7 +166,7 @@ async function handleMessage(env, message) {
       } catch (error) {
         console.error("setChatMenuButton failed", String(error?.message || error).slice(0, 180));
       }
-      const text = "🚀 Hamir Sniper\\nبه پنل هوشمند تحلیل بازار خوش آمدی.\\nبرای ورود، دکمه زیر را بزن؛ هر بار صفحه اصلی پنل نمایش داده می‌شود.";
+      const text = "🚀 Hamir Sniper\nبه پنل هوشمند تحلیل بازار خوش آمدی.\nبرای ورود، دکمه زیر را بزن؛ هر بار صفحه اصلی پنل نمایش داده می‌شود.";
       const keyboard = {
         keyboard: [[{ text: "🚀 ورود به پنل Hamir Sniper", web_app: { url: webAppUrl } }]],
         resize_keyboard: true,
@@ -184,7 +184,7 @@ async function handleMessage(env, message) {
         await sendText(env, chatId, text, keyboard);
       }
     } else {
-      await sendText(env, chatId, "🚀 Hamir Sniper\\nپنل فقط از گفت‌وگوی خصوصی و پس از تنظیم نشانی Mini App قابل ورود است.");
+      await sendText(env, chatId, "🚀 Hamir Sniper\nپنل فقط از گفت‌وگوی خصوصی و پس از تنظیم نشانی Mini App قابل ورود است.");
     }
     return;
   }
