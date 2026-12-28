@@ -23,7 +23,7 @@ from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import best_executable_quotes, orderbook_is_fresh
 from hamir_ai.asset_selection import rank_contracts, rank_discovery_contracts
-from hamir_ai.strategy import MAGIC_CAT_TARGET_BANDS, evaluate_adaptive_candidates_research, evaluate_hsltc, evaluate_regime_router_research
+from hamir_ai.strategy import evaluate_adaptive_candidates_research, evaluate_hsltc, evaluate_regime_router_research
 from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m, choose_gold_entry_instruction
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
@@ -84,18 +84,13 @@ def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | No
 
 
 def _crypto_targets_within_bands(entry: float, side: str, targets) -> bool:
-    """Check final executable target distances against configured unlevered price bands."""
+    """Validate target direction/order only; market structure sets their distance."""
     if entry <= 0 or side not in {"LONG", "SHORT"} or len(targets) != 3:
         return False
-    moves = [
-        (float(target) - entry) / entry if side == "LONG"
-        else (entry - float(target)) / entry
-        for target in targets
-    ]
-    return all(
-        low - 1e-12 <= move <= high + 1e-12
-        for move, (low, high) in zip(moves, MAGIC_CAT_TARGET_BANDS)
-    ) and all(a < b for a, b in zip(moves, moves[1:]))
+    values = tuple(float(target) for target in targets)
+    if side == "LONG":
+        return entry < values[0] < values[1] < values[2]
+    return entry > values[0] > values[1] > values[2]
 
 
 def _strategy_approved() -> bool:
@@ -926,8 +921,8 @@ async def _scan_market_with_http_client(
         entry, stop, targets = rebased
         if not is_gold and not _crypto_targets_within_bands(entry, candidate.side, targets):
             funnel["entry_rejections"] = funnel.get("entry_rejections", 0) + 1
-            rejection_counts["FINAL_EXECUTABLE_ENTRY_OUTSIDE_TARGET_BANDS"] = rejection_counts.get(
-                "FINAL_EXECUTABLE_ENTRY_OUTSIDE_TARGET_BANDS", 0
+            rejection_counts["FINAL_EXECUTABLE_TARGET_ORDER_INVALID"] = rejection_counts.get(
+                "FINAL_EXECUTABLE_TARGET_ORDER_INVALID", 0
             ) + 1
             return None
         gold_order_type = None
