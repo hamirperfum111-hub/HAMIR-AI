@@ -11,6 +11,7 @@ import httpx
 
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.telegram_bot import _paper_report_text, _scan_market, _scan_super_risky_market
+from hamir_ai.release_policy import engine_release_approved
 
 log = logging.getLogger("hamir_ai.telegram_command_reply")
 
@@ -76,6 +77,13 @@ async def main() -> None:
             smart_scan = os.environ.get("TELEGRAM_SCAN_MODE", "manual").strip().lower() == "smart"
             if command == "super_risky_scan":
                 signals, summary = await _scan_super_risky_market(selected_symbols or None)
+                if not engine_release_approved("super_risky"):
+                    signals = [
+                        "🧪 PAPER ONLY — موتور سوپرریسکی هنوز مجوز انتشار زنده ندارد.\n"
+                        "این نامزد صرفاً برای بررسی و ثبت نتیجه آزمایشی است؛ معامله نکنید.\n\n"
+                        + signal
+                        for signal in signals
+                    ]
             else:
                 signals, summary = await _scan_market(
                     selected_symbols or None, smart=smart_scan,
