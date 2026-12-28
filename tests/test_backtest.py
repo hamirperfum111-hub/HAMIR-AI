@@ -1,5 +1,5 @@
 import pytest
-from hamir_ai.backtest import Trade, closed_asof, metrics, simulate_symbol, _simulate_target, _excursions
+from hamir_ai.backtest import Trade, closed_asof, metrics, simulate_symbol, _simulate_target, _simulate_target_details, _excursions
 from hamir_ai.exchange.models import Candle
 
 
@@ -1119,3 +1119,39 @@ def test_sp2l_backtest_evaluator_abstains_on_timeframe_direction_conflict(monkey
     )
     assert result is None
     assert diagnostics == ["SP2L_15M_30M_DIRECTION_CONFLICT"]
+
+
+def test_super_risky_break_even_activates_only_after_completed_trigger_candle():
+    bars = [
+        Candle(timestamp=1_800_000_000, open=100.0, high=100.7, low=99.5, close=100.6, volume=100),
+        Candle(timestamp=1_800_000_300, open=100.6, high=101.2, low=99.9, close=100.2, volume=100),
+    ]
+    baseline = _simulate_target_details(
+        bars, 0, "LONG", 100.0, 99.0, 102.0,
+        fee_bps=0, slippage_bps=0, max_hold_bars=2,
+    )
+    protected = _simulate_target_details(
+        bars, 0, "LONG", 100.0, 99.0, 102.0,
+        fee_bps=0, slippage_bps=0, max_hold_bars=2,
+        break_even_trigger_r=0.5,
+    )
+    assert baseline["outcome"] == "TIME"
+    assert protected["outcome"] == "BE"
+    assert protected["exit_price"] == pytest.approx(100.0)
+    assert protected["stop_reason"] == "BREAK_EVEN_PROTECTED_AFTER_0.5R"
+
+
+def test_super_risky_break_even_gap_remains_a_loss():
+    bars = [
+        Candle(timestamp=1_800_000_000, open=100.0, high=100.7, low=99.5, close=100.6, volume=100),
+        Candle(timestamp=1_800_000_300, open=99.8, high=100.2, low=99.7, close=100.0, volume=100),
+    ]
+    result = _simulate_target_details(
+        bars, 0, "LONG", 100.0, 99.0, 102.0,
+        fee_bps=0, slippage_bps=0, max_hold_bars=2,
+        break_even_trigger_r=0.5,
+    )
+    assert result["outcome"] == "SL"
+    assert result["stop_reason"] == "BREAK_EVEN_GAP"
+    assert result["exit_price"] == pytest.approx(99.8)
+
