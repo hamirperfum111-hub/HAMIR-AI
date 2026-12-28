@@ -273,3 +273,67 @@ def test_super_risky_accepts_recent_short_sweep_with_separate_bearish_break():
     assert candidate is not None
     assert candidate.side == "SHORT"
     assert candidate.stop > candles[-4].high
+
+
+def _downtrend_5m_with_long_sweep(*, strong_trigger: bool):
+    candles = []
+    start = 1_800_000_000
+    for i in range(260):
+        close = 110.0 - i * 0.05
+        open_price = close + 0.02
+        candles.append(Candle(
+            timestamp=start + i * 300,
+            open=open_price, high=open_price + 0.03,
+            low=close - 0.03, close=close, volume=100,
+        ))
+    sweep_index = len(candles) - 15
+    prior = candles[sweep_index - 14:sweep_index - 2]
+    prior_low = min(bar.low for bar in prior)
+    candles[sweep_index] = Candle(
+        timestamp=candles[sweep_index].timestamp,
+        open=prior_low + 0.02, high=prior_low + 0.10,
+        low=prior_low - 0.50, close=prior_low + 0.05, volume=150,
+    )
+    for index in (-3, -2):
+        price = candles[index].close
+        candles[index] = Candle(
+            timestamp=candles[index].timestamp,
+            open=price - 0.02, high=price + 0.02,
+            low=price - 0.05, close=price, volume=100,
+        )
+    micro_high = max(candles[-3].high, candles[-2].high)
+    if strong_trigger:
+        candles[-1] = Candle(
+            timestamp=candles[-1].timestamp,
+            open=micro_high + 0.02, high=micro_high + 1.0,
+            low=micro_high - 0.02, close=micro_high + 0.90, volume=220,
+        )
+    else:
+        candles[-1] = Candle(
+            timestamp=candles[-1].timestamp,
+            open=micro_high - 0.01, high=micro_high + 0.12,
+            low=micro_high - 0.03, close=micro_high + 0.02, volume=100,
+        )
+    return candles
+
+
+def test_higher_timeframe_context_identifies_downtrend_from_closed_5m_bars():
+    from hamir_ai.super_risky_strategy import _higher_timeframe_bias
+    candles = _downtrend_5m_with_long_sweep(strong_trigger=False)
+    assert _higher_timeframe_bias(candles) == "SHORT"
+
+
+def test_weak_countertrend_long_is_rejected_but_strong_displacement_reversal_is_allowed():
+    weak = _downtrend_5m_with_long_sweep(strong_trigger=False)
+    strong = _downtrend_5m_with_long_sweep(strong_trigger=True)
+    kwargs = dict(
+        asof_timestamp=weak[-1].timestamp + 300,
+        maintenance_margin_rate=None,
+        contract_max_leverage=None,
+        round_trip_cost_bps=10,
+    )
+    assert evaluate_super_risky_5m(weak, **kwargs) is None
+    candidate = evaluate_super_risky_5m(strong, **kwargs)
+    assert candidate is not None
+    assert candidate.side == "LONG"
+    assert any("15m/1h directional context: SHORT" in reason for reason in candidate.reasons)
