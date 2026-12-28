@@ -291,28 +291,32 @@ def _downtrend_5m_with_long_sweep(*, strong_trigger: bool):
     prior_low = min(bar.low for bar in prior)
     candles[sweep_index] = Candle(
         timestamp=candles[sweep_index].timestamp,
-        open=prior_low + 0.02, high=prior_low + 0.10,
-        low=prior_low - 1.50, close=prior_low + 0.05, volume=150,
+        open=prior_low + 0.05, high=prior_low + 0.20,
+        low=prior_low - 0.10, close=prior_low + 0.10, volume=150,
     )
-    for index in (-3, -2):
-        price = candles[index].close
+    for index in range(len(candles) - 14, len(candles) - 3):
         candles[index] = Candle(
             timestamp=candles[index].timestamp,
-            open=price - 0.02, high=price + 0.02,
-            low=price - 0.05, close=price, volume=100,
+            open=prior_low + 0.08, high=prior_low + 0.12,
+            low=prior_low + 0.05, close=prior_low + 0.10, volume=100,
         )
-    micro_high = max(candles[-3].high, candles[-2].high)
+    for index in (-3, -2):
+        candles[index] = Candle(
+            timestamp=candles[index].timestamp,
+            open=prior_low + 0.07, high=prior_low + 0.12,
+            low=prior_low + 0.05, close=prior_low + 0.10, volume=100,
+        )
     if strong_trigger:
         candles[-1] = Candle(
             timestamp=candles[-1].timestamp,
-            open=micro_high + 0.02, high=micro_high + 1.0,
-            low=micro_high - 0.02, close=micro_high + 0.90, volume=220,
+            open=prior_low + 0.08, high=prior_low + 0.22,
+            low=prior_low + 0.07, close=prior_low + 0.20, volume=220,
         )
     else:
         candles[-1] = Candle(
             timestamp=candles[-1].timestamp,
-            open=micro_high - 0.01, high=micro_high + 0.12,
-            low=micro_high - 0.03, close=micro_high + 0.02, volume=100,
+            open=prior_low + 0.17, high=prior_low + 0.22,
+            low=prior_low + 0.07, close=prior_low + 0.20, volume=100,
         )
     return candles
 
