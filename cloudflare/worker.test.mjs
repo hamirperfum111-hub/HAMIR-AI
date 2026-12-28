@@ -896,7 +896,7 @@ test("channel advice receipt is authenticated and idempotently stored", async ()
   const response = await worker.fetch(new Request("https://worker.example/internal/channel-advice", {
     method: "POST",
     headers: { "content-type": "application/json", "X-Hamir-Internal-Token": "test-webhook-secret" },
-    body: JSON.stringify({ event_id: "event-1", fingerprint: "TP1_NEAR_CONTINUATION:0:near-tp1", message_id: 99 }),
+    body: JSON.stringify({ event_id: "event-1", fingerprint: "TP1_NEAR_CONTINUATION:0:near-tp1", advice_code: "TP1_NEAR_CONTINUATION", advice_text: "سناریوی TP1 تقویت شده است.", message_id: 99 }),
   }), e);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).updated, 1);
