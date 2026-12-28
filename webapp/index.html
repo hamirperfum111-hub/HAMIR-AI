@@ -492,7 +492,7 @@ function renderCalendar(){
   const tp=items.filter(s=>s.status==='TP').length,sl=items.filter(s=>s.status==='SL').length;
   if(day===today.day)b.classList.add('today');
   if(items.length){
-   b.classList.add(pnl>0?'win':pnl<0?'loss':'');
+   if(pnl>0)b.classList.add('win');else if(pnl<0)b.classList.add('loss');
    b.innerHTML=fa(day)+'<small>'+(pnl>0?'+':'')+pnl.toFixed(2)+'%</small><small>'+fa(items.length)+' معامله</small>';
    b.title='سود/زیان '+(pnl>0?'+':'')+pnl.toFixed(3)+'٪ · TP '+tp+' · SL '+sl;
   }else{b.innerHTML=fa(day)+'<small>—</small>';b.title='بدون معامله بسته‌شده'}
