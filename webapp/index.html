@@ -283,8 +283,8 @@ async function sendAction(action,extra={}){
  panelScanBusy=true;
  activeResultPageId=action==='discover'?'discoveryResult':action==='gold_scan'?'goldResult':action==='super_risky_scan'?'risky':'scanResult';
  try{localStorage.setItem('hamir-sniper-pending-page',activeResultPageId)}catch{}
- openPage(activeResultPageId);
- const box=document.getElementById(activeResultPageId==='discoveryResult'?'discoveryResultContent':activeResultPageId==='goldResult'?'goldResultContent':activeResultPageId==='risky'?'riskResearchReport':'scanResultContent');
+ openPage(action==='discover'?'analysis':activeResultPageId);
+ const box=document.getElementById(action==='discover'?'analysisLatest':activeResultPageId==='goldResult'?'goldResultContent':activeResultPageId==='risky'?'riskResearchReport':'scanResultContent');
  if(box){box.innerHTML='<div class="empty"><div class="emptyico">⌁</div>'+(action==='discover'?'در حال کشف و رتبه‌بندی ارزهای بازار...':'در حال تحلیل عمیق و بررسی ستاپ‌ها...')+'</div>';}
  try{
   let response,data,lastPostError;
@@ -386,15 +386,20 @@ function renderScanResult(result,pageId='scanResult'){
  if(pageId==='discoveryResult'){
   const candidates=parseDiscovery(result.summary||'');
   const top=candidates[0];
-  let html='<div class="listrow"><b>کشف هوشمند تکمیل شد</b><span class="gold">مرحله انتخاب نماد</span></div>';
-  if(top){
-   html+='<div class="notice glass"><b>بهترین کاندیدا: '+escapeHtml(top.symbol)+'</b><br>جهت اولیه: '+escapeHtml(top.direction)+' · امتیاز اولویت: '+fa(top.score)+' از ۱۰۰ · پوشش داده: '+escapeHtml(top.coverage)+'<br>این رتبه‌بندی سیگنال ورود نیست؛ هیچ سفارش یا سیگنالی در این مرحله صادر نمی‌شود.</div><div class="signal-chart" id="discoveryCandleChart">در حال دریافت کندل‌های واقعی '+escapeHtml(top.symbol)+'...</div><button class="btn secondary full" onclick="confirmSmartCandidate(\''+escapeHtml(top.symbol)+'\')">تأیید این ارز و رفتن به تحلیل کامل</button>';
-  }else{
-   html+='<div class="empty">داده کافی برای رتبه‌بندی مطمئن در این چرخه دریافت نشد. هیچ ارزی به‌صورت تصادفی انتخاب نمی‌شود.</div>';
+  const home=document.getElementById('analysisLatest');
+  if(!top){
+   if(home)home.innerHTML='<div class="empty"><div class="emptyico">⌁</div>در این چرخه داده کافی برای انتخاب معتبر نماد به دست نیامد؛ هیچ ارز تصادفی انتخاب نشد.</div>';
+   openPage('analysis');
+   return;
   }
-  html+='<details style="margin-top:14px"><summary class="chip">جزئیات تشخیص و علت رد ستاپ‌ها</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:10px/2 Tahoma,Arial;color:#cbd5e1">'+escapeHtml(result.summary||'گزارش تشخیصی در دسترس نیست.')+'</pre></details>';
-  box.innerHTML=html;
-  if(top)loadCandidateCandles(top.symbol,'discoveryCandleChart');
+  const base=top.symbol.replace(/USDT$/,'');
+  selected.clear();selected.add(base);renderCoins();
+  if(home){
+   home.innerHTML='<div class="listrow"><b>✦ انتخاب هوشمند تکمیل شد</b><span class="gold">نماد انتخاب‌شده</span></div><div class="notice glass"><b>'+escapeHtml(top.symbol)+'</b> · '+escapeHtml(top.direction)+'<br>امتیاز اولویت '+fa(top.score)+'/۱۰۰ · پوشش داده '+escapeHtml(top.coverage)+'<br>کادر رنگی دور نماد در فهرست بالا فعال شد. این رتبه‌بندی به‌تنهایی سیگنال ورود نیست.</div><div class="signal-chart" id="smartCandidateChart">در حال دریافت نمودار واقعی '+escapeHtml(top.symbol)+'...</div><button class="btn full" onclick="requestScan()">⚡ صدور سیگنال برای '+escapeHtml(top.symbol)+'</button><details style="margin-top:12px"><summary class="chip">جزئیات رتبه‌بندی</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:10px/2 Tahoma,Arial;color:#cbd5e1">'+escapeHtml(result.summary||'')+'</pre></details>';
+   loadCandidateCandles(top.symbol,'smartCandidateChart');
+  }
+  openPage('analysis');
+  toast('نماد '+top.symbol+' در فهرست انتخاب شد؛ برای صدور سیگنال دکمه را بزن.');
   return;
  }
  const signals=(activeScanSignals||[]).map(parseScanSignal).filter(Boolean);
