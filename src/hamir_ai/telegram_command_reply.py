@@ -86,10 +86,14 @@ async def main() -> None:
             elapsed = time.perf_counter() - started
             mode_label = "هوشمند" if smart_scan else "انتخاب نماد"
             engine_label = "طلا" if command == "gold_scan" else "سوپرریسکی ۵ دقیقه‌ای" if command == "super_risky_scan" else "کشف بازار" if command == "discover" else "کریپتو"
+            paper_only_count = sum(
+                signal.startswith("🧪 PAPER ONLY") for signal in signals
+            )
+            publishable_count = len(signals) - paper_only_count
             message = (
                 f"📡 نتیجه نهایی اسکن Hamir Sniper | {engine_label}\n"
                 f"حالت: {mode_label} | زمان تحلیل و صدور: {elapsed:.1f} ثانیه\n"
-                f"سیگنال معتبر: {len(signals)}\n\n{summary}"
+                f"قابل انتشار: {publishable_count} | نامزد آزمایشی: {paper_only_count}\n\n{summary}"
             )
             log.info("Scan completed: command=%s mode=%s signals=%s elapsed=%.1fs summary=%s",
                      command, mode_label, len(signals), elapsed, summary[:1200])
