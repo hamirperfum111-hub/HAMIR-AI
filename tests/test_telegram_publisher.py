@@ -277,3 +277,18 @@ def test_crypto_targets_are_structure_based_not_fixed_distance_bands():
     assert _crypto_targets_within_bands(100.0, "SHORT", (99.2, 96.5, 92.0))
     assert not _crypto_targets_within_bands(100.0, "LONG", (99.8, 101.0, 102.0))
     assert not _crypto_targets_within_bands(100.0, "LONG", (101.0, 100.9, 102.0))
+
+
+
+def test_channel_publisher_master_gate_includes_independently_approved_super_risky(monkeypatch):
+    from hamir_ai import telegram_bot, release_policy
+
+    monkeypatch.setattr(telegram_bot.settings, "telegram_publish_enabled", True)
+    monkeypatch.setitem(release_policy.ENGINE_RELEASE_APPROVALS, "crypto", False)
+    monkeypatch.setitem(release_policy.ENGINE_RELEASE_APPROVALS, "gold", False)
+    monkeypatch.setitem(release_policy.ENGINE_RELEASE_APPROVALS, "super_risky", True)
+    monkeypatch.setenv("TELEGRAM_STRATEGY_APPROVED", "false")
+    monkeypatch.setenv("TELEGRAM_GOLD_STRATEGY_APPROVED", "false")
+    monkeypatch.setenv("TELEGRAM_SUPER_RISKY_APPROVED", "true")
+
+    assert telegram_bot._channel_publishing_enabled() is True
