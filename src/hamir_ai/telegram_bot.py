@@ -23,7 +23,7 @@ from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import best_executable_quotes, orderbook_is_fresh
 from hamir_ai.asset_selection import rank_contracts, rank_discovery_contracts
-from hamir_ai.strategy import MAGIC_CAT_TARGET_BANDS, evaluate_hsltc, evaluate_regime_router_research
+from hamir_ai.strategy import MAGIC_CAT_TARGET_BANDS, evaluate_adaptive_candidates_research, evaluate_hsltc, evaluate_regime_router_research
 from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m, choose_gold_entry_instruction
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
@@ -276,6 +276,7 @@ def _scan_funnel_line(funnel: dict[str, int]) -> str:
         "backfill_eligible_added", "universe_selected", "spread_eligible", "history_ready", "symbols_evaluated", "smart_batches", "smart_fallback_expansions",
         "smart_candidates_considered", "strategy_candidates", "strategy_rejections",
         "shadow_regime_router_candidates", "shadow_regime_router_rejections", "shadow_paper_records",
+        "adaptive_shadow_candidates", "adaptive_shadow_rejections", "adaptive_shadow_paper_records",
         "gold_shadow_router_candidates", "gold_shadow_router_rejections", "gold_shadow_paper_records",
         "stale_candles", "stale_final_orderbooks", "quote_refresh_failures", "quote_invalid",
         "wide_final_spread", "entry_rejections", "paper_records",
@@ -601,6 +602,8 @@ async def _scan_market_with_http_client(
     rejection_counts: dict[str, int] = {}
     shadow_regime_rejections: dict[str, int] = {}
     shadow_regime_candidates: list[str] = []
+    adaptive_shadow_rejections: dict[str, int] = {}
+    adaptive_shadow_candidates: list[str] = []
     gold_shadow_rejections: dict[str, int] = {}
     gold_shadow_candidates: list[str] = []
 
@@ -730,6 +733,77 @@ async def _scan_market_with_http_client(
                     funnel["gold_shadow_router_rejections"] = funnel.get("gold_shadow_router_rejections", 0) + 1
                     _record_rejection_counts(gold_shadow_rejections, shadow_diagnostics)
             else:
+                # Independently evaluate Sweep-Reclaim, Momentum Breakout and
+                # SP2L as a paper-only research family. This deliberately does
+                # not replace the live HSLTC candidate or bypass release gates.
+                adaptive_diagnostics: list[str] = []
+                adaptive_candidates = evaluate_adaptive_candidates_research(
+                    c15, c30, c60, diagnostics=adaptive_diagnostics,
+                )
+                if adaptive_candidates:
+                    # One best research candidate per symbol per scan keeps
+                    # quote load bounded while preserving family labels for
+                    # forward outcome comparison.
+                    adaptive_candidate = max(
+                        adaptive_candidates,
+                        key=lambda item: (
+                            float(item.score),
+                            1 if item.timeframe == "15m" else 0,
+                            item.setup_type,
+                        ),
+                    )
+                    funnel["adaptive_shadow_candidates"] = funnel.get("adaptive_shadow_candidates", 0) + 1
+                    adaptive_shadow_candidates.append(
+                        f"{contract.market_symbol}:{adaptive_candidate.side}/"
+                        f"{adaptive_candidate.setup_type}/{adaptive_candidate.timeframe}"
+                    )
+                    try:
+                        adaptive_entry_time = _candidate_entry_boundary(adaptive_candidate, c15, c30)
+                        adaptive_max_age = 20 * 60 if adaptive_candidate.timeframe == "15m" else 35 * 60
+                        if not 0 <= int(now) - adaptive_entry_time <= adaptive_max_age:
+                            raise ValueError("adaptive shadow candidate timeframe candle is stale")
+                        adaptive_book = await client.get_orderbook(contract.market_symbol)
+                        if not orderbook_is_fresh(
+                            adaptive_book, now=time.time(), max_age_seconds=15,
+                        ):
+                            raise ValueError("adaptive shadow order book stale or untimestamped")
+                        adaptive_bid, adaptive_ask = best_executable_quotes(adaptive_book)
+                        if adaptive_bid is None or adaptive_ask is None:
+                            raise ValueError("adaptive shadow order book has no executable two-sided quote")
+                        adaptive_mid = (adaptive_bid + adaptive_ask) / 2
+                        adaptive_spread = (adaptive_ask - adaptive_bid) / adaptive_mid * 100
+                        if adaptive_spread > settings.scanner_max_spread_pct:
+                            raise ValueError("adaptive shadow spread exceeds configured safety ceiling")
+                        adaptive_levels = _rebase_candidate_to_orderbook(
+                            adaptive_candidate, adaptive_bid, adaptive_ask,
+                        )
+                        if adaptive_levels is None:
+                            raise ValueError("adaptive shadow candidate failed executable-entry or net-RR validation")
+                        adaptive_entry, adaptive_stop, adaptive_targets = adaptive_levels
+                        inserted = ledger.record_signal(
+                            symbol=contract.market_symbol,
+                            side=adaptive_candidate.side,
+                            setup_type=(
+                                f"MAGIC_CAT_SHADOW_ADAPTIVE_{adaptive_candidate.setup_type}_"
+                                f"{adaptive_candidate.timeframe.upper()}"
+                            ),
+                            signal_time=adaptive_entry_time,
+                            entry=adaptive_entry,
+                            stop=adaptive_stop,
+                            targets=adaptive_targets,
+                            timeframe=adaptive_candidate.timeframe,
+                        )
+                        if inserted:
+                            funnel["adaptive_shadow_paper_records"] = (
+                                funnel.get("adaptive_shadow_paper_records", 0) + 1
+                            )
+                    except Exception as exc:
+                        reason = f"ADAPTIVE_SHADOW_PAPER_ENTRY_REJECTED:{str(exc)[:120]}"
+                        adaptive_shadow_rejections[reason] = adaptive_shadow_rejections.get(reason, 0) + 1
+                else:
+                    funnel["adaptive_shadow_rejections"] = funnel.get("adaptive_shadow_rejections", 0) + 1
+                    _record_rejection_counts(adaptive_shadow_rejections, adaptive_diagnostics)
+
                 shadow_diagnostics: list[str] = []
                 if _shadow_router_enabled():
                     shadow_candidate = evaluate_regime_router_research(
@@ -961,6 +1035,13 @@ async def _scan_market_with_http_client(
         top_reasons = sorted(rejection_counts.items(), key=lambda item: (-item[1], item[0]))[:10]
         summary += "\nدلایل اصلی رد سیگنال: " + " | ".join(
             f"{reason}={count}" for reason, count in top_reasons
+        )
+    if adaptive_shadow_candidates:
+        summary += "\nنامزدهای چندموتوره کت جادویی (Paper-only؛ بدون انتشار): " + " | ".join(adaptive_shadow_candidates[:12])
+    if adaptive_shadow_rejections:
+        top_adaptive = sorted(adaptive_shadow_rejections.items(), key=lambda item: (-item[1], item[0]))[:6]
+        summary += "\nدلایل رد موتور چندموتوره آزمایشی: " + " | ".join(
+            f"{reason}={count}" for reason, count in top_adaptive
         )
     if shadow_regime_candidates:
         summary += "\nنامزدهای سایه کت جادویی (فقط تحقیق؛ بدون انتشار): " + " | ".join(shadow_regime_candidates[:12])
