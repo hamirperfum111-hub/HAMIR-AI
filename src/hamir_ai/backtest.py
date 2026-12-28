@@ -18,7 +18,7 @@ from dataclasses import asdict, dataclass, field
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_hsltc_sweep_window_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, evaluate_modular_research, evaluate_regime_router_research, evaluate_adaptive_best_research, _directional_bias, _valid_series
+from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_hsltc_sweep_window_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, evaluate_modular_research, evaluate_regime_router_research, evaluate_adaptive_best_research, evaluate_sp2l_research, _directional_bias, _valid_series
 from hamir_ai.strategy_research import (
     evaluate_sweep_lookback_12, evaluate_sweep_max_age_14,
     evaluate_displacement_065, evaluate_fvg_reclaim_040,
@@ -27,6 +27,27 @@ from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m, evaluat
 from hamir_ai.super_risky_strategy import evaluate_super_risky_5m
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
+
+
+def sp2l_backtest_evaluator(c15, c30, c60, diagnostics=None, _prevalidated=False):
+    """Select an as-of SP2L candidate without depending on EMA, sweep, or FVG."""
+    candidates = []
+    for bars, timeframe in ((c15, "15m"), (c30, "30m")):
+        candidate = evaluate_sp2l_research(
+            bars, timeframe=timeframe, _prevalidated=_prevalidated,
+        )
+        if candidate is not None:
+            candidates.append(candidate)
+    directions = {candidate.side for candidate in candidates}
+    if len(directions) > 1:
+        if diagnostics is not None:
+            diagnostics.append("SP2L_15M_30M_DIRECTION_CONFLICT")
+        return None
+    if not candidates:
+        if diagnostics is not None:
+            diagnostics.append("SP2L_NO_SPIKE_PULLBACK_SECOND_LEG")
+        return None
+    return max(candidates, key=lambda item: (item.score, item.timeframe == "15m"))
 
 
 @dataclass
@@ -1776,6 +1797,8 @@ async def run_live_historical_backtest() -> dict:
     research_modular_trend_trades: list[Trade] = []
     research_regime_router_trades: list[Trade] = []
     research_adaptive_multiengine_trades: list[Trade] = []
+    research_sp2l_trades: list[Trade] = []
+    sp2l_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     relaxed_hsltc_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     range_rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
@@ -1821,6 +1844,7 @@ async def run_live_historical_backtest() -> dict:
             or evaluate_gold_30m(c30, c60)
             or evaluate_gold_breakout_retest_research(c15, c30)
         )
+
 
     loaded_results = await asyncio.gather(
         *(load_symbol_history(contract) for contract in candidates)
@@ -1884,6 +1908,14 @@ async def run_live_historical_backtest() -> dict:
             symbol, histories["15"], histories["30"], histories["60"],
             strategy_evaluator=evaluate_adaptive_best_research,
         ))
+        if _asset_group(symbol) != "GOLD":
+            sp2l_rejections: dict[str, int] = {}
+            research_sp2l_trades.extend(simulate_symbol(
+                symbol, histories["15"], histories["30"], histories["60"],
+                rejection_counts=sp2l_rejections,
+                strategy_evaluator=sp2l_backtest_evaluator,
+            ))
+            sp2l_diagnostics_by_symbol[symbol] = sp2l_rejections
         research_structure_trades.extend(simulate_structure_pullback_research(
             symbol, histories["15"], histories["30"], histories["60"]
         ))
@@ -1973,6 +2005,7 @@ async def run_live_historical_backtest() -> dict:
             "structure_pullback": _chronological_segments(research_structure_trades),
             "range_rejection": _chronological_segments(research_range_rejection_trades),
             "five_minute_impulse": _chronological_segments(research_5m_trades),
+            "sp2l": _chronological_segments(research_sp2l_trades),
         },
         "trades": [asdict(t) for t in all_trades],
         "research_hsltc_relaxed": {
@@ -2079,6 +2112,26 @@ async def run_live_historical_backtest() -> dict:
             "by_setup_type": _group_metrics(research_adaptive_multiengine_trades, "setup_type"),
             "chronological_stability": _chronological_segments(research_adaptive_multiengine_trades),
             "trades": [asdict(t) for t in research_adaptive_multiengine_trades],
+        },
+        "research_sp2l": {
+            "enabled": True,
+            "status": "research_only_not_used_for_live_signals",
+            "strategy": "SP2L_SPIKE_PULLBACK_SECOND_LEG",
+            "timeframes": ["15m", "30m"],
+            "entry": "next 15m candle open after the as-of decision; adverse slippage and executable-level validation",
+            "max_holding_bars": 4,
+            "fee_bps_per_side": 6,
+            "slippage_bps_per_side": 3,
+            "same_bar_stop_target": "stop first",
+            "independence": "No EMA200, liquidity sweep, FVG, or sweep-reclaim prerequisite.",
+            "diagnostics": {
+                "evaluations": sum(v.get("EVALUATIONS", 0) for v in sp2l_diagnostics_by_symbol.values()),
+                "by_symbol": {k: dict(sorted(v.items())) for k, v in sorted(sp2l_diagnostics_by_symbol.items())},
+            },
+            "metrics": metrics(research_sp2l_trades),
+            "by_setup_type": _group_metrics(research_sp2l_trades, "setup_type"),
+            "chronological_stability": _chronological_segments(research_sp2l_trades),
+            "trades": [asdict(trade) for trade in research_sp2l_trades],
         },
         "research_structure_pullback": {
             "enabled": True,
