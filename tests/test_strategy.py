@@ -658,3 +658,32 @@ def test_adaptive_shadow_includes_structure_break_retest_without_fvg_gate(monkey
     assert results == [candidate]
     assert "STRUCTURE_BREAK_RETEST_15M_EVALUATED" in diagnostics
     assert "ADAPTIVE_VALID_CANDIDATES:1" in diagnostics
+
+
+def test_adaptive_best_research_prefers_highest_score_then_fresher_15m(monkeypatch):
+    from hamir_ai import strategy
+
+    older = strategy.SignalCandidate(
+        side="LONG", score=82, entry_reference=100, stop=99,
+        targets=(102, 103, 104), setup_type="SP2L", reasons=("sp2l",), timeframe="30m",
+    )
+    fresher = strategy.SignalCandidate(
+        side="LONG", score=82, entry_reference=100, stop=99,
+        targets=(102, 103, 104), setup_type="MOMENTUM_BREAKOUT", reasons=("momentum",), timeframe="15m",
+    )
+    monkeypatch.setattr(
+        strategy, "evaluate_adaptive_candidates_research",
+        lambda *args, **kwargs: [older, fresher],
+    )
+    selected = strategy.evaluate_adaptive_best_research([], [], [], _prevalidated=True)
+    assert selected is fresher
+
+
+def test_adaptive_best_research_abstains_when_no_candidate(monkeypatch):
+    from hamir_ai import strategy
+
+    monkeypatch.setattr(
+        strategy, "evaluate_adaptive_candidates_research",
+        lambda *args, **kwargs: [],
+    )
+    assert strategy.evaluate_adaptive_best_research([], [], [], _prevalidated=True) is None
