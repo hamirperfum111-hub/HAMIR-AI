@@ -300,8 +300,122 @@ async function verifyTelegramInitData(initData, botToken) {
   return diff === 0;
 }
 
+async function quickDiscoverMarkets(env) {
+  const base = String(env.T3_API_BASE_URL || "https://apiv2.thetruetrade.io").replace(/\/+$/, "");
+  if (!env.T3_API_KEY || !env.T3_API_SECRET) throw new Error("market_data_auth_not_configured");
+  async function get(path, params = {}) {
+    const query = new URLSearchParams(params).toString();
+    const uri = path + (query ? "?" + query : "");
+    const timestamp = String(Date.now());
+    const signature = hex(await hmacSha256(
+      new TextEncoder().encode(env.T3_API_SECRET), timestamp + "GET" + uri,
+    ));
+    const response = await fetch(base + uri, {
+      headers: { Accept: "application/json", "X-API-Key": env.T3_API_KEY,
+        "X-Timestamp": timestamp, "X-Signature": signature },
+      signal: AbortSignal.timeout(4300),
+    });
+    if (!response.ok) throw new Error("market_data_http_" + response.status);
+    return response.json();
+  }
+  function rows(payload) {
+    if (Array.isArray(payload)) return payload;
+    for (const key of ["items","data","markets","contracts","result"]) {
+      const value = payload?.[key];
+      if (Array.isArray(value)) return value;
+      if (value && typeof value === "object") {
+        for (const nested of ["items","data","markets","contracts"])
+          if (Array.isArray(value[nested])) return value[nested];
+      }
+    }
+    throw new Error("market_catalogue_invalid");
+  }
+  const [marketPayload, statsPayload] = await Promise.all([
+    get("/futures/markets"), get("/futures/markets/stats"),
+  ]);
+  const stats = new Map(rows(statsPayload).map(row => [
+    String(row.ticker_id || row.tickerId || row.symbol || row.market || ""),
+    row,
+  ]));
+  const universe = rows(marketPayload).map(row => {
+    const symbol = String(row.ticker_id || row.tickerId || row.symbol || row.market || "").toUpperCase();
+    const stat = stats.get(symbol) || {};
+    const volume = Number(stat.target_volume ?? stat.targetVolume ?? stat.quoteVolume ??
+      stat.quoteVolume24h ?? stat.turnover ?? stat.turnover24hQuote ??
+      row.target_volume ?? row.targetVolume ?? row.quoteVolume ?? row.turnover ?? 0);
+    return { symbol, volume };
+  }).filter(item => /^[A-Z0-9]{2,24}USDT$/.test(item.symbol) &&
+    !["XAUUSDT","PAXGUSDT"].includes(item.symbol) && Number.isFinite(item.volume) && item.volume > 0)
+    .sort((a,b) => b.volume-a.volume).slice(0,8);
+  if (!universe.length) throw new Error("no_eligible_usdt_perpetuals");
+  const now = Math.floor(Date.now()/1000);
+  const candles = await Promise.allSettled(universe.map(async item => {
+    const interval = 900, countback = 26;
+    const payload = await get("/futures/udf/history", {
+      symbol:item.symbol, resolution:"15", from:String(now-interval*countback),
+      to:String(now), countback:String(countback),
+    });
+    if (!payload || payload.s !== "ok" || !["t","o","h","l","c"].every(k=>Array.isArray(payload[k])))
+      throw new Error("invalid_15m_history");
+    const bars = payload.t.map((time,i)=>({time:Number(time),open:Number(payload.o[i]),
+      high:Number(payload.h[i]),low:Number(payload.l[i]),close:Number(payload.c[i])}))
+      .filter(x=>Number.isFinite(x.time+x.open+x.high+x.low+x.close) &&
+        x.time+interval<=now && x.open>0 && x.high>=Math.max(x.open,x.close,x.low) &&
+        x.low<=Math.min(x.open,x.close,x.high)).sort((a,b)=>a.time-b.time);
+    if (bars.length < 20) throw new Error("insufficient_closed_15m_history");
+    const recent = bars.slice(-20);
+    const ranges = recent.slice(1).map((bar,i)=>Math.max(bar.high-bar.low,
+      Math.abs(bar.high-recent[i].close),Math.abs(bar.low-recent[i].close)));
+    const atr = ranges.slice(-14).reduce((a,b)=>a+b,0)/Math.min(14,ranges.length);
+    const impulse = atr>0 ? (recent.at(-1).close-recent.at(-2).close)/atr : 0;
+    const first = recent[0].close, last = recent.at(-1).close;
+    const return6h = first>0 ? last/first-1 : 0;
+    const path = recent.slice(1).reduce((sum,bar,i)=>sum+Math.abs(bar.close-recent[i].close),0);
+    const persistence = path>0 ? (last>=first?1:-1)*Math.abs(last-first)/path : 0;
+    return {...item,return6h,impulse,persistence};
+  }));
+  const valid = candles.map((result,i)=>result.status==="fulfilled"?result.value:null).filter(Boolean);
+  if (!valid.length) throw new Error("discovery_history_unavailable");
+  const percentile = (value, values, inverse=false) => {
+    const less=values.filter(x=>x<value).length, equal=values.filter(x=>x===value).length;
+    const score=100*(less+0.5*equal)/values.length;
+    return inverse?100-score:score;
+  };
+  const returns=valid.map(x=>x.return6h), impulses=valid.map(x=>x.impulse), volumes=valid.map(x=>x.volume);
+  const ranked=valid.map(item=>{
+    const side=item.persistence>0.04 || (Math.abs(item.persistence)<=0.04 && item.return6h>0.001)?"LONG":
+      item.persistence< -0.04 || (Math.abs(item.persistence)<=0.04 && item.return6h< -0.001)?"SHORT":"NEUTRAL";
+    const direction=side==="SHORT"?-1:1;
+    const score=side==="NEUTRAL"?50:
+      30*Math.max(0,direction*item.persistence)+
+      25*percentile(item.return6h,returns,side==="SHORT")/100+
+      20*percentile(item.impulse,impulses,side==="SHORT")/100+
+      25*percentile(item.volume,volumes)/100;
+    return {symbol:item.symbol,direction:side,score:Number(score.toFixed(1)),coverage:"100%"};
+  }).sort((a,b)=>b.score-a.score || a.symbol.localeCompare(b.symbol));
+  return ranked[0];
+}
+
 async function handlePanelApi(request, env, url) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: panelHeaders() });
+  if (url.pathname === "/api/discover" && request.method === "POST") {
+    const authorization = request.headers.get("Authorization") || "";
+    const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
+    if (!(await verifyTelegramInitData(initData, env.TELEGRAM_BOT_TOKEN))
+        ) return panelJson({ ok: false, error: "telegram_auth_required" }, 401);
+    const user = telegramUserFromInitData(initData);
+    if (!user?.id) return panelJson({ ok: false, error: "telegram_user_required" }, 401);
+    const blocked = await env.UPDATES.prepare("SELECT blocked FROM panel_users WHERE user_id=?")
+      .bind(String(user.id)).first();
+    if (blocked?.blocked) return panelJson({ ok: false, error: "user_blocked" }, 403);
+    try {
+      const candidate = await quickDiscoverMarkets(env);
+      return panelJson({ ok: true, candidate, stage: "discovery_only" });
+    } catch (error) {
+      return panelJson({ ok: false, error: "smart_discovery_failed",
+        detail: String(error?.message || error).slice(0, 180) }, 503);
+    }
+  }
   if (url.pathname === "/api/scan" && request.method === "POST") {
     const authorization = request.headers.get("Authorization") || "";
     const initData = authorization.startsWith("tma ") ? authorization.slice(4) : "";
