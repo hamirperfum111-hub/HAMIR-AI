@@ -292,7 +292,7 @@ def _downtrend_5m_with_long_sweep(*, strong_trigger: bool):
     candles[sweep_index] = Candle(
         timestamp=candles[sweep_index].timestamp,
         open=prior_low + 0.02, high=prior_low + 0.10,
-        low=prior_low - 0.50, close=prior_low + 0.05, volume=150,
+        low=prior_low - 1.50, close=prior_low + 0.05, volume=150,
     )
     for index in (-3, -2):
         price = candles[index].close
