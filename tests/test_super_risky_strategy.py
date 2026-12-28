@@ -286,24 +286,16 @@ def _downtrend_5m_with_long_sweep(*, strong_trigger: bool):
             open=open_price, high=open_price + 0.03,
             low=close - 0.03, close=close, volume=100,
         ))
-    sweep_index = len(candles) - 15
+    sweep_index = len(candles) - 4
     prior = candles[sweep_index - 14:sweep_index - 2]
     prior_low = min(bar.low for bar in prior)
-    # Preserve a meaningful structural target above the sweep while the
-    # broader 15m/1h regime remains bearish.
     target_bar = sweep_index - 10
-    candles[target_bar] = candles[target_bar].model_copy(update={"high": prior_low + 1.0})
+    candles[target_bar] = candles[target_bar].model_copy(update={"high": prior_low + 1.5})
     candles[sweep_index] = Candle(
         timestamp=candles[sweep_index].timestamp,
         open=prior_low + 0.05, high=prior_low + 0.20,
-        low=prior_low - 0.10, close=prior_low + 0.10, volume=150,
+        low=prior_low - 0.50, close=prior_low + 0.10, volume=150,
     )
-    for index in range(len(candles) - 14, len(candles) - 3):
-        candles[index] = Candle(
-            timestamp=candles[index].timestamp,
-            open=prior_low + 0.08, high=prior_low + 0.12,
-            low=prior_low + 0.05, close=prior_low + 0.10, volume=100,
-        )
     for index in (-3, -2):
         candles[index] = Candle(
             timestamp=candles[index].timestamp,
