@@ -22,7 +22,8 @@ permissions:
 
 concurrency:
   group: hamir-super-risky-validation-${{ github.ref }}
-  cancel-in-progress: true
+  # Historical runs must finish; a new code push must not kill the active backtest.
+  cancel-in-progress: false
 
 jobs:
   historical:
@@ -53,9 +54,13 @@ jobs:
       - name: Automatically audit every stop and flag negative-edge setups
         if: always() && hashFiles('reports/super-risky-validation.json') != ''
         run: |
-          python -m hamir_ai.stop_audit \
-            --input reports/super-risky-validation.json \
-            --output reports/super-risky-stop-audit.json
+          if [ -s reports/super-risky-validation.json ] && python -m json.tool reports/super-risky-validation.json >/dev/null 2>&1; then
+            python -m hamir_ai.stop_audit \
+              --input reports/super-risky-validation.json \
+              --output reports/super-risky-stop-audit.json
+          else
+            echo "::warning::Historical backtest report is empty or incomplete; stop audit was safely skipped."
+          fi
       - name: Upload chronological validation and stop-audit reports
         if: always()
         uses: actions/upload-artifact@v4
