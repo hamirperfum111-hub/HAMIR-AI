@@ -1105,6 +1105,39 @@ def evaluate_momentum_breakout_research(
     return None
 
 
+
+def evaluate_adaptive_best_research(
+    candles_15m: list[Candle],
+    candles_30m: list[Candle],
+    candles_1h: list[Candle],
+    *,
+    diagnostics: list[str] | None = None,
+    _prevalidated: bool = False,
+) -> SignalCandidate | None:
+    """Choose one same-direction adaptive candidate for chronological backtests.
+
+    The candidate families are evaluated independently. The multi-engine
+    evaluator already rejects unresolved directional conflicts; this wrapper
+    selects the highest-quality remaining candidate, preferring 15m on an
+    exact score tie so the entry is less stale.
+    """
+    candidates = evaluate_adaptive_candidates_research(
+        candles_15m, candles_30m, candles_1h,
+        diagnostics=diagnostics, _prevalidated=_prevalidated,
+    )
+    if not candidates:
+        return None
+    return max(
+        candidates,
+        key=lambda item: (
+            item.score,
+            item.timeframe == "15m",
+            abs(item.targets[0] - item.entry_reference)
+            / max(abs(item.entry_reference - item.stop), 1e-12),
+        ),
+    )
+
+
 def evaluate_regime_router_research(
     candles_15m: list[Candle],
     candles_30m: list[Candle],
