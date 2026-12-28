@@ -118,3 +118,14 @@ The eight remaining workstreams are tracked in the validation report. Implemente
 Current blockers: latest main scan produced zero primary candidates and zero adaptive candidates across the observed 60-symbol cycle; all three source-controlled engine approvals remain false; gold has no completed independent profitability approval; Super-Risky forward paper results are negative; Telegram post permission remains unproven by an actual successful send; channel outcome replies were zero in the last inspected cycle. A Super-Risky historical rerun is in progress (run 52261655396, job 161707155755 at last check). The cancelled SP2L historical run has no report and needs a fresh manual workflow dispatch or new qualifying source push from an authorized workflow runner; no SP2L result is claimed.
 
 Do not promote any engine or publish research-only candidates. Continue with per-engine chronological validation, stop-cause attribution, gold validation, and an approved real-message channel send once an engine independently clears its release criteria.
+
+
+
+
+## Latest operational checkpoint — 28 December 2026
+
+Confirmed: panel deployment succeeded; 378 Python tests and JavaScript syntax validation passed; Cloudflare webhook tests passed; the 20-second scan benchmark passed (crypto 15.568s, gold 1.320s, Super-Risky 6.502s); the market scan completed and synchronized 129 records to D1. No strategy candidate was found in the latest 60-symbol scan; this is not a data/API failure. Main rejection counts and zero-candidate SP2L/Momentum/Structure findings are recorded in the validation report.
+
+Critical channel blocker is now proven rather than assumed: Telegram sendMessage returned “Forbidden: bot is not a member of the channel chat.” The configured bot and channel identities are correct, but the bot is not a channel member. A channel owner/admin must add @Gold_signal_Hai_Bot as an administrator and grant Post Messages. The workflow now checks the administrator list and fails closed unless that permission is verifiable. No trading signal has been fabricated or posted.
+
+SP2L 120-day strategy backtest and Super-Risky historical validation are still queued/running; do not mark either complete until the report artifacts exist and are reviewed. Keep all source-controlled engine approvals closed pending cost-aware out-of-sample and forward-paper evidence.
