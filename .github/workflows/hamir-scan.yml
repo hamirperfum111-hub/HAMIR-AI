@@ -259,7 +259,7 @@ jobs:
                 const reason = String(membershipError?.message || membershipError);
                 if (/member list is inaccessible/i.test(reason)) {
                   // Telegram may deny membership-list inspection for this channel.
-                  // Bot and destination identities are already verified above.
+                  // Bot and destination identities are already verified above. [channel-test]
                   // Let a harmless, explicitly tagged sendMessage probe prove actual
                   // posting rights; never infer permission from inaccessible lists.
                   ready = true;
