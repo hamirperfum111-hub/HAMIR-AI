@@ -1070,3 +1070,52 @@ def test_backtest_symbol_limit_rejects_out_of_range_values(monkeypatch, value):
     monkeypatch.setenv("HAMIR_BACKTEST_SYMBOL_LIMIT", value)
     with pytest.raises(ValueError):
         _backtest_symbol_limit()
+
+
+def test_sp2l_backtest_evaluator_prefers_fresh_15m_when_both_timeframes_agree(monkeypatch):
+    import hamir_ai.backtest as module
+    from hamir_ai.strategy import SignalCandidate
+
+    def fake_sp2l(bars, *, timeframe, _prevalidated=False):
+        price = bars[-1].close
+        return SignalCandidate(
+            side="LONG", score=82, entry_reference=price,
+            stop=price - 1, targets=(price + 2, price + 3, price + 4),
+            setup_type=f"SP2L_{timeframe.upper()}_RESEARCH",
+            reasons=("test",), timeframe=timeframe,
+        )
+
+    monkeypatch.setattr(module, "evaluate_sp2l_research", fake_sp2l)
+    result = module.sp2l_backtest_evaluator(
+        series(count=260, step=900), series(count=260, step=1800),
+        series(count=260, step=3600),
+    )
+    assert result is not None
+    assert result.timeframe == "15m"
+    assert result.setup_type == "SP2L_15M_RESEARCH"
+
+
+def test_sp2l_backtest_evaluator_abstains_on_timeframe_direction_conflict(monkeypatch):
+    import hamir_ai.backtest as module
+    from hamir_ai.strategy import SignalCandidate
+
+    def fake_sp2l(bars, *, timeframe, _prevalidated=False):
+        side = "LONG" if timeframe == "15m" else "SHORT"
+        price = bars[-1].close
+        return SignalCandidate(
+            side=side, score=82, entry_reference=price,
+            stop=price - 1 if side == "LONG" else price + 1,
+            targets=(price + 2, price + 3, price + 4) if side == "LONG"
+                    else (price - 2, price - 3, price - 4),
+            setup_type=f"SP2L_{timeframe.upper()}_RESEARCH",
+            reasons=("test",), timeframe=timeframe,
+        )
+
+    monkeypatch.setattr(module, "evaluate_sp2l_research", fake_sp2l)
+    diagnostics = []
+    result = module.sp2l_backtest_evaluator(
+        series(count=260, step=900), series(count=260, step=1800),
+        series(count=260, step=3600), diagnostics=diagnostics,
+    )
+    assert result is None
+    assert diagnostics == ["SP2L_15M_30M_DIRECTION_CONFLICT"]
