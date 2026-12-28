@@ -176,16 +176,17 @@ def test_mini_app_launch_stays_on_home_unless_resume_is_explicit():
     assert "if(tg?.initDataUnsafe?.start_param==='resume')resumePendingScan();" not in html
 
 
-def test_smart_discovery_is_separate_and_requires_explicit_candidate_confirmation():
+def test_smart_discovery_highlights_selected_coin_on_analysis_page_before_signal():
     from pathlib import Path
 
     html = Path("webapp/index.html").read_text(encoding="utf-8")
     assert 'id="discoveryResult"' in html
-    assert 'id="discoveryResultContent"' in html
     assert "activeResultPageId=action==='discover'?'discoveryResult'" in html
-    assert "function confirmSmartCandidate(symbol)" in html
-    assert "تأیید این ارز و رفتن به تحلیل کامل" in html
-    assert "سیگنال ورود نیست؛ هیچ سفارش یا سیگنالی در این مرحله صادر نمی‌شود." in html
+    assert "openPage(action==='discover'?'analysis':activeResultPageId)" in html
+    assert "selected.clear();selected.add(base);renderCoins();" in html
+    assert 'id="smartCandidateChart"' in html
+    assert "صدور سیگنال برای " in html
+    assert "این رتبه‌بندی به‌تنهایی سیگنال ورود نیست." in html
 
 
 def test_chart_loader_surfaces_auth_and_market_data_errors():
