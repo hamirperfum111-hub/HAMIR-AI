@@ -468,7 +468,35 @@ async function publishScanSignal(index){
 function selectCandidate(symbol){const base=String(symbol).replace(/USDT$/,'');selected.clear();selected.add(base);renderCoins();openPage('analysis');toast('نماد '+symbol+' انتخاب شد؛ برای تحلیل کامل دکمه «صدور سیگنال / شروع تحلیل» را بزن.')}
 function reanalyzeCandidate(symbol){selectCandidate(symbol)}
 function requestScan(){const symbols=[...selected];if(symbols.length===0){toast('ابتدا حداقل یک نماد را انتخاب کن.');return}sendAction('scan',{symbols:symbols.map(s=>s+'USDT')});}
-function requestSmartScan(){sendAction('discover',{mode:'smart',symbols:[]});}
+async function requestSmartScan(){
+ const button=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('انتخاب هوشمند بهترین فرصت‌ها'));
+ if(button){button.disabled=true;button.textContent='در حال رتبه‌بندی سریع بازار...'}
+ try{
+  const initData=await getTelegramInitData();
+  if(!initData)throw new Error('پنل را از داخل ربات تلگرام باز کن.');
+  const response=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/discover',{
+   method:'POST',headers:{Authorization:'tma '+initData,'Content-Type':'application/json'},
+   body:'{}',cache:'no-store',signal:AbortSignal.timeout(5500)
+  });
+  const data=await response.json();
+  if(!response.ok||!data.ok||!data.candidate)throw new Error(data.detail||data.error||'کشف سریع ناموفق بود.');
+  const top=data.candidate,base=String(top.symbol).replace(/USDT$/,'');
+  selected.clear();selected.add(base);renderCoins();openPage('analysis');
+  const home=document.getElementById('analysisLatest');
+  if(home){
+   home.innerHTML='<div class="listrow"><b>✦ انتخاب هوشمند تکمیل شد</b><span class="gold">نماد منتخب</span></div><div class="notice glass"><b>'+escapeHtml(top.symbol)+'</b> · '+escapeHtml(top.direction)+'<br>امتیاز اولویت '+fa(top.score)+'/۱۰۰ · پوشش داده '+escapeHtml(top.coverage)+'<br>کادر رنگی دور نماد در فهرست بالا فعال شد. رتبه‌بندی به‌تنهایی سیگنال ورود نیست.</div><div class="signal-chart" id="smartCandidateChart">در حال دریافت نمودار واقعی '+escapeHtml(top.symbol)+'...</div><button class="btn full" onclick="requestScan()">⚡ صدور سیگنال برای '+escapeHtml(top.symbol)+'</button>';
+   loadCandidateCandles(top.symbol,'smartCandidateChart','15');
+  }
+  toast('نماد '+top.symbol+' انتخاب شد؛ اکنون صدور سیگنال را بزن.');
+ }catch(error){
+  if(String(error?.message||'').includes('smart_discovery_failed')||String(error?.message||'').includes('timeout')){
+   toast('کشف سریع در مهلت مقرر کامل نشد؛ مسیر کامل رتبه‌بندی اجرا می‌شود.');
+   sendAction('discover',{mode:'smart',symbols:[]});
+  }else{
+   toast(error.message||'کشف هوشمند انجام نشد.');
+  }
+ }finally{if(button){button.disabled=false;button.textContent='✦ انتخاب هوشمند بهترین فرصت‌ها'}}
+}
 function requestGoldScan(){sendAction('gold_scan');}
 function requestRiskSignal(){sendAction('super_risky_scan');}
 async function requestRiskScan(){openPage('risky');await loadPanelData();renderRiskHistory();toast('تاریخچه و گزارش سوپرریسکی به‌روزرسانی شد.');}
