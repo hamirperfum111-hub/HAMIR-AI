@@ -1238,7 +1238,8 @@ async def _webapp_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         try:
             smart_scan = payload.get("mode") == "smart"
             _, summary = await _scan_market(
-                symbols, smart=smart_scan, engine="crypto" if smart_scan else None
+                symbols, smart=smart_scan, engine="crypto" if smart_scan else None,
+                include_unapproved=True,
             )
             await message.reply_text(summary[:4000])
         except Exception:
