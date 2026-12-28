@@ -105,3 +105,21 @@ Latest inspected market-scan workflow: run 52286491263 (run #1401), completed su
 - Paper monitor published zero channel outcome replies and zero live-trade advice replies in this cycle. The Worker/D1 panel sync succeeded and synchronized 128 records.
 
 Release decision remains NOT APPROVED. Keep all public trading-signal engine gates closed until actual channel posting permission is proven, independent cost-aware chronological validation completes, and forward-paper evidence supports promotion. No exchange execution is enabled.
+
+
+
+
+## 28 December 2026 — eight-item audit and no-signal/channel root cause
+
+1. **Independent Sweep-Reclaim, Momentum Breakout and SP2L selection:** these remain research/paper families, not approved live alternatives. The private panel scan path was changed to optionally return clearly labelled PAPER ONLY candidates; channel and scheduled scans keep the default fail-closed behavior.
+2. **Historical/OOS and forward paper validation:** the prior SP2L historical workflow run was cancelled before a report was produced. Super-Risky validation run 52261655396 was cancelled while its long backtest was running; the stop-audit then failed because it attempted to parse an empty report. The job was re-queued as a new attempt (job 161707155755), currently in progress at the latest check. The Super-Risky workflow was corrected to preserve active historical runs and skip stop-audit safely when JSON is empty or incomplete.
+3. **Independent gold validation:** not yet passed. Gold remains separately gated; the latest scan had no qualifying gold news item and no public gold signal.
+4. **Super-Risky after costs/slippage:** current forward paper ledger is negative (64 closed: 14 TP, 50 SL; mean net -0.3182%). No live release. Historical run must finish and its stop audit must be inspected.
+5. **Per-engine release gates:** all source-controlled engine approvals remain false. This is the immediate reason no engine can publish an approved trading signal. Runtime secrets alone cannot override source approval.
+6. **Magic Cat dependency on sweep + FVG:** the current primary evaluator still requires sweep, displacement, FVG retest and post-sweep BOS. SP2L and other candidates are not yet validated replacements. No thresholds were loosened just to inflate signal count.
+7. **Publisher configuration and channel permission:** fixed the in-process publisher helper so Super-Risky is included in its master enablement check. The destination identity was verified previously, but Telegram's member-list response was inaccessible; actual post permission is still not proven by a successful real message. The publisher must remain gated until strategy approval and a successful send receipt.
+8. **TP/SL and result tracking:** paper ledger/D1 synchronization previously succeeded with 128 records. Last inspected cycle sent zero channel outcome replies and zero trade-advice replies. The end-to-end live channel result path is therefore not verified.
+
+**No-signal diagnosis:** there are two separate blockers, not one. First, the production Magic Cat evaluator is structurally narrow (sweep → displacement → FVG reclaim → BOS) and the latest 60-symbol scan found zero valid candidates. Second, even a candidate is hidden from the normal signal list unless its engine passes the source-controlled release gate. The private panel path now distinguishes and can show PAPER ONLY candidates without turning them into actionable or public signals. A research candidate count of zero remains a genuine no-setup result, not a reason to bypass risk controls.
+
+**Channel diagnosis:** channel publishing is not simply failing because of a wrong chat ID. The bot and channel identities were previously verified, but source release approvals are false and no approved signal was sent; therefore Telegram's actual send permission has not been proven. Do not send fabricated trading signals as permission tests.
