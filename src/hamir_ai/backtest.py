@@ -18,7 +18,7 @@ from dataclasses import asdict, dataclass, field
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.exchange.models import Candle
-from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_hsltc_sweep_window_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, evaluate_modular_research, evaluate_regime_router_research, _directional_bias, _valid_series
+from hamir_ai.strategy import evaluate_hsltc, evaluate_hsltc_relaxed_research, evaluate_hsltc_sweep_window_research, evaluate_5m_impulse_research, evaluate_structure_pullback_research, evaluate_range_edge_rejection_research, evaluate_modular_research, evaluate_regime_router_research, evaluate_adaptive_best_research, _directional_bias, _valid_series
 from hamir_ai.strategy_research import (
     evaluate_sweep_lookback_12, evaluate_sweep_max_age_14,
     evaluate_displacement_065, evaluate_fvg_reclaim_040,
@@ -1760,6 +1760,7 @@ async def run_live_historical_backtest() -> dict:
     }
     research_modular_trend_trades: list[Trade] = []
     research_regime_router_trades: list[Trade] = []
+    research_adaptive_multiengine_trades: list[Trade] = []
     relaxed_hsltc_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     range_rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
     rejection_diagnostics_by_symbol: dict[str, dict[str, int]] = {}
@@ -1863,6 +1864,10 @@ async def run_live_historical_backtest() -> dict:
         research_regime_router_trades.extend(simulate_symbol(
             symbol, histories["15"], histories["30"], histories["60"],
             strategy_evaluator=evaluate_regime_router_research,
+        ))
+        research_adaptive_multiengine_trades.extend(simulate_symbol(
+            symbol, histories["15"], histories["30"], histories["60"],
+            strategy_evaluator=evaluate_adaptive_best_research,
         ))
         research_structure_trades.extend(simulate_structure_pullback_research(
             symbol, histories["15"], histories["30"], histories["60"]
@@ -2042,6 +2047,23 @@ async def run_live_historical_backtest() -> dict:
             "routing": "TREND -> EMA20 pullback/reclaim; RANGE -> range-edge rejection; TRANSITION -> abstain",
             "metrics": metrics(research_regime_router_trades),
             "trades": [asdict(t) for t in research_regime_router_trades],
+        },
+        "research_adaptive_multiengine": {
+            "enabled": True,
+            "status": "research_only_not_used_for_live_signals",
+            "method": (
+                "Independent Sweep-Reclaim, Momentum Breakout, SP2L, and Structure Break-Retest "
+                "candidate families; unresolved directional conflicts abstain; highest score wins "
+                "with 15m preferred on exact ties. Next-bar entry, adverse slippage, fee, stop-first "
+                "same-bar handling, and the same 1.2 net-RR floor as the baseline."
+            ),
+            "max_holding_bars": 4,
+            "fee_bps_per_side": 6,
+            "slippage_bps_per_side": 3,
+            "metrics": metrics(research_adaptive_multiengine_trades),
+            "by_setup_type": _group_metrics(research_adaptive_multiengine_trades, "setup_type"),
+            "chronological_stability": _chronological_segments(research_adaptive_multiengine_trades),
+            "trades": [asdict(t) for t in research_adaptive_multiengine_trades],
         },
         "research_structure_pullback": {
             "enabled": True,

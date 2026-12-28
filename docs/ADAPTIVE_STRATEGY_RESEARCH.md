@@ -193,3 +193,8 @@ This confirms the immediate bottleneck is setup-family coverage, not an exchange
 A second avoidable rejection was found in the crypto target path: the production evaluator forced all three structural targets into narrow fixed price-distance bands (0.4-0.7%, 0.6-0.8%, 0.8-1.5%) and the live validator repeated the same veto after the executable quote refresh. This could reject a structurally valid setup or move target levels away from actual liquidity. The new implementation preserves the three structure-derived targets and applies direction/order plus net-RR checks instead. This does not lower stop, data-quality, freshness, or execution-cost protections.
 
 The target-distance correction is covered by unit tests. It does not promote research-only engines or open the source-controlled live release gate. The production publisher remains intentionally locked until an engine-specific, cost-aware validation report is reviewed.
+
+
+## Chronological multi-engine validation
+
+The historical backtest now evaluates the same independent candidate families as the adaptive shadow router (Sweep-Reclaim, Momentum Breakout, SP2L, and Structure Break-Retest). At each 15m decision point it uses only fully closed 15m/30m/1h candles, rejects unresolved direction conflicts, selects the highest-score remaining candidate (preferring 15m on exact ties), and simulates next-bar entry with adverse slippage, fees, the executable-entry drift check, net-RR floor, and stop-first same-bar handling. Results are reported separately by setup type and chronological segment. This remains research-only; no candidate family is promoted merely because it increases trade count.
