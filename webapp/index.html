@@ -479,19 +479,26 @@ function renderCalendar(){
  const dates=[];for(let d=new Date(first);sameMonth(d);d.setUTCDate(d.getUTCDate()+1))dates.push(new Date(d));
  const offset=(first.getUTCDay()+1)%7,names=['ش','ی','د','س','چ','پ','ج'];
  const monthLabel=new Intl.DateTimeFormat('fa-IR-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric',month:'long'}).format(new Date(now.getTime()+12*3600000));
- const title=document.getElementById('calendarMonthLabel');if(title)title.textContent=monthLabel;
+ const title=document.getElementById('calendarMonthLabel');if(title)title.textContent=monthLabel+' · '+fa(today.year);
  el.innerHTML=names.map(n=>'<div class="day head">'+n+'</div>').join('')+Array(offset).fill('<div></div>').join('')+dates.map(d=>{const p=jalaliDateParts(new Date(d.getTime()+12*3600000));return '<button class="day" data-day="'+p.day+'" data-date="'+p.year+'-'+p.month+'-'+p.day+'">'+fa(p.day)+'</button>'}).join('');
  const byDay=new Map();
- panelSignals.filter(s=>s.status!=='OPEN'&&s.exit_time).forEach(s=>{const p=jalaliDateParts(new Date(Number(s.exit_time)*1000));if(p.year===today.year&&p.month===today.month){if(!byDay.has(p.day))byDay.set(p.day,[]);byDay.get(p.day).push(s)}});
+ panelSignals.filter(s=>s.status!=='OPEN'&&s.exit_time!=null&&Number(s.exit_time)>0).forEach(s=>{
+  const rawTime=Number(s.exit_time),timestamp=rawTime>1e12?rawTime:rawTime*1000;
+  const p=jalaliDateParts(new Date(timestamp));
+  if(p.year===today.year&&p.month===today.month){if(!byDay.has(p.day))byDay.set(p.day,[]);byDay.get(p.day).push(s)}
+ });
  el.querySelectorAll('[data-day]').forEach(b=>{
   const day=Number(b.dataset.day),items=byDay.get(day)||[],pnl=items.reduce((sum,s)=>sum+(Number(s.net_return_pct)||0),0);
+  const tp=items.filter(s=>s.status==='TP').length,sl=items.filter(s=>s.status==='SL').length;
   if(day===today.day)b.classList.add('today');
-  if(items.length){b.classList.add(pnl>=0?'win':'loss');b.innerHTML=fa(day)+'<small>'+((pnl>0?'+':'')+pnl.toFixed(2))+'%</small>'}
-  else b.innerHTML=fa(day)+'<small>—</small>';
-  b.addEventListener('click',()=>{const tp=items.filter(s=>s.status==='TP').length,sl=items.filter(s=>s.status==='SL').length;document.getElementById('dayDetail').textContent=items.length?('روز '+fa(day)+': '+fa(items.length)+' معامله بسته‌شده · TP '+fa(tp)+' · SL '+fa(sl)+' · بازده خالص '+(pnl>0?'+':'')+pnl.toFixed(3)+'%'):'در این روز معامله بسته‌شده‌ای ثبت نشده است.'})
+  if(items.length){
+   b.classList.add(pnl>0?'win':pnl<0?'loss':'');
+   b.innerHTML=fa(day)+'<small>'+(pnl>0?'+':'')+pnl.toFixed(2)+'%</small><small>'+fa(items.length)+' معامله</small>';
+   b.title='سود/زیان '+(pnl>0?'+':'')+pnl.toFixed(3)+'٪ · TP '+tp+' · SL '+sl;
+  }else{b.innerHTML=fa(day)+'<small>—</small>';b.title='بدون معامله بسته‌شده'}
+  b.addEventListener('click',()=>{const detail=document.getElementById('dayDetail');if(detail)detail.textContent=items.length?('تاریخ '+b.dataset.date+' · '+fa(items.length)+' معامله بسته‌شده · TP '+fa(tp)+' · SL '+fa(sl)+' · بازده خالص '+(pnl>0?'+':'')+pnl.toFixed(3)+'%'):'در این روز معامله بسته‌شده‌ای ثبت نشده است.'})
  });
 }
-
 function strategyLabel(setup,symbol){const value=String(setup||'').toUpperCase(),asset=String(symbol||'').toUpperCase();if(asset==='XAUUSDT'||asset==='PAXGUSDT'||value.startsWith('GOLD_'))return 'طلا';if(value.includes('SP2L'))return 'SP2L';if(value.startsWith('M5_')||value.includes('SUPER_RISKY'))return 'سوپرریسکی';return 'کت جادویی'}
 function stopReasonFa(code){return ({STOP_GAP:'گپ قیمت',SAME_BAR_AMBIGUITY:'برخورد مبهم استاپ و تارگت',IMMEDIATE_ADVERSE_INVALIDATION:'ابطال فوری پس از ورود',FAVORABLE_THEN_REVERSAL:'حرکت مطلوب و سپس برگشت',NO_FOLLOW_THROUGH:'نبود ادامه حرکت'})[code]||'نامشخص'}
 function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
@@ -540,7 +547,7 @@ function showSignalDetail(index){
  const pnl=signal.net_return_pct==null?'در جریان':(Number(signal.net_return_pct)>0?'+':'')+Number(signal.net_return_pct).toFixed(3)+'%';
  const el=document.getElementById('signalDetailContent');
  const adviceHtml=renderTradeAdvice(signal);
- el.innerHTML='<div class="history-card-head"><div><strong>'+escapeHtml(signal.symbol)+'</strong><span class="side-tag">'+escapeHtml(signal.side)+'</span></div><b>'+label+'</b></div><div class="history-meta">'+new Date(Number(signal.signal_time)*1000).toLocaleString('fa-IR')+' · '+escapeHtml(signal.timeframe||'15m')+' · '+escapeHtml(signal.setup_type||'—')+'</div><div class="signal-chart" id="signalCandleChart">در حال دریافت نمودار کندلی واقعی...</div><div class="levels"><div class="level"><span>ورود</span><b class="gold">'+Number(signal.entry).toPrecision(9)+'</b></div><div class="level"><span>حد ضرر</span><b class="red">'+Number(signal.stop).toPrecision(9)+'</b></div><div class="level"><span>تارگت ۱ · '+targetPct(signal.tp1)+'</span><b class="green">'+Number(signal.tp1).toPrecision(9)+'</b></div><div class="level"><span>تارگت ۲ · '+targetPct(signal.tp2)+'</span><b class="green">'+Number(signal.tp2).toPrecision(9)+'</b></div><div class="level"><span>تارگت ۳ · '+targetPct(signal.tp3)+'</span><b class="green">'+Number(signal.tp3).toPrecision(9)+'</b></div><div class="level"><span>بازده خالص</span><b>'+pnl+'</b></div></div><div class="notice glass">مرحله ثبت‌شده: '+(signal.target_stage||0)+' از ۳ · زمان لمس آخرین تارگت: '+(signal.target_stage_time?new Date(Number(signal.target_stage_time)*1000).toLocaleString('fa-IR'):'هنوز تارگتی لمس نشده')+(Number(signal.target_stage)>0&&Number(signal.target_stage)<3?' · مهلت تارگت بعدی تا: '+new Date((Number(signal.target_stage_time)+7200)*1000).toLocaleString('fa-IR'):'')+' · وضعیت خروج: '+(signal.exit_time?new Date(Number(signal.exit_time)*1000).toLocaleString('fa-IR'):'باز و در حال رصد')+'</div>'+adviceHtml;
+ el.innerHTML='<div class="history-card-head"><div><strong>'+escapeHtml(signal.symbol)+'</strong><span class="side-tag">'+escapeHtml(signal.side)+'</span></div><b>'+label+'</b></div><div class="history-meta">'+new Date(Number(signal.signal_time)*1000).toLocaleString('fa-IR')+' · '+escapeHtml(signal.timeframe||'15m')+' · '+'استراتژی: '+escapeHtml(strategyLabel(signal.setup_type,signal.symbol))+' · '+escapeHtml(signal.setup_type||'—')+'</div><div class="signal-chart" id="signalCandleChart">در حال دریافت نمودار کندلی واقعی...</div><div class="levels"><div class="level"><span>ورود</span><b class="gold">'+Number(signal.entry).toPrecision(9)+'</b></div><div class="level"><span>حد ضرر</span><b class="red">'+Number(signal.stop).toPrecision(9)+'</b></div><div class="level"><span>تارگت ۱ · '+targetPct(signal.tp1)+'</span><b class="green">'+Number(signal.tp1).toPrecision(9)+'</b></div><div class="level"><span>تارگت ۲ · '+targetPct(signal.tp2)+'</span><b class="green">'+Number(signal.tp2).toPrecision(9)+'</b></div><div class="level"><span>تارگت ۳ · '+targetPct(signal.tp3)+'</span><b class="green">'+Number(signal.tp3).toPrecision(9)+'</b></div><div class="level"><span>بازده خالص</span><b>'+pnl+'</b></div></div><div class="notice glass">مرحله ثبت‌شده: '+(signal.target_stage||0)+' از ۳ · زمان لمس آخرین تارگت: '+(signal.target_stage_time?new Date(Number(signal.target_stage_time)*1000).toLocaleString('fa-IR'):'هنوز تارگتی لمس نشده')+(Number(signal.target_stage)>0&&Number(signal.target_stage)<3?' · مهلت تارگت بعدی تا: '+new Date((Number(signal.target_stage_time)+7200)*1000).toLocaleString('fa-IR'):'')+' · وضعیت خروج: '+(signal.exit_time?new Date(Number(signal.exit_time)*1000).toLocaleString('fa-IR'):'باز و در حال رصد')+'</div>'+adviceHtml;
  openPage('signalDetail');loadSignalCandles(signal);
 }
 function renderHistory(){
