@@ -54,7 +54,7 @@ def test_report_audits_each_stop_but_never_auto_changes_strategy():
         "IMMEDIATE_ADVERSE_INVALIDATION": 1,
         "FAVORABLE_THEN_REVERSAL": 1,
     }
-    assert "No strategy or stop parameter is changed automatically" in audit["policy"]
+    assert "No single stop causes a parameter rewrite" in audit["policy"]
 
 
 
@@ -106,3 +106,35 @@ def test_report_audits_research_stops_and_keeps_source_labels():
     assert {case["source"] for case in audit["cases"]} == {
         "production", "research_5m", "research_structure_pullback"
     }
+
+
+def test_super_risky_stops_are_not_omitted_and_negative_setup_is_held_out():
+    report = {
+        "generated_at_utc": "2026-12-28T00:00:00Z",
+        "trades": [],
+        "super_risky_5m": {
+            "trades": [
+                {
+                    **stop("UNIUSDT", risk=0.62, mae=0.88, mfe=0.10, bars=2),
+                    "setup_type": "M5_EMA200_SWEEP_RECLAIM",
+                    "timeframe": "5m",
+                    "tp1_net_return_pct": -1.1,
+                }
+                for _ in range(40)
+            ]
+        },
+    }
+    audit = build_stop_audit(report)
+    assert audit["stops"] == 40
+    assert audit["stops_by_source"]["super_risky_5m"] == 40
+    assert audit["stop_reason_counts"]["PLAIN_STOP_TOUCH"] == 40
+    action = audit["strategy_health_actions"][0]
+    assert action["trades"] == 40
+    assert action["automatic_release_action"] == "HOLD_OUT_OF_LIVE_RELEASE_NEGATIVE_EXPECTANCY"
+
+
+def test_two_bar_stop_without_progress_has_specific_entry_quality_classification():
+    trade = stop("UNIUSDT", risk=0.62, mae=0.88, mfe=0.10, bars=2)
+    result = classify_stop(trade)
+    assert result["category"] == "EARLY_ENTRY_NO_FOLLOW_THROUGH"
+    assert result["stop_reason"] == "PLAIN_STOP_TOUCH"
