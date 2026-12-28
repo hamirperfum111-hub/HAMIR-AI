@@ -1377,6 +1377,19 @@ async def _scan_super_risky_market_with_http_client(
     return signals, summary
 
 
+def _strategy_display_name(setup: str, symbol: str) -> str:
+    """Return a short user-facing engine label without exposing research internals."""
+    normalized = str(setup or "").upper()
+    asset = str(symbol or "").upper()
+    if asset in {"XAUUSDT", "PAXGUSDT"} or normalized.startswith("GOLD_"):
+        return "طلا"
+    if "SP2L" in normalized:
+        return "SP2L"
+    if normalized.startswith("M5_") or "SUPER_RISKY" in normalized:
+        return "سوپرریسکی"
+    return "کت جادویی"
+
+
 def _format_channel_signal(signal: str) -> str:
     lines = signal.splitlines()
     first = lines[0].split("|", 1) if lines else ["UNKNOWN", "UNKNOWN"]
@@ -1387,7 +1400,13 @@ def _format_channel_signal(signal: str) -> str:
         if ":" in line:
             key, value = line.split(":", 1)
             values[key.strip()] = value.strip()
+    strategy_name = _strategy_display_name(values.get("Setup", ""), symbol)
     if symbol not in {"XAUUSDT", "PAXGUSDT"}:
+        strategy_line = f"Strategy: {strategy_name}\\n"
+        if "Setup:" in signal:
+            signal = signal.replace("Setup:", strategy_line + "Setup:", 1)
+        else:
+            signal = signal + "\\n" + strategy_line.rstrip()
         return "🎯 Hamir Sniper | سیگنال ارز دیجیتال\n\n" + signal
     instrument = "انس طلا (XAUUSDT)" if symbol == "XAUUSDT" else "طلای پشتوانه‌دار PAXG (PAXGUSDT)"
     direction = "خرید (LONG)" if side == "LONG" else "فروش (SHORT)"
@@ -1396,7 +1415,7 @@ def _format_channel_signal(signal: str) -> str:
         "━━━━━━━━━━━━━━━━━━\n"
         f"🥇 نماد: {instrument}\n"
         f"📍 جهت: {direction}\n"
-        f"⏱ ستاپ و تایم‌فریم: {values.get('Setup', 'نامشخص')}\n"
+        f"⏱ استراتژی: {strategy_name} · ستاپ: {values.get('Setup', 'نامشخص')}\n"
         f"🌍 سشن بازار (تهران): {values.get('Gold session (Tehran)', 'نامشخص')}\n"
         f"🧭 ارزیابی خبر: {values.get('Gold macro', 'تقویم خبری تأییدشده در دسترس نیست')}\n"
         "━━━━━━━━━━━━━━━━━━\n"
