@@ -147,6 +147,129 @@ def evaluate_gold_30m(
     )
 
 
+
+def evaluate_gold_breakout_retest_research(
+    candles_15m: list[Candle], candles_30m: list[Candle],
+    *, diagnostics: list[str] | None = None,
+) -> SignalCandidate | None:
+    """Independent gold breakout-and-retest detector; never requires a sweep or FVG.
+
+    It is research-only until the gold-specific chronological validation gate
+    is passed. ATR is used only to normalize breakout clearance and stop width.
+    """
+    def reject(reason: str) -> None:
+        if diagnostics is not None:
+            diagnostics.append(f"GOLD_BREAKOUT_RETEST_{reason}")
+
+    candidates: list[SignalCandidate] = []
+    for candles, timeframe, interval in (
+        (candles_15m, "15m", 900), (candles_30m, "30m", 1800),
+    ):
+        if len(candles) < 100:
+            reject(f"{timeframe.upper()}_INSUFFICIENT_HISTORY")
+            continue
+        if not _valid(candles, interval, 100):
+            reject(f"{timeframe.upper()}_INVALID_CANDLES")
+            continue
+        base = candles[-23:-3]
+        breakout = candles[-3]
+        retest = candles[-1]
+        if len(base) != 20:
+            reject(f"{timeframe.upper()}_INVALID_RANGE_WINDOW")
+            continue
+        atr_value = atr(candles[-100:], 14)
+        if atr_value <= 0:
+            reject(f"{timeframe.upper()}_ATR_UNAVAILABLE")
+            continue
+        range_high = max(bar.high for bar in base)
+        range_low = min(bar.low for bar in base)
+        breakout_range = breakout.high - breakout.low
+        if breakout_range <= 0:
+            reject(f"{timeframe.upper()}_ZERO_BREAKOUT_RANGE")
+            continue
+        body_ratio = abs(breakout.close - breakout.open) / breakout_range
+        clearance = 0.15 * atr_value
+        pad = max(0.12 * atr_value, retest.close * 0.00025)
+
+        if (
+            breakout.close > range_high + clearance
+            and breakout.close > breakout.open
+            and body_ratio >= 0.55
+            and retest.low <= range_high + 0.20 * atr_value
+            and retest.low >= range_high - 0.50 * atr_value
+            and retest.close > range_high
+            and retest.close > retest.open
+        ):
+            side = "LONG"
+            entry = retest.close
+            stop = min(retest.low, range_high - 0.25 * atr_value) - pad
+        elif (
+            breakout.close < range_low - clearance
+            and breakout.close < breakout.open
+            and body_ratio >= 0.55
+            and retest.high >= range_low - 0.20 * atr_value
+            and retest.high <= range_low + 0.50 * atr_value
+            and retest.close < range_low
+            and retest.close < retest.open
+        ):
+            side = "SHORT"
+            entry = retest.close
+            stop = max(retest.high, range_low + 0.25 * atr_value) + pad
+        else:
+            reject(f"{timeframe.upper()}_NO_VALID_BREAKOUT_RETEST")
+            continue
+
+        risk = entry - stop if side == "LONG" else stop - entry
+        if risk <= 0 or risk >= entry * 0.015:
+            reject(f"{timeframe.upper()}_STRUCTURAL_RISK_INVALID")
+            continue
+        direction = 1.0 if side == "LONG" else -1.0
+        historical_levels = sorted(
+            {
+                float(bar.high if side == "LONG" else bar.low)
+                for bar in candles[-83:-3]
+                if direction * ((bar.high if side == "LONG" else bar.low) - entry) >= 1.2 * risk
+            },
+            reverse=side == "SHORT",
+        )
+        fallback = (
+            (entry + direction * 1.5 * risk, entry + direction * 2.5 * risk, entry + direction * 3.5 * risk)
+        )
+        selected = []
+        for level in historical_levels:
+            if not selected or direction * (level - selected[-1]) >= 0.25 * risk:
+                selected.append(level)
+            if len(selected) == 3:
+                break
+        for level in fallback:
+            if len(selected) == 3:
+                break
+            if not selected or direction * (level - selected[-1]) >= 0.25 * risk:
+                selected.append(level)
+        if len(selected) != 3 or direction * (selected[0] - entry) / risk < 1.2:
+            reject(f"{timeframe.upper()}_STRUCTURAL_TARGETS_INVALID")
+            continue
+        candidates.append(SignalCandidate(
+            side=side,
+            score=82,
+            entry_reference=entry,
+            stop=stop,
+            targets=(selected[0], selected[1], selected[2]),
+            setup_type=f"GOLD_SHADOW_{timeframe.upper()}_BREAKOUT_RETEST_RESEARCH",
+            reasons=(
+                f"gold-only {timeframe} 20-bar range breakout",
+                "breakout candle has directional body and ATR-normalized clearance",
+                "subsequent retest holds the broken range boundary",
+                "stop is beyond the retest structure; targets use next structural levels or R-multiple fallback",
+                "independent of liquidity-sweep and FVG requirements",
+            ),
+            timeframe=timeframe,
+        ))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda candidate: candidate.score)
+
+
 def choose_gold_entry_instruction(
     side: str, bid: float | None, ask: float | None, *,
     market_max_spread_bps: float = 2.0,
