@@ -132,7 +132,9 @@ def _channel_signal_approved(signal: str) -> bool:
 
 def _channel_publishing_enabled() -> bool:
     return settings.telegram_publish_enabled and (
-        _strategy_approved() or _gold_strategy_approved()
+        _strategy_approved()
+        or _gold_strategy_approved()
+        or engine_release_approved("super_risky")
     )
 
 
@@ -380,6 +382,7 @@ def _ranked_backfill_batch(ranked, enriched_symbols: set[str], batch_size: int =
 async def _scan_market(
     selected_symbols: list[str] | None = None, *, smart: bool = False,
     engine: str | None = None, discovery_only: bool = False,
+    include_unapproved: bool = False,
 ) -> tuple[list[str], str]:
     # Reuse TCP/TLS connections for the complete scan; a new AsyncClient per
     # request multiplied handshake latency across the 60-symbol universe.
@@ -387,13 +390,15 @@ async def _scan_market(
     async with httpx.AsyncClient(timeout=8.0, limits=limits) as http_client:
         return await _scan_market_with_http_client(
             selected_symbols, smart=smart, engine=engine,
-            discovery_only=discovery_only, http_client=http_client,
+            discovery_only=discovery_only, include_unapproved=include_unapproved,
+            http_client=http_client,
         )
 
 
 async def _scan_market_with_http_client(
     selected_symbols: list[str] | None = None, *, smart: bool = False,
-    engine: str | None = None, discovery_only: bool = False, http_client,
+    engine: str | None = None, discovery_only: bool = False,
+    include_unapproved: bool = False, http_client,
 ) -> tuple[list[str], str]:
     client = TheTrueTradeClient(
         base_url=settings.t3_api_base_url,
@@ -603,6 +608,7 @@ async def _scan_market_with_http_client(
     gold_shadow_candidates: list[str] = []
 
     async def evaluate(contract):
+        paper_only_text = None
         funnel["symbols_evaluated"] = funnel.get("symbols_evaluated", 0) + 1
         cached_history = history_cache.get(contract.market_symbol)
         if cached_history is None:
@@ -802,6 +808,16 @@ async def _scan_market_with_http_client(
                             funnel["adaptive_shadow_paper_records"] = (
                                 funnel.get("adaptive_shadow_paper_records", 0) + 1
                             )
+                        paper_only_text = (
+                            "🧪 PAPER ONLY — نامزد پژوهشی؛ تأیید انتشار زنده ندارد\n"
+                            "این مورد فقط برای مشاهده و ارزیابی در پنل است و نباید معامله شود.\n\n"
+                            f"{contract.market_symbol} | {adaptive_candidate.side}\n"
+                            f"Entry (order book): {adaptive_entry:.8g}\n"
+                            f"SL: {adaptive_stop:.8g}\n"
+                            f"TP1/2/3: " + " / ".join(f"{p:.8g}" for p in adaptive_targets) + "\n"
+                            f"Setup: {adaptive_candidate.setup_type} | TF: {adaptive_candidate.timeframe}\n"
+                            f"Signal candle: {_signal_candle_label(adaptive_entry_time)}"
+                        )
                     except Exception as exc:
                         reason = f"ADAPTIVE_SHADOW_PAPER_ENTRY_REJECTED:{str(exc)[:120]}"
                         adaptive_shadow_rejections[reason] = adaptive_shadow_rejections.get(reason, 0) + 1
@@ -876,7 +892,7 @@ async def _scan_market_with_http_client(
                         funnel.get("shadow_regime_router_rejections", 0) + 1
                     )
                     _record_rejection_counts(shadow_regime_rejections, shadow_diagnostics)
-            return None
+            return paper_only_text if include_unapproved else None
         funnel["strategy_candidates"] = funnel.get("strategy_candidates", 0) + 1
         # Gold macro direction was applied independently to every timeframe
         # candidate above; a conflicting 15m candidate does not veto a valid 30m one.
@@ -986,7 +1002,15 @@ async def _scan_market_with_http_client(
         )
         # Keep unvalidated candidates in the private paper ledger, but do not
         # expose them as actionable panel results or channel signals.
-        return signal_text if _channel_signal_approved(signal_text) else None
+        if _channel_signal_approved(signal_text):
+            return signal_text
+        if include_unapproved:
+            return (
+                "🧪 PAPER ONLY — نامزد تأییدنشده؛ انتشار زنده قفل است.\n"
+                "این مورد صرفاً برای بررسی در پنل است و توصیه ورود نیست.\n\n"
+                + signal_text
+            )
+        return None
 
     if smart:
         results, smart_batches = await _evaluate_ranked_batches(selected, evaluate, batch_size=15)
