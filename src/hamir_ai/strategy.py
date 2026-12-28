@@ -199,8 +199,27 @@ def _structure_targets(
 # Desired return bands are expressed as underlying market-price movement.
 # At the user's reference leverage of 10x these correspond to 4-7%, 6-8%,
 # and 8-15% gross margin ROI, before fees/funding/slippage.
-MAGIC_CAT_TARGET_BANDS = ((0.004, 0.007), (0.006, 0.008), (0.008, 0.015))
+def _bounded_magic_cat_targets(
+    entry: float, side: str, structural_targets: tuple[float, float, float],
+) -> tuple[float, float, float] | None:
+    """Preserve market-structure targets instead of forcing fixed percentage bands.
 
+    The former narrow percentage clamps could move a target away from the next
+    real liquidity level or reject a valid setup when the three fixed bands
+    could not be ordered. The strategy now uses confirmed swing/liquidity
+    levels (or its explicit R-multiple fallback); executable net-RR is checked
+    separately after the live bid/ask refresh.
+    """
+    if entry <= 0 or side not in {"LONG", "SHORT"} or len(structural_targets) != 3:
+        return None
+    targets = tuple(float(value) for value in structural_targets)
+    if not all(isfinite(value) and value > 0 for value in targets):
+        return None
+    if side == "LONG" and not (entry < targets[0] < targets[1] < targets[2]):
+        return None
+    if side == "SHORT" and not (entry > targets[0] > targets[1] > targets[2]):
+        return None
+    return targets
 
 def _bounded_magic_cat_targets(
     entry: float, side: str, structural_targets: tuple[float, float, float],
