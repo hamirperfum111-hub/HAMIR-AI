@@ -1,5 +1,5 @@
 import pytest
-from hamir_ai.backtest import Trade, closed_asof, metrics, simulate_symbol, _simulate_target, _simulate_target_details, _excursions
+from hamir_ai.backtest import Trade, closed_asof, metrics, simulate_symbol, _simulate_target, _simulate_target_details, _simulate_adaptive_time_exit, _excursions
 from hamir_ai.exchange.models import Candle
 
 
@@ -1154,4 +1154,21 @@ def test_super_risky_break_even_gap_remains_a_loss():
     assert result["outcome"] == "SL"
     assert result["stop_reason"] == "BREAK_EVEN_GAP"
     assert result["exit_price"] == pytest.approx(99.8)
+
+
+def test_super_risky_no_progress_exit_closes_after_completed_adverse_candle():
+    bars = [
+        Candle(timestamp=1_800_000_000, open=100.0, high=100.1, low=99.5, close=99.6, volume=100),
+        Candle(timestamp=1_800_000_300, open=99.6, high=100.2, low=99.3, close=99.5, volume=100),
+        Candle(timestamp=1_800_000_600, open=99.5, high=100.1, low=99.2, close=99.4, volume=100),
+    ]
+    result = _simulate_adaptive_time_exit(
+        bars, 0, "LONG", 100.0, 99.0, 102.0,
+        fee_bps=6, slippage_bps=3, checkpoint_bars=1, max_hold_bars=3,
+        no_progress_r=0.25, adverse_close_r=0.25, required_mfe_r=0.5,
+    )
+    assert result["outcome"] == "EXIT"
+    assert result["reason"] == "NO_FAVORABLE_PROGRESS"
+    assert result["bars_to_exit"] == 1
+    assert result["exit_price"] == pytest.approx(99.6)
 
