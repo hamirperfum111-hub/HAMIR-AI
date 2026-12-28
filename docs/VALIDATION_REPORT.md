@@ -91,3 +91,17 @@ The Replit connector returned requires_active_subscription; app discovery was em
 
 ## Release decision
 NOT approved for public trading-signal publishing. The infrastructure and paper scanner run, but the latest scan found no candidates, prior completed backtests are negative or too small, the expanded top-60 artifact is pending, Telegram channel admin permission is missing, and the gold calendar key is empty. Exchange order execution remains disabled.
+
+
+## Verified addendum — 28 December 2026 (latest inspected main workflow)
+
+Latest inspected market-scan workflow: run 52286491263 (run #1401), completed successfully. Unit tests, Ruff undefined-name check, read-only exchange smoke test, live XRPUSDT probe, paper monitor, D1 panel sync, and artifact upload all completed successfully. The successful infrastructure run is not a strategy release approval.
+
+- Telegram bot identity was verified as @Gold_signal_Hai_Bot (ID 9135366542), and destination identity as @Hamir_Ai_signal (ID -1004323412269). Telegram getChatMember returned “member list is inaccessible”; the workflow fallback allowed the publisher preflight to proceed, but actual channel posting permission remains unproven because no approved trading signal was published. The signal-publishing step was skipped on this push-triggered run. Official gold-news feeds (Federal Reserve, BLS, BEA) returned HTTP 200; zero qualifying gold-relevant notices were found and zero news messages were sent.
+- The latest 60-symbol paper scan completed with zero strategy candidates and zero new paper records. No candle/analysis errors, stale candles, order-book errors, quote refresh failures, or final-entry rejections were reported. The diagnostic summary recorded 58 evaluations each for SP2L 15m and 30m, but zero adaptive valid candidates. This is not a historical performance result for SP2L.
+- The synced paper ledger contained 128 records: 80 closed and 48 open overall; 16 positive and 64 negative closed records, mean net return -0.4424% per trade across the aggregate ledger. This aggregate mixes engines and must not be presented as a single strategy win rate.
+- Super-Risky paper ledger: 64 closed (14 TP, 50 SL), 13 open, mean net return -0.3182%; it remains out of live release. Magic Cat shadow ledger: 14 closed and 35 open, mean net return -0.9804% for the closed shadow records; the sample is not sufficient for promotion. Baseline live ledger: 2 closed (1 TP, 1 SL), mean net return -0.6537%; far too small for an edge claim.
+- SP2L standalone historical-validation PR #133 was merged, but the associated strategy-backtest workflow run #120 (ID 52261655461) was cancelled. No SP2L historical metrics or OOS approval can therefore be claimed from that run. The separate Super-Risky historical-validation run #84 (ID 52261655396) was also cancelled.
+- Paper monitor published zero channel outcome replies and zero live-trade advice replies in this cycle. The Worker/D1 panel sync succeeded and synchronized 128 records.
+
+Release decision remains NOT APPROVED. Keep all public trading-signal engine gates closed until actual channel posting permission is proven, independent cost-aware chronological validation completes, and forward-paper evidence supports promotion. No exchange execution is enabled.
