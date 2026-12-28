@@ -79,6 +79,7 @@ body[data-theme="aurora"] .theme-switch{color:#a6f1e8;border-color:rgba(126,211,
 <input class="search" id="coinSearch" placeholder="جست‌وجوی نماد..." autocomplete="off">
 <div class="section-head"><div class="section">فهرست ارزها</div><div class="muted" id="selectedCount">۰ انتخاب</div></div>
 <div class="coin-grid" id="coinGrid"></div>
+<div class="muted" style="margin-top:12px">نمودار زنده نماد منتخب · ۱۵ دقیقه</div><div class="signal-chart" id="analysisMarketChart">در انتظار دریافت کندل‌های بازار...</div>
 <div class="btn-row"><button class="btn secondary" onclick="clearCoins()">پاک کردن انتخاب</button><button class="btn secondary" onclick="selectAllVisible()">انتخاب موارد نمایش‌داده‌شده</button></div>
 <div class="notice glass">درخواست تحلیل به موتور ارسال می‌شود. انتخاب هوشمند فقط پس از ارزیابی داده زنده موتور می‌تواند نمادهای واجد شرایط را مشخص کند؛ این فهرست به‌صورت تصادفی یا ساختگی رتبه‌بندی نمی‌شود.</div></div>
 <div class="section-head"><div class="section">نتیجه تحلیل</div><div class="muted">پس از پاسخ موتور</div></div>
@@ -98,7 +99,7 @@ body[data-theme="aurora"] .theme-switch{color:#a6f1e8;border-color:rgba(126,211,
 <section class="page" id="gold">
 <div class="section-head"><div class="section">سیگنال طلا</div><button class="chip" onclick="openPage('home')">بازگشت</button></div>
 <div class="hero glass"><div class="eyebrow">GOLD MARKET</div><h2>تحلیل اختصاصی طلا</h2><p>موتور طلا مستقل است: ستاپ ۱۵دقیقه‌ای، حدضرر مبتنی بر نوسان و ساختار، فیلتر خبرهای رسمی آمریکا و برچسب سشن‌ها به وقت تهران.</p></div>
-<div class="panel glass"><div class="listrow"><span>نماد مورد بررسی</span><b>XAU / GOLD</b></div><div class="listrow"><span>موتور مستقل</span><b>۱۵m Sweep / Reclaim</b></div><div class="listrow"><span>فیلتر خبر و سشن</span><b>فعال در مسیر بررسی</b></div><div class="listrow"><span>وضعیت سیگنال زنده</span><b class="gold">قفل تا اعتبارسنجی</b></div><button class="btn full" onclick="requestGoldScan()">اجرای تحلیل اختصاصی طلا</button></div>
+<div class="panel glass"><div class="muted">نمودار زنده طلا · ۱۵ دقیقه</div><div class="signal-chart" id="goldMarketChart">در حال دریافت کندل‌های XAUUSDT...</div><div class="listrow"><span>نماد مورد بررسی</span><b>XAU / GOLD</b></div><div class="listrow"><span>موتور مستقل</span><b>۱۵m Sweep / Reclaim</b></div><div class="listrow"><span>فیلتر خبر و سشن</span><b>فعال در مسیر بررسی</b></div><div class="listrow"><span>وضعیت سیگنال زنده</span><b class="gold">قفل تا اعتبارسنجی</b></div><button class="btn full" onclick="requestGoldScan()">اجرای تحلیل اختصاصی طلا</button></div>
 <div class="notice glass">تا زمان تأیید نماد و دریافت قیمت زنده، هیچ قیمت ورود یا تارگت فرضی نمایش داده نمی‌شود.</div>
 </section>
 
@@ -111,7 +112,7 @@ body[data-theme="aurora"] .theme-switch{color:#a6f1e8;border-color:rgba(126,211,
 <section class="page" id="risky">
 <div class="section-head"><div class="section">سوپر ریسکی</div><div style="display:flex;gap:7px"><button class="chip history-shortcut" onclick="openPage('riskHistory')">◷ تاریخچه شخصی</button><button class="chip" onclick="openPage('home')">بازگشت</button></div></div>
 <div class="hero glass"><div class="eyebrow">HIGH VOLATILITY WATCH</div><h2>فرصت‌های پرریسک</h2><p>موتور مستقل اسکالپ ۵دقیقه‌ای با EMA200، شکار نقدینگی و شکست ساختار کوتاه‌مدت؛ جهت یک‌ساعته مانع قطعی برگشت معتبر نیست. فقط یک تارگت ساختاری و یک استاپ.</p></div>
-<div class="panel glass"><div class="listrow"><span>تایم‌فریم فعلی</span><b>۵m | زمینه ۱۵m در مرحله بعد</b></div><div class="listrow"><span>پارامتر محوری</span><b>EMA200</b></div><div class="listrow"><span>هدف و استاپ</span><b>یک TP ساختاری + یک SL</b></div><div class="listrow"><span>اهرم هدف</span><b>۳۰x تا ۵۰x فقط با حاشیه لیکویید امن</b></div><div class="empty"><div class="emptyico">⚡</div>موتور مستقل ۵ دقیقه‌ای؛ گزارش تحقیق و نتایج آزمایشی فقط در همین بخش نمایش داده می‌شود. هنوز مجوز سیگنال زنده ندارد.</div><div id="riskResearchReport"></div><div class="action-stack"><button class="btn full" onclick="requestRiskSignal()">🚀 صدور سیگنال سوپرریسکی</button><button class="btn secondary full" onclick="requestRiskScan()">به‌روزرسانی گزارش پژوهشی موتور</button></div></div>
+<div class="panel glass"><div class="muted">نمودار زنده بازار · ۵ دقیقه</div><div class="signal-chart" id="riskMarketChart">در حال دریافت کندل‌های بازار...</div><div class="listrow"><span>تایم‌فریم فعلی</span><b>۵m | زمینه ۱۵m در مرحله بعد</b></div><div class="listrow"><span>پارامتر محوری</span><b>EMA200</b></div><div class="listrow"><span>هدف و استاپ</span><b>یک TP ساختاری + یک SL</b></div><div class="listrow"><span>اهرم هدف</span><b>۳۰x تا ۵۰x فقط با حاشیه لیکویید امن</b></div><div class="empty"><div class="emptyico">⚡</div>موتور مستقل ۵ دقیقه‌ای؛ گزارش تحقیق و نتایج آزمایشی فقط در همین بخش نمایش داده می‌شود. هنوز مجوز سیگنال زنده ندارد.</div><div id="riskResearchReport"></div><div class="action-stack"><button class="btn full" onclick="requestRiskSignal()">🚀 صدور سیگنال سوپرریسکی</button><button class="btn secondary full" onclick="requestRiskScan()">به‌روزرسانی گزارش پژوهشی موتور</button></div></div>
 <div class="notice glass"><b>هشدار:</b> این بخش به معنی توصیه به اهرم بالا نیست. اگر نقدشوندگی یا قیمت اجرایی معتبر نباشد، سیگنال رد می‌شود.</div>
 </section>
 
@@ -260,7 +261,7 @@ const assets=[
 const selected=new Set();let filter="all";let historyMode="all";let panelSignals=[];let panelRiskHistory=[];let panelStats={};let panelAdvice=[];let activeSignalId='';
 const fa=n=>new Intl.NumberFormat('fa-IR').format(n);
 function toast(msg){const el=document.getElementById('toast');el.textContent=msg;el.style.display='block';clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>el.style.display='none',2800)}
-function openPage(id){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===id));document.querySelectorAll('[data-nav]').forEach(b=>b.classList.toggle('active',b.dataset.nav===id||(id==='history'&&b.dataset.nav==='reports')));if(id==='riskHistory')renderRiskHistory();window.scrollTo({top:0,behavior:'smooth'})}
+function openPage(id){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===id));document.querySelectorAll('[data-nav]').forEach(b=>b.classList.toggle('active',b.dataset.nav===id||(id==='history'&&b.dataset.nav==='reports')));if(id==='riskHistory')renderRiskHistory();if(id==='analysis')loadCandidateCandles(selected.size?[...selected][0]+'USDT':'BTCUSDT','analysisMarketChart','15');if(id==='gold')loadCandidateCandles('XAUUSDT','goldMarketChart','15');if(id==='risky')loadCandidateCandles('BTCUSDT','riskMarketChart','5');window.scrollTo({top:0,behavior:'smooth'})}
 function renderCoins(){const q=(document.getElementById('coinSearch')?.value||'').trim().toUpperCase();const list=assets.filter(([s,c])=>(filter==='all'||filter===c)&&s.includes(q));document.getElementById('coinGrid').innerHTML=list.map(([s,c])=>'<button class="coin '+(selected.has(s)?'selected':'')+'" data-symbol="'+s+'"><b>'+s+'</b><small>'+({major:'اصلی',alt:'آلت‌کوین',meme:'میم‌کوین',defi:'دیفای'}[c])+'</small></button>').join('');document.getElementById('selectedCount').textContent=fa(selected.size)+' انتخاب';document.querySelectorAll('.coin').forEach(b=>b.addEventListener('click',()=>{const s=b.dataset.symbol;selected.has(s)?selected.delete(s):selected.add(s);renderCoins()}))}
 function clearCoins(){selected.clear();renderCoins()}
 function selectAllVisible(){document.querySelectorAll('.coin').forEach(b=>selected.add(b.dataset.symbol));renderCoins()}
@@ -437,13 +438,13 @@ async function loadSignalCandlesForTarget(signal,targetId){
   if(data.stale||data.gap_count>0){const meta=target.querySelector('.chart-meta');if(meta)meta.insertAdjacentHTML('beforeend','<span class="gold">داده با تأخیر یا دارای فاصله زمانی</span>');}
  }catch(error){target.innerHTML='<div class="empty">نمودار واقعی نمایش داده نشد؛ قیمت‌گذاری بدون چارت معتبر تلقی نمی‌شود.<br>'+escapeHtml(error.message||'خطای نامشخص')+'</div>';}
 }
-async function loadCandidateCandles(symbol,targetId){
+async function loadCandidateCandles(symbol,targetId,resolution='15'){
  const target=document.getElementById(targetId);if(!target)return;
  target.innerHTML='<div class="empty">در حال دریافت کندل‌های واقعی '+escapeHtml(symbol)+'...</div>';
  try{
   const initData=await getTelegramInitData();
   if(!initData)throw new Error('اطلاعات امن تلگرام دریافت نشد؛ پنل را از ربات باز کن.');
-  const response=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/candles?symbol='+encodeURIComponent(symbol)+'&resolution=15&countback=80',{headers:{Authorization:'tma '+initData},cache:'no-store',signal:AbortSignal.timeout(12000)});
+  const response=await fetch('https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/candles?symbol='+encodeURIComponent(symbol)+'&resolution='+encodeURIComponent(resolution)+'&countback=80',{headers:{Authorization:'tma '+initData},cache:'no-store',signal:AbortSignal.timeout(12000)});
   const data=await response.json();
   if(!response.ok||!data.ok)throw new Error(data.detail||data.error||'دریافت کندل ناموفق بود.');
   if(!Array.isArray(data.candles)||data.candles.length<5)throw new Error('کندل کافی برای رسم نمودار دریافت نشد.');
