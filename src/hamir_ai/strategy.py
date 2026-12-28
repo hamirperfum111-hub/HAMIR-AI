@@ -196,9 +196,6 @@ def _structure_targets(
 
 
 
-# Desired return bands are expressed as underlying market-price movement.
-# At the user's reference leverage of 10x these correspond to 4-7%, 6-8%,
-# and 8-15% gross margin ROI, before fees/funding/slippage.
 def _bounded_magic_cat_targets(
     entry: float, side: str, structural_targets: tuple[float, float, float],
 ) -> tuple[float, float, float] | None:
@@ -220,32 +217,6 @@ def _bounded_magic_cat_targets(
     if side == "SHORT" and not (entry > targets[0] > targets[1] > targets[2]):
         return None
     return targets
-
-def _bounded_magic_cat_targets(
-    entry: float, side: str, structural_targets: tuple[float, float, float],
-) -> tuple[float, float, float] | None:
-    """Clamp adaptive liquidity/R targets into the configured market-move bands."""
-    if entry <= 0 or side not in {"LONG", "SHORT"}:
-        return None
-    direction = 1.0 if side == "LONG" else -1.0
-    chosen: list[float] = []
-    previous_pct = 0.0
-    for (minimum, maximum), structural in zip(MAGIC_CAT_TARGET_BANDS, structural_targets):
-        structural_pct = direction * (float(structural) - entry) / entry
-        # Keep each target as close as possible to the market-structure/R target,
-        # while enforcing the user's minimum/maximum price-move band.
-        target_pct = min(max(structural_pct, minimum), maximum)
-        if chosen and target_pct <= previous_pct:
-            target_pct = previous_pct + 0.0001
-        if target_pct > maximum:
-            return None
-        target = entry * (1.0 + direction * target_pct)
-        if chosen and direction * (target - chosen[-1]) <= 0:
-            return None
-        chosen.append(target)
-        previous_pct = target_pct
-    return (chosen[0], chosen[1], chosen[2])
-
 
 def _momentum_breakout(
     candles: list[Candle], side: str, atr_value: float
@@ -794,7 +765,7 @@ def evaluate_hsltc(
         f"FVG retest/reclaim; displacement threshold={min_displacement_atr:.2f} ATR; reclaim={fvg_reclaim_fraction:.2f}",
         f"{bias_timeframe} directional regime aligned with liquidity sweep setup",
         "stop placed beyond sweep extreme",
-        "targets adapt to confirmed liquidity inside 0.4-0.7%, 0.6-0.8%, 0.8-1.5% unlevered price-move bands; 1.2R minimum TP1",
+        "targets follow confirmed swing/liquidity levels or explicit R-multiple fallback; 1.2R minimum TP1",
     )
     return SignalCandidate(
         side=side,
@@ -1339,7 +1310,7 @@ def evaluate_sp2l_research(
             "first pullback retraces 15%-65% of impulse body without invalidating its origin",
             "second leg confirms by closing beyond the pullback candle",
             "EMA, sweep and FVG are not prerequisites; stop is beyond pullback structure",
-            "targets obey Magic Cat unlevered target bands and >=1.2R TP1",
+            "targets follow structure-derived levels and >=1.2R TP1",
         ),
         timeframe=timeframe,
     )
