@@ -178,3 +178,18 @@ An engine may move from research to paper-forward only when:
 - no critical look-ahead, data or execution issue remains.
 
 Live Telegram publication remains blocked until independent walk-forward and forward-paper evidence passes the repository's existing release gate. No secret, approval flag, or order-execution permission is changed by this research plan.
+
+
+## 2026-12-28 execution-gate audit
+
+The latest scheduled live scan (run 52247261123) completed successfully against 60 symbols with complete history and no candle, order-book, quote-refresh, or data errors. It found 22 adaptive research candidates and recorded 3 in the isolated paper ledger, while the production HSLTC path produced zero candidates. The dominant baseline rejections were:
+- 30m sweep without qualifying displacement: 37
+- 15m sweep without qualifying displacement: 29
+- 15m no liquidity sweep in lookback: 20
+- 30m no liquidity sweep in lookback: 8
+
+This confirms the immediate bottleneck is setup-family coverage, not an exchange data outage. The baseline requires the full sweep -> displacement -> FVG -> midpoint retest -> BOS chain. The independent structure-break/retest family found candidates where the baseline found none, but it is still under prospective validation.
+
+A second avoidable rejection was found in the crypto target path: the production evaluator forced all three structural targets into narrow fixed price-distance bands (0.4-0.7%, 0.6-0.8%, 0.8-1.5%) and the live validator repeated the same veto after the executable quote refresh. This could reject a structurally valid setup or move target levels away from actual liquidity. The new implementation preserves the three structure-derived targets and applies direction/order plus net-RR checks instead. This does not lower stop, data-quality, freshness, or execution-cost protections.
+
+The target-distance correction is covered by unit tests. It does not promote research-only engines or open the source-controlled live release gate. The production publisher remains intentionally locked until an engine-specific, cost-aware validation report is reviewed.
