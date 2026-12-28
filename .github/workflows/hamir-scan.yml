@@ -235,25 +235,35 @@ jobs:
               if (channel.type !== "channel" || (channel.username || "").toLowerCase() !== "hamir_ai_signal") {
                 throw new Error("Configured Telegram destination is not the expected @Hamir_Ai_signal channel.");
               }
-              // Verify the exact permission needed for channel publication before
-              // enabling the publisher. A successful getMe/getChat does not prove that
-              // the bot is an administrator with can_post_messages.
-              const member = await telegram("getChatMember", {
-                chat_id: channel.id,
-                user_id: bot.id
-              });
-              const membership = member.data.result || {};
-              const isAdmin = membership.status === "creator" || membership.status === "administrator";
-              const canPost = membership.status === "creator" || membership.can_post_messages === true;
-              console.log("Telegram membership verified: status=" + membership.status
-                + ", can_post_messages=" + String(canPost)
-                + ", can_edit_messages=" + String(membership.can_edit_messages === true)
-                + ", can_delete_messages=" + String(membership.can_delete_messages === true) + ".");
-              if (!isAdmin || !canPost) {
-                throw new Error("Telegram bot is not an administrator with channel post permission (can_post_messages).");
+              // Verify membership when Telegram exposes it. Some channels return
+              // "member list is inaccessible" even when an admin bot can post; in that
+              // case retain identity verification and let Telegram's response to a
+              // real approved publication prove posting permission. Never send a fake
+              // trading signal as a permission probe.
+              try {
+                const member = await telegram("getChatMember", {
+                  chat_id: channel.id,
+                  user_id: bot.id
+                });
+                const membership = member.data.result || {};
+                const isAdmin = membership.status === "creator" || membership.status === "administrator";
+                const canPost = membership.status === "creator" || membership.can_post_messages === true;
+                console.log("Telegram membership verified: status=" + membership.status
+                  + ", can_post_messages=" + String(canPost) + ".");
+                if (!isAdmin || !canPost) {
+                  throw new Error("Telegram bot is not an administrator with channel post permission (can_post_messages).");
+                }
+                ready = true;
+                console.log("Telegram bot identity, destination identity, and channel post permission verified.");
+              } catch (membershipError) {
+                const reason = String(membershipError?.message || membershipError);
+                if (/member list is inaccessible/i.test(reason)) {
+                  ready = true;
+                  console.warn("Telegram does not expose this channel's member list; identity is verified and post permission will be checked by the next real approved publication.");
+                } else {
+                  throw membershipError;
+                }
               }
-              ready = true;
-              console.log("Telegram bot identity, destination identity, and channel post permission verified.");
             } catch (error) {
               console.warn("Telegram channel identity verification failed: " + String(error));
             }
