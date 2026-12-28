@@ -450,7 +450,13 @@ async def _scan_market_with_http_client(
         if gold.last_price is not None and gold.last_price > 0 and gold.target_volume and gold.target_volume > 0:
             selected_by_symbol.setdefault(gold.market_symbol, gold)
     selected = list(selected_by_symbol.values())
-    semaphore = asyncio.Semaphore(6)
+    # Smart discovery is a shortlist stage, not the full signal scan.
+    if discovery_only:
+        selected = sorted(
+            selected,
+            key=lambda item: (-(item.target_volume or 0.0), item.market_symbol),
+        )[:12]
+    semaphore = asyncio.Semaphore(12 if discovery_only else 6)
     funnel["price_or_volume_missing"] = sum(
         item.last_price is None or item.last_price <= 0 for item in turnover_candidates
     )
@@ -479,9 +485,15 @@ async def _scan_market_with_http_client(
             )
 
     async def fetch_discovery_history(contract):
-        # Fetch 15m, 30m and 1h histories concurrently. The UDF endpoint
-        # caps 15m history below the 440 bars required to derive 220 complete
-        # 30m bars, so use native 30m data rather than a sequential fallback.
+        if discovery_only:
+            # Fast discovery: 20 closed 15m bars and 7 closed 1h bars are
+            # enough for ranking. Full history is fetched only after selection.
+            return await asyncio.gather(
+                fetch_one_history(contract.market_symbol, "15", 15 * 60, 26),
+                asyncio.sleep(0, result=[]),
+                fetch_one_history(contract.market_symbol, "60", 60 * 60, 9),
+                return_exceptions=True,
+            )
         return await asyncio.gather(
             fetch_one_history(contract.market_symbol, "15", 15 * 60, 221),
             fetch_one_history(contract.market_symbol, "30", 30 * 60, 221),
@@ -506,7 +518,10 @@ async def _scan_market_with_http_client(
             continue
         try:
             c15_closed = client.closed_candles(c15_raw, "15", now)
-            min_15m_history = 100 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 220
+            min_15m_history = (
+                20 if discovery_only else
+                100 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 220
+            )
             client.validate_candle_series(c15_closed, "15", minimum=min_15m_history)
         except ValueError as exc:
             discovery_histories[contract.market_symbol] = (None, None)
@@ -520,7 +535,10 @@ async def _scan_market_with_http_client(
         if c60_usable:
             try:
                 c60_closed = client.closed_candles(c60_raw, "60", now)
-                min_1h_context = 3 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 200
+                min_1h_context = (
+                    7 if discovery_only else
+                    3 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 200
+                )
                 client.validate_candle_series(c60_closed, "60", minimum=min_1h_context)
             except ValueError as exc:
                 c60_usable = False
