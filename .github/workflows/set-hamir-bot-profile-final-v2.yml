@@ -1,0 +1,32 @@
+name: Set Hamir Sniper Telegram profile photo
+on:
+  push:
+    branches: [main]
+    paths:
+      - "assets/hamir-sniper-avatar.svg"
+permissions:
+  contents: read
+jobs:
+  set-profile-photo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render square JPG for Telegram
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y imagemagick librsvg2-bin
+          rsvg-convert -w 1024 -h 1024 assets/hamir-sniper-avatar.svg -o /tmp/avatar.png
+          convert /tmp/avatar.png -background '#07101f' -alpha remove -alpha off -quality 90 /tmp/hamir-sniper-avatar.jpg
+          identify /tmp/hamir-sniper-avatar.jpg
+      - name: Set Telegram bot profile photo
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$TELEGRAM_BOT_TOKEN"
+          response="$(curl --silent --show-error \
+            -F 'photo={"type":"static","photo":"attach://avatar"}' \
+            -F 'avatar=@/tmp/hamir-sniper-avatar.jpg;type=image/jpeg' \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setMyProfilePhoto")"
+          printf '%s' "$response" | python -c 'import json,sys; d=json.load(sys.stdin); print("Telegram setMyProfilePhoto: ok=" + str(d.get("ok")) + "; result=" + str(d.get("result")) + "; description=" + str(d.get("description", ""))); assert d.get("ok") is True and d.get("result") is True, d.get("description", "Telegram rejected profile photo")'
