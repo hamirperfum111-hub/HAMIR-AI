@@ -20,6 +20,44 @@ from hamir_ai.telegram_bot import _scan_market, _scan_super_risky_market
 log = logging.getLogger("hamir_ai.paper_monitor")
 
 
+async def refresh_all_open_paper_trades(ledger: PaperLedger) -> int:
+    """Refresh every open paper trade, including symbols outside the current scan universe."""
+    open_trades = ledger.open_trades(limit=1000)
+    if not open_trades:
+        return 0
+    now = int(datetime.now(timezone.utc).timestamp())
+    async with httpx.AsyncClient(timeout=10.0) as http:
+        exchange = TheTrueTradeClient(
+            base_url=settings.t3_api_base_url,
+            api_key=settings.t3_api_key,
+            api_secret=settings.t3_api_secret,
+            http_client=http,
+            timeout=8.0,
+            request_interval=0.08,
+        )
+        groups: dict[tuple[str, str], list[dict]] = {}
+        for trade in open_trades:
+            timeframe = str(trade.get("timeframe") or "15m").lower()
+            if timeframe not in {"15m", "30m"}:
+                continue
+            groups.setdefault((str(trade["symbol"]).upper(), timeframe), []).append(trade)
+        updated = 0
+        for (symbol, timeframe), trades in groups.items():
+            resolution = "30" if timeframe == "30m" else "15"
+            interval = 1800 if resolution == "30" else 900
+            last_processed = min(int(row.get("last_processed_time") or 0) for row in trades)
+            start = max(now - interval * 100, last_processed - interval)
+            try:
+                raw = await exchange.get_candles(symbol, resolution, start, now, 100)
+                closed = exchange.closed_candles(raw, resolution, now)
+                exchange.validate_candle_series(closed, resolution, minimum=2)
+                updated += ledger.process_candles(symbol, closed, timeframe=timeframe)
+            except Exception:
+                log.exception("Could not independently refresh open paper trades for %s %s", symbol, timeframe)
+        log.info("Independently refreshed %s open paper trades across %s symbol/timeframe groups", updated, len(groups))
+        return updated
+
+
 async def publish_open_trade_advice_once() -> int:
     """Refresh active channel trades and reply only when the market state changes materially."""
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -136,6 +174,8 @@ async def run_once() -> dict:
         log.info("Restored %s durable paper records from Cloudflare D1", restored)
     else:
         log.warning("Cloudflare D1 restore skipped: TELEGRAM_WEBHOOK_SECRET is not configured")
+    ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
+    independently_updated = await refresh_all_open_paper_trades(ledger)
     signals, summary = await _scan_market()
     try:
         risky_signals, risky_summary = await _scan_super_risky_market()
@@ -154,11 +194,11 @@ async def run_once() -> dict:
             log.info("Synced %s paper records; published %s outcome replies and %s live advice replies", synced_records, published_outcomes, published_advice)
         except Exception:
             log.exception("Durable panel sync or Telegram channel outcome publishing failed")
-    ledger = PaperLedger(os.getenv("HAMIR_PAPER_DB_PATH", "data/hamir_paper.sqlite3"))
     report = ledger.report()
     report["scan"] = {
         "completed_at_utc": datetime.now(timezone.utc).isoformat(),
         "candidate_signals": len(signals),
+        "independently_refreshed_open_trades": independently_updated,
         "super_risky_paper_candidates": len(risky_signals),
         "summary": summary,
         "super_risky_summary": risky_summary,
