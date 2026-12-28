@@ -267,3 +267,13 @@ def test_super_risky_signal_is_identified_and_keeps_structural_single_target_met
     assert details["tp1"] == details["tp2"] == details["tp3"] == 91000
     message = _format_signal_message(signal)
     assert "سوپرریسکی ۵ دقیقه‌ای" in message
+
+
+def test_crypto_targets_are_structure_based_not_fixed_distance_bands():
+    from hamir_ai.telegram_bot import _crypto_targets_within_bands
+
+    # Valid structural targets may be much nearer/farther than legacy fixed bands.
+    assert _crypto_targets_within_bands(100.0, "LONG", (100.8, 103.5, 108.0))
+    assert _crypto_targets_within_bands(100.0, "SHORT", (99.2, 96.5, 92.0))
+    assert not _crypto_targets_within_bands(100.0, "LONG", (99.8, 101.0, 102.0))
+    assert not _crypto_targets_within_bands(100.0, "LONG", (101.0, 100.9, 102.0))

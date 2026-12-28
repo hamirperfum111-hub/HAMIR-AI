@@ -10,32 +10,24 @@ def make_candles(rows, step=900):
 
 
 
-def test_magic_cat_target_bands_are_unlevered_market_moves_and_ordered():
-    targets = _bounded_magic_cat_targets(
-        100.0, "LONG", (100.005, 100.0065, 100.009),
-    )
-    assert targets is not None
-    moves = tuple((target - 100.0) / 100.0 for target in targets)
-    assert 0.004 - 1e-12 <= moves[0] <= 0.007 + 1e-12
-    assert 0.006 - 1e-12 <= moves[1] <= 0.008 + 1e-12
-    assert 0.008 - 1e-12 <= moves[2] <= 0.015 + 1e-12
-    assert targets[0] < targets[1] < targets[2]
+def test_magic_cat_targets_preserve_structure_without_fixed_percentage_clamps():
+    from hamir_ai.strategy import _bounded_magic_cat_targets
+    structural = (100.9, 103.2, 108.5)
+    assert _bounded_magic_cat_targets(100.0, "LONG", structural) == structural
 
 
-def test_magic_cat_target_bands_are_directional_for_shorts():
-    targets = _bounded_magic_cat_targets(
-        100.0, "SHORT", (99.995, 99.9935, 99.991),
-    )
-    assert targets is not None
-    moves = tuple((100.0 - target) / 100.0 for target in targets)
-    assert 0.004 - 1e-12 <= moves[0] <= 0.007 + 1e-12
-    assert 0.006 - 1e-12 <= moves[1] <= 0.008 + 1e-12
-    assert 0.008 - 1e-12 <= moves[2] <= 0.015 + 1e-12
-    assert targets[0] > targets[1] > targets[2]
+def test_magic_cat_targets_preserve_directional_structure_for_shorts():
+    from hamir_ai.strategy import _bounded_magic_cat_targets
+    structural = (99.1, 96.8, 91.5)
+    assert _bounded_magic_cat_targets(100.0, "SHORT", structural) == structural
 
 
-def test_magic_cat_target_bands_fail_closed_when_ordering_is_impossible():
-    assert _bounded_magic_cat_targets(100.0, "INVALID", (100.7, 100.8, 101.5)) is None
+def test_magic_cat_targets_reject_only_invalid_direction_or_order():
+    from hamir_ai.strategy import _bounded_magic_cat_targets
+    assert _bounded_magic_cat_targets(100.0, "LONG", (99.0, 101.0, 102.0)) is None
+    assert _bounded_magic_cat_targets(100.0, "SHORT", (101.0, 99.0, 98.0)) is None
+    assert _bounded_magic_cat_targets(100.0, "LONG", (101.0, 100.9, 102.0)) is None
+    assert _bounded_magic_cat_targets(100.0, "INVALID", (101.0, 102.0, 103.0)) is None
 
 
 def test_rejects_invalid_target_order():

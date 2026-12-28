@@ -58,10 +58,11 @@ def test_signal_candidate_message_does_not_present_static_score_as_signal_qualit
     assert "Score:" not in message
 
 
-def test_final_crypto_targets_must_remain_inside_user_price_move_bands():
+def test_final_crypto_targets_follow_structure_and_only_require_directional_order():
     from hamir_ai.telegram_bot import _crypto_targets_within_bands
 
-    assert _crypto_targets_within_bands(100.0, "LONG", (100.5, 100.7, 101.2))
-    assert _crypto_targets_within_bands(100.0, "SHORT", (99.5, 99.3, 98.8))
-    assert not _crypto_targets_within_bands(100.0, "LONG", (100.3, 100.7, 101.2))
-    assert not _crypto_targets_within_bands(100.0, "LONG", (100.5, 100.4, 101.2))
+    assert _crypto_targets_within_bands(100.0, "LONG", (100.3, 100.7, 101.2))
+    assert _crypto_targets_within_bands(100.0, "SHORT", (99.7, 99.3, 98.8))
+    assert not _crypto_targets_within_bands(100.0, "LONG", (99.7, 100.7, 101.2))
+    assert not _crypto_targets_within_bands(100.0, "LONG", (100.7, 100.3, 101.2))
+    assert not _crypto_targets_within_bands(100.0, "SHORT", (99.7, 99.8, 98.8))
