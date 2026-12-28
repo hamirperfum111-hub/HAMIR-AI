@@ -154,7 +154,7 @@ def test_gold_scan_has_a_dedicated_result_page_and_recovery_route():
     html = Path("webapp/index.html").read_text(encoding="utf-8")
     assert 'id="goldResult"' in html
     assert 'id="goldResultContent"' in html
-    assert "activeResultPageId=action==='gold_scan'?'goldResult':action==='super_risky_scan'?'risky':'scanResult'" in html
+    assert "activeResultPageId=action==='discover'?'discoveryResult':action==='gold_scan'?'goldResult':action==='super_risky_scan'?'risky':'scanResult'" in html
     assert "pollPanelScan(data.request_id,initData,activeResultPageId)" in html
     assert "localStorage.setItem('hamir-sniper-pending-page',activeResultPageId)" in html
 
@@ -172,5 +172,26 @@ def test_mini_app_launch_stays_on_home_unless_resume_is_explicit():
 
     html = Path("webapp/index.html").read_text(encoding="utf-8")
     assert '<section class="page active" id="home">' in html
-    assert "if(tg?.initDataUnsafe?.start_param==='resume')resumePendingScan();" in html
-    assert "if(tg?.initDataUnsafe?.start_param!=='home')resumePendingScan();" not in html
+    assert "renderCoins();renderCalendar();openPage('home');loadPanelData();" in html
+    assert "if(tg?.initDataUnsafe?.start_param==='resume')resumePendingScan();" not in html
+
+
+def test_smart_discovery_is_separate_and_requires_explicit_candidate_confirmation():
+    from pathlib import Path
+
+    html = Path("webapp/index.html").read_text(encoding="utf-8")
+    assert 'id="discoveryResult"' in html
+    assert 'id="discoveryResultContent"' in html
+    assert "activeResultPageId=action==='discover'?'discoveryResult'" in html
+    assert "function confirmSmartCandidate(symbol)" in html
+    assert "تأیید این ارز و رفتن به تحلیل کامل" in html
+    assert "سیگنال ورود نیست؛ هیچ سفارش یا سیگنالی در این مرحله صادر نمی‌شود." in html
+
+
+def test_chart_loader_surfaces_auth_and_market_data_errors():
+    from pathlib import Path
+
+    html = Path("webapp/index.html").read_text(encoding="utf-8")
+    assert "signal:AbortSignal.timeout(12000)" in html
+    assert "کندل کافی برای رسم نمودار دریافت نشد." in html
+    assert "نمودار واقعی نمایش داده نشد" in html
