@@ -23,7 +23,7 @@ from hamir_ai.strategy_research import (
     evaluate_sweep_lookback_12, evaluate_sweep_max_age_14,
     evaluate_displacement_065, evaluate_fvg_reclaim_040,
 )
-from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m
+from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m, evaluate_gold_breakout_retest_research
 from hamir_ai.super_risky_strategy import evaluate_super_risky_5m
 from hamir_ai.indicators import ema
 from hamir_ai.scanner import ScannerConfig, eligible_contracts, best_executable_quotes
@@ -1800,7 +1800,11 @@ async def run_live_historical_backtest() -> dict:
         # evaluate the gold price-action engine separately and report this limit.
         # Test both execution timeframes; prefer 15m but let 30m act as the
         # independent fallback when no 15m sweep/reclaim is present.
-        return evaluate_gold_15m(c15, c60) or evaluate_gold_30m(c30, c60)
+        return (
+            evaluate_gold_15m(c15, c60)
+            or evaluate_gold_30m(c30, c60)
+            or evaluate_gold_breakout_retest_research(c15, c30)
+        )
 
     loaded_results = await asyncio.gather(
         *(load_symbol_history(contract) for contract in candidates)
