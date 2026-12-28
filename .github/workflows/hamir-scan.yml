@@ -274,6 +274,7 @@ jobs:
             : "Telegram news/signals remain skipped because bot or channel identity could not be verified.");
           NODE
 
+      # [channel-test] Explicitly tagged commits send exactly one non-trading diagnostic message.
       - name: One-time Telegram channel delivery probe (informational only)
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[channel-test]') && steps.channel_posting.outputs.ready == 'true'
         env:
