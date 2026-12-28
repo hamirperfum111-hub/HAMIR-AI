@@ -37,6 +37,38 @@ def _structure_broken(candles, side: str) -> bool:
     return float(last.close) > max(float(bar.high) for bar in recent)
 
 
+
+def _next_liquidity_level(candles, side: str, current_price: float) -> float | None:
+    """Find the nearest confirmed two-sided swing level beyond the live price."""
+    window = candles[-40:]
+    levels = []
+    for index in range(2, len(window) - 2):
+        bar = window[index]
+        if side == "LONG":
+            level = float(bar.high)
+            if (
+                level > current_price
+                and level > float(window[index - 1].high)
+                and level > float(window[index - 2].high)
+                and level > float(window[index + 1].high)
+                and level > float(window[index + 2].high)
+            ):
+                levels.append(level)
+        else:
+            level = float(bar.low)
+            if (
+                level < current_price
+                and level < float(window[index - 1].low)
+                and level < float(window[index - 2].low)
+                and level < float(window[index + 1].low)
+                and level < float(window[index + 2].low)
+            ):
+                levels.append(level)
+    if not levels:
+        return None
+    return min(levels) if side == "LONG" else max(levels)
+
+
 def build_trade_advice(trade: dict, current_price: float, candles) -> TradeAdvice | None:
     """Return only material, price-triggered advice for one open signal."""
     side = str(trade.get("side", "")).upper()
@@ -100,24 +132,31 @@ def build_trade_advice(trade: dict, current_price: float, candles) -> TradeAdvic
         return TradeAdvice(code, "warning", message, f"{code}:{side}")
 
     if stage >= 2 and momentum and progress_r > target_r[2]:
+        next_level = _next_liquidity_level(candles, side, current_price)
+        if next_level is None or direction * (next_level - targets[2]) < 0.25 * risk:
+            return None
         code = "TP3_EXTENSION_REVIEW"
         message = (
-            f"📈 ادامه حرکت {symbol} | تارگت سوم در محدوده بررسی\n"
-            "مومنتوم هنوز هم‌جهت است و قیمت از مرحله دوم عبور کرده؛ "
-            "فقط در صورت وجود نقدینگی بعدی و تأیید کندل، تمدید TP3 را بررسی کن. "
-            "سطوح فعلی خودکار تغییر نمی‌کنند."
+            f"📈 ادامه حرکت {symbol} | پیشنهاد تمدید TP3\\n"
+            f"مومنتوم هنوز هم‌جهت است. نزدیک‌ترین سقف/کف ساختاری بعدی: {next_level:.10g}. "
+            f"پیشنهاد مشروط: تغییر TP3 از {targets[2]:.10g} به {next_level:.10g}، "
+            "فقط پس از تثبیت کندل و تأیید تو. سطح به‌صورت خودکار تغییر نمی‌کند."
         )
-        return TradeAdvice(code, "info", message, f"{code}:{stage}")
+        return TradeAdvice(code, "info", message, f"{code}:{stage}:{next_level:.8g}")
 
     if stage >= 1 and progress_r >= target_r[1] * 0.70 and momentum:
+        next_level = _next_liquidity_level(candles, side, current_price)
+        extension = next_level is not None and direction * (next_level - targets[2]) >= 0.25 * risk
         code = "TP2_SCENARIO_STRENGTHENED"
         message = (
-            f"🧭 مشاوره زنده {symbol}\n"
+            f"🧭 مشاوره زنده {symbol}\\n"
             "قیمت پس از TP1 همچنان در جهت معامله حرکت می‌کند و مومنتوم کوتاه‌مدت هم‌جهت است؛ "
-            "سناریوی رسیدن به TP2 تقویت شده است. برای محافظت از سود، انتقال SL به نقطه ورود را بررسی کن؛ "
-            "این تغییر فقط با تأیید تو انجام می‌شود."
+            "سناریوی رسیدن به TP2 تقویت شده است. "
+            f"برای محافظت از سود، انتقال SL به نقطه ورود {entry:.10g} را بررسی کن. "
+            + (f"سطح نقدینگی بعدی {next_level:.10g} است؛ می‌توان تمدید TP3 از {targets[2]:.10g} به آن را پس از تثبیت کندل بررسی کرد. " if extension else "")
+            + "هیچ سطحی بدون تأیید تو تغییر نمی‌کند."
         )
-        return TradeAdvice(code, "info", message, f"{code}:{stage}:momentum")
+        return TradeAdvice(code, "info", message, f"{code}:{stage}:momentum:{next_level or 0:.8g}")
 
     if stage == 0 and progress_r >= target_r[0] * 0.70 and momentum:
         code = "TP1_NEAR_CONTINUATION"
