@@ -92,7 +92,11 @@ def test_deployed_mini_app_has_real_candlestick_chart_and_refresh():
     assert "['TP3',Number(signal.tp3)" in html
     assert "['TP2',Number(signal.tp2)" in html
     assert "/api/candles?symbol=" in html
-    assert "resolution=15&countback=80" in html
+    assert "resolution='+encodeURIComponent(resolution)+'&countback=80" in html
+    assert "async function loadCandidateCandles(symbol,targetId,resolution='15')" in html
+    assert "id=\"analysisMarketChart\"" in html
+    assert "id=\"goldMarketChart\"" in html
+    assert "id=\"riskMarketChart\"" in html
     assert "},60000);" in html
 
 
