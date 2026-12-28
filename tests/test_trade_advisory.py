@@ -62,3 +62,28 @@ def test_advisory_is_quiet_when_no_material_change_exists():
     }
     flat = bars([(100, 101, 99, 100)] * 7)
     assert build_trade_advice(trade, 100.5, flat) is None
+
+
+def test_advisory_detects_live_tp_touch_before_next_candle_closes():
+    trade = {
+        "symbol": "BTCUSDT", "side": "LONG", "entry": 100,
+        "stop": 98, "tp1": 103, "tp2": 106, "tp3": 110,
+        "target_stage": 0,
+    }
+    flat = bars([(100, 101, 99, 100)] * 7)
+    advice = build_trade_advice(trade, 103.2, flat)
+    assert advice is not None
+    assert advice.code == "TP1_TOUCHED_LIVE"
+    assert "پایش ۱۰ دقیقه‌ای" in advice.text
+
+
+def test_advisory_reports_highest_live_target_reached_without_duplicate_tp1():
+    trade = {
+        "symbol": "ETHUSDT", "side": "SHORT", "entry": 100,
+        "stop": 102, "tp1": 98, "tp2": 96, "tp3": 94,
+        "target_stage": 1,
+    }
+    flat = bars([(100, 101, 99, 100)] * 7)
+    advice = build_trade_advice(trade, 95.5, flat)
+    assert advice is not None
+    assert advice.code == "TP2_TOUCHED_LIVE"
