@@ -7,11 +7,12 @@ import hamir_ai.telegram_command_reply as reply
 
 def test_scan_command_sends_private_scan_summary(monkeypatch):
     sent = []
-    async def scan(selected_symbols=None, *, smart=False, engine=None, discovery_only=False):
+    async def scan(selected_symbols=None, *, smart=False, engine=None, discovery_only=False, include_unapproved=False):
         assert selected_symbols == ["BTCUSDT"]
         assert smart is True
         assert engine == "crypto"
         assert discovery_only is False
+        assert include_unapproved is True
         return [], "scan summary"
     async def send(chat_id, message, **kwargs):
         sent.append((chat_id, message))
@@ -27,7 +28,7 @@ def test_scan_command_sends_private_scan_summary(monkeypatch):
     assert len(sent) == 1
     assert sent[0][0] == "777"
     assert "📡 نتیجه نهایی اسکن Hamir Sniper" in sent[0][1]
-    assert "سیگنال معتبر: 0" in sent[0][1]
+    assert "قابل انتشار: 0 | نامزد آزمایشی: 0" in sent[0][1]
     assert "scan summary" in sent[0][1]
 
 
@@ -61,11 +62,12 @@ def test_command_reply_rejects_missing_chat_or_unknown_command(monkeypatch):
 
 def test_panel_scan_runs_without_telegram_chat_id(monkeypatch):
     sent = []
-    async def scan(selected_symbols=None, *, smart=False, engine=None, discovery_only=False):
+    async def scan(selected_symbols=None, *, smart=False, engine=None, discovery_only=False, include_unapproved=False):
         assert selected_symbols == ["BTCUSDT"]
         assert smart is True
         assert engine == "crypto"
         assert discovery_only is False
+        assert include_unapproved is True
         return [], "panel scan summary"
     async def send(chat_id, message, **kwargs):
         sent.append((chat_id, message, kwargs))
@@ -81,17 +83,18 @@ def test_panel_scan_runs_without_telegram_chat_id(monkeypatch):
 
     assert len(sent) == 1
     assert sent[0][0] == ""
-    assert "سیگنال معتبر: 0" in sent[0][1]
+    assert "قابل انتشار: 0 | نامزد آزمایشی: 0" in sent[0][1]
     assert sent[0][2]["signals"] == []
 
 
 def test_discovery_command_returns_candidate_ranking_without_running_signal_engine(monkeypatch):
     sent = []
-    async def scan(selected_symbols=None, *, smart=False, engine=None, discovery_only=False):
+    async def scan(selected_symbols=None, *, smart=False, engine=None, discovery_only=False, include_unapproved=False):
         assert selected_symbols is None
         assert smart is True
         assert engine == "crypto"
         assert discovery_only is True
+        assert include_unapproved is False
         return [], "discovery ranking"
     async def send(chat_id, message, **kwargs):
         sent.append((chat_id, message, kwargs))
