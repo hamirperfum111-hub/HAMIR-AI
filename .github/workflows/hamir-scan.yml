@@ -235,11 +235,25 @@ jobs:
               if (channel.type !== "channel" || (channel.username || "").toLowerCase() !== "hamir_ai_signal") {
                 throw new Error("Configured Telegram destination is not the expected @Hamir_Ai_signal channel.");
               }
-              // Telegram may reject getChatMember for a channel even after getMe/getChat
-              // have verified both identities. Do not block all publication on that
-              // optional membership lookup: only a real, approved send can confirm rights.
+              // Verify the exact permission needed for channel publication before
+              // enabling the publisher. A successful getMe/getChat does not prove that
+              // the bot is an administrator with can_post_messages.
+              const member = await telegram("getChatMember", {
+                chat_id: channel.id,
+                user_id: bot.id
+              });
+              const membership = member.data.result || {};
+              const isAdmin = membership.status === "creator" || membership.status === "administrator";
+              const canPost = membership.status === "creator" || membership.can_post_messages === true;
+              console.log("Telegram membership verified: status=" + membership.status
+                + ", can_post_messages=" + String(canPost)
+                + ", can_edit_messages=" + String(membership.can_edit_messages === true)
+                + ", can_delete_messages=" + String(membership.can_delete_messages === true) + ".");
+              if (!isAdmin || !canPost) {
+                throw new Error("Telegram bot is not an administrator with channel post permission (can_post_messages).");
+              }
               ready = true;
-              console.log("Bot and destination identities verified. Post permission will be confirmed only by Telegram's response to a real approved publication; no test message is sent.");
+              console.log("Telegram bot identity, destination identity, and channel post permission verified.");
             } catch (error) {
               console.warn("Telegram channel identity verification failed: " + String(error));
             }
