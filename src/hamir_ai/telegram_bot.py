@@ -24,7 +24,7 @@ from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import best_executable_quotes, orderbook_is_fresh
 from hamir_ai.asset_selection import rank_contracts, rank_discovery_contracts
 from hamir_ai.strategy import evaluate_adaptive_candidates_research, evaluate_hsltc, evaluate_regime_router_research
-from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m, choose_gold_entry_instruction
+from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m, evaluate_gold_breakout_retest_research, choose_gold_entry_instruction
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
 from hamir_ai.gold_macro import assess_gold_macro, fetch_gold_calendar
@@ -665,9 +665,19 @@ async def _scan_market_with_http_client(
                     rejection_counts["GOLD_MACRO_TECHNICAL_DIRECTION_CONFLICT"] = rejection_counts.get("GOLD_MACRO_TECHNICAL_DIRECTION_CONFLICT", 0) + 1
                     continue
                 gold_candidates.append(gold_candidate)
-            candidate = gold_candidates[0] if gold_candidates else None
             if not gold_candidates:
+                breakout_diagnostics: list[str] = []
+                breakout_candidate = evaluate_gold_breakout_retest_research(
+                    c15, c30, diagnostics=breakout_diagnostics,
+                )
+                if breakout_candidate is not None:
+                    if macro is not None and macro.status == "NEWS_AND_PRICE_CONFIRMED" and breakout_candidate.side != macro.bias:
+                        rejection_counts["GOLD_BREAKOUT_MACRO_DIRECTION_CONFLICT"] = rejection_counts.get("GOLD_BREAKOUT_MACRO_DIRECTION_CONFLICT", 0) + 1
+                    else:
+                        gold_candidates.append(breakout_candidate)
                 _record_rejection_counts(rejection_counts, gold_diagnostics)
+                _record_rejection_counts(rejection_counts, breakout_diagnostics)
+            candidate = gold_candidates[0] if gold_candidates else None
         else:
             candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
         if candidate is None:
