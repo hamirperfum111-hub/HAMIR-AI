@@ -114,6 +114,8 @@ async def publish_open_trade_advice_once() -> int:
                     json={
                         "event_id": event_id,
                         "fingerprint": advice.fingerprint,
+                        "advice_code": advice.code,
+                        "advice_text": advice.text,
                         "message_id": int(advice_message_id),
                     },
                 )
