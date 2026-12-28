@@ -648,3 +648,19 @@ def test_tp2_and_tp3_progression_uses_two_hour_windows(tmp_path):
     assert row["status"] == "TP"
     assert row["target_stage"] == 3
     assert row["exit_price"] == 106
+
+
+def test_open_trades_returns_only_active_positions_for_scheduled_monitoring(tmp_path):
+    db = ledger(tmp_path)
+    db.record_signal(
+        symbol="BTCUSDT", side="LONG", setup_type="SWEEP_FVG",
+        signal_time=900, entry=100, stop=99, targets=(101, 102, 103),
+    )
+    db.record_signal(
+        symbol="ETHUSDT", side="SHORT", setup_type="SWEEP_FVG",
+        signal_time=900, entry=100, stop=101, targets=(99, 98, 97),
+    )
+    db.process_candles("ETHUSDT", [candle(1800, 100, 101.2, 98.8, 99.0)])
+    rows = db.open_trades()
+    assert [row["symbol"] for row in rows] == ["BTCUSDT"]
+    assert rows[0]["status"] == "OPEN"
