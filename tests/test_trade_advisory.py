@@ -102,7 +102,7 @@ def test_advisory_suggests_exact_next_liquidity_target_after_tp1():
         (106, 106.8, 105.8, 106.4), (106.4, 107, 106.2, 106.8),
         (106.8, 107.2, 106.5, 107.0),
     ])
-    advice = build_trade_advice(trade, 106.9, structure)
+    advice = build_trade_advice(trade, 105.0, structure)
     assert advice is not None
     assert advice.code == "TP2_SCENARIO_STRENGTHENED"
     assert "108" in advice.text
@@ -122,4 +122,7 @@ def test_advisory_does_not_extend_tp3_without_a_confirmed_next_swing():
         (103.3, 103.7, 103.0, 103.5), (103.5, 104, 103.2, 103.8),
         (103.8, 104.2, 103.5, 104.0),
     ])
-    assert build_trade_advice(trade, 106.9, flat_rise) is None
+    advice = build_trade_advice(trade, 106.9, flat_rise)
+    assert advice is not None
+    assert advice.code == "TP3_TOUCHED_LIVE"
+    assert "تمدید TP3" not in advice.text
