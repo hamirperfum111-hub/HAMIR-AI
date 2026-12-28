@@ -81,6 +81,7 @@ async def main() -> None:
                     selected_symbols or None, smart=smart_scan,
                     engine="gold" if command == "gold_scan" else "crypto" if smart_scan else None,
                     discovery_only=command == "discover",
+                    include_unapproved=command != "discover",
                 )
             elapsed = time.perf_counter() - started
             mode_label = "هوشمند" if smart_scan else "انتخاب نماد"
