@@ -1,5 +1,5 @@
 from hamir_ai.exchange.models import Candle
-from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m
+from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m, evaluate_gold_breakout_retest_research
 
 
 def _series(count, interval, start, down=False):
@@ -145,3 +145,38 @@ def test_gold_engine_reports_timeframe_specific_rejection_reasons():
     diagnostics = []
     assert evaluate_gold_15m(c15, c1h, diagnostics=diagnostics) is None
     assert diagnostics == ["GOLD_15M_NO_SWEEP_RECLAIM_MICRO_BREAK"]
+
+
+def test_gold_breakout_retest_finds_setup_without_any_liquidity_sweep():
+    c15 = _series(100, 900, 1_800_000_000)
+    c15[-3] = Candle(
+        timestamp=c15[-3].timestamp, open=100.2, high=100.9,
+        low=100.1, close=100.8, volume=180,
+    )
+    c15[-1] = Candle(
+        timestamp=c15[-1].timestamp, open=100.25, high=100.6,
+        low=100.15, close=100.4, volume=140,
+    )
+    diagnostics = []
+    candidate = evaluate_gold_breakout_retest_research(c15, [], diagnostics=diagnostics)
+    assert candidate is not None
+    assert candidate.side == "LONG"
+    assert candidate.setup_type == "GOLD_SHADOW_15M_BREAKOUT_RETEST_RESEARCH"
+    assert candidate.stop < candidate.entry_reference < candidate.targets[0]
+    assert "independent of liquidity-sweep" in candidate.reasons[-1]
+
+
+def test_gold_breakout_retest_rejects_retest_that_falls_back_inside_range():
+    c15 = _series(100, 900, 1_800_000_000)
+    c15[-3] = Candle(
+        timestamp=c15[-3].timestamp, open=100.2, high=100.9,
+        low=100.1, close=100.8, volume=180,
+    )
+    c15[-1] = Candle(
+        timestamp=c15[-1].timestamp, open=100.1, high=100.4,
+        low=99.7, close=99.9, volume=140,
+    )
+    diagnostics = []
+    candidate = evaluate_gold_breakout_retest_research(c15, [], diagnostics=diagnostics)
+    assert candidate is None
+    assert "GOLD_BREAKOUT_RETEST_15M_NO_VALID_BREAKOUT_RETEST" in diagnostics
