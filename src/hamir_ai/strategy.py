@@ -1348,6 +1348,7 @@ def evaluate_adaptive_candidates_research(
         ("SWEEP_RECLAIM", evaluate_sweep_reclaim_research),
         ("MOMENTUM_BREAKOUT", evaluate_momentum_breakout_research),
         ("SP2L", evaluate_sp2l_research),
+        ("STRUCTURE_BREAK_RETEST", evaluate_structure_pullback_research),
     )
     timeframes = (("15m", candles_15m), ("30m", candles_30m))
     for engine_name, evaluator in engines:
@@ -1362,6 +1363,15 @@ def evaluate_adaptive_candidates_research(
                 )
             elif engine_name == "MOMENTUM_BREAKOUT":
                 candidate = evaluator(bars, timeframe=timeframe, _prevalidated=_prevalidated)
+            elif engine_name == "STRUCTURE_BREAK_RETEST":
+                if regime.direction in {"LONG", "SHORT"}:
+                    candidate = evaluator(
+                        bars, regime.direction, timeframe=timeframe,
+                        _prevalidated=_prevalidated,
+                    )
+                else:
+                    candidate = None
+                    engine_diagnostics.append("STRUCTURE_BREAK_RETEST_NEUTRAL_CONTEXT")
             else:
                 candidate = evaluator(bars, timeframe=timeframe, _prevalidated=_prevalidated)
 
