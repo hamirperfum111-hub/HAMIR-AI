@@ -87,3 +87,39 @@ def test_advisory_reports_highest_live_target_reached_without_duplicate_tp1():
     advice = build_trade_advice(trade, 95.5, flat)
     assert advice is not None
     assert advice.code == "TP2_TOUCHED_LIVE"
+
+
+def test_advisory_suggests_exact_next_liquidity_target_after_tp1():
+    trade = {
+        "symbol": "BTCUSDT", "side": "LONG", "entry": 100,
+        "stop": 98, "tp1": 102, "tp2": 104, "tp3": 106,
+        "target_stage": 1,
+    }
+    structure = bars([
+        (100, 101, 99.8, 100.5), (100.5, 102, 100, 101.5),
+        (101.5, 103, 101, 102.5), (102.5, 108, 102, 105),
+        (105, 106, 104, 105.5), (105.5, 106.5, 105, 106),
+        (106, 106.8, 105.8, 106.4), (106.4, 107, 106.2, 106.8),
+        (106.8, 107.2, 106.5, 107.0),
+    ])
+    advice = build_trade_advice(trade, 106.9, structure)
+    assert advice is not None
+    assert advice.code == "TP2_SCENARIO_STRENGTHENED"
+    assert "108" in advice.text
+    assert "100" in advice.text
+
+
+def test_advisory_does_not_extend_tp3_without_a_confirmed_next_swing():
+    trade = {
+        "symbol": "BTCUSDT", "side": "LONG", "entry": 100,
+        "stop": 98, "tp1": 102, "tp2": 104, "tp3": 106,
+        "target_stage": 2,
+    }
+    flat_rise = bars([
+        (100, 101, 99.8, 100.5), (100.5, 102, 100, 101.5),
+        (101.5, 103, 101, 102.5), (102.5, 103, 102, 102.8),
+        (102.8, 103.2, 102.5, 103.0), (103, 103.5, 102.8, 103.3),
+        (103.3, 103.7, 103.0, 103.5), (103.5, 104, 103.2, 103.8),
+        (103.8, 104.2, 103.5, 104.0),
+    ])
+    assert build_trade_advice(trade, 106.9, flat_rise) is None
