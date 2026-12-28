@@ -101,3 +101,12 @@ A minimal trend-continuation hypothesis is being evaluated separately from HSLTC
 - Entry: next 15m executable bar in historical simulation, with the same fee, slippage, stop-first and censoring conventions.
 
 This is deliberately a one-setup hypothesis, not a live replacement and not a profitability claim. It is included as its own backtest section so its trade count, net expectancy, profit factor, time exits and symbol/regime concentration can be judged independently. It must not be merged into HSLTC or enabled for Telegram publication unless it independently clears the same chronological OOS, friction, funding and forward-paper approval gates. The 4-bar holding baseline is reported as-is; longer holding horizons must be compared separately rather than silently tuned to the best cell.
+
+
+## 28 December 2026 — validation restart and signal-availability audit
+
+The primary production evaluator still depends on liquidity sweep, displacement, FVG retest and post-sweep BOS. It must not be described as a general-purpose Magic Cat engine independent of those conditions. The independent Sweep-Reclaim, Momentum Breakout and SP2L evaluators are currently research-only. The latest market scan evaluated SP2L on both 15m and 30m for 58 symbols each and returned zero adaptive candidates; this is a no-candidate observation, not an SP2L historical result.
+
+A previous SP2L historical workflow run was cancelled before a report was produced. This commit intentionally triggers a fresh chronological TheTrueTrade strategy-backtest on the current main code. The run must report baseline and each research family separately, include transaction costs, avoid lookahead, and attach its report artifact. No candidate is promoted based on trade count or scan frequency alone.
+
+Signal visibility and release permission are separate concerns. Private panel analysis may show clearly labelled paper/research candidates and their rejection reasons; the channel publisher must continue to apply source-controlled engine approval and runtime publication flags. Never relabel a research candidate as an approved live signal. The channel posting path must record Telegram message ID and delivery outcome only after Telegram confirms a successful send.
