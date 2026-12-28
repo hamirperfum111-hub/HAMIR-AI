@@ -107,8 +107,11 @@ def closed_asof(
 def _simulate_target_details(
     bars: list[Candle], start_index: int, side: str, entry: float, stop: float, target: float,
     *, fee_bps: float, slippage_bps: float, max_hold_bars: int,
+    break_even_trigger_r: float | None = None,
 ) -> dict:
     direction = 1 if side == "LONG" else -1
+    if break_even_trigger_r is not None and break_even_trigger_r <= 0:
+        raise ValueError("break-even trigger must be positive")
     end = min(len(bars), start_index + max_hold_bars)
     complete_horizon = start_index + max_hold_bars <= len(bars)
     outcome = "TIME"
@@ -118,26 +121,43 @@ def _simulate_target_details(
     stop_gap = False
     stop_gap_excess_pct = 0.0
     stop_reason = ""
+    break_even_active = False
+    favorable_r = 0.0
     for offset, bar in enumerate(bars[start_index:end], start=1):
-        stop_hit = bar.low <= stop if side == "LONG" else bar.high >= stop
+        active_stop = entry if break_even_active else stop
+        stop_hit = bar.low <= active_stop if side == "LONG" else bar.high >= active_stop
         target_hit = bar.high >= target if side == "LONG" else bar.low <= target
         if stop_hit:
             same_bar_collision = target_hit
-            stop_gap = bar.open < stop if side == "LONG" else bar.open > stop
+            stop_gap = bar.open < active_stop if side == "LONG" else bar.open > active_stop
             if stop_gap:
-                stop_gap_excess_pct = abs(bar.open - stop) / entry * 100
-            exit_price = min(stop, bar.open) if side == "LONG" else max(stop, bar.open)
-            stop_reason = (
-                "GAP_AND_SAME_BAR_COLLISION" if stop_gap and same_bar_collision else
-                "GAP_STOP" if stop_gap else
-                "SAME_BAR_STOP_TARGET_COLLISION" if same_bar_collision else
-                "PLAIN_STOP_TOUCH"
-            )
-            outcome, bars_to_exit = "SL", offset
+                stop_gap_excess_pct = abs(bar.open - active_stop) / entry * 100
+            exit_price = min(active_stop, bar.open) if side == "LONG" else max(active_stop, bar.open)
+            if break_even_active and not stop_gap:
+                outcome = "BE"
+                stop_reason = f"BREAK_EVEN_PROTECTED_AFTER_{break_even_trigger_r:g}R"
+            else:
+                outcome = "SL"
+                stop_reason = (
+                    "BREAK_EVEN_GAP" if break_even_active and stop_gap else
+                    "GAP_AND_SAME_BAR_COLLISION" if stop_gap and same_bar_collision else
+                    "GAP_STOP" if stop_gap else
+                    "SAME_BAR_STOP_TARGET_COLLISION" if same_bar_collision else
+                    "PLAIN_STOP_TOUCH"
+                )
+            bars_to_exit = offset
             break
         if target_hit:
             outcome, exit_price, bars_to_exit = "TP", target, offset
             break
+        # A completed candle must first reach the trigger. Protection is active
+        # only from the next candle, avoiding any assumption about intrabar path.
+        favorable_r = max(favorable_r, (
+            (bar.high - entry) / abs(entry - stop) if side == "LONG"
+            else (entry - bar.low) / abs(entry - stop)
+        ))
+        if break_even_trigger_r is not None and favorable_r >= break_even_trigger_r:
+            break_even_active = True
     if outcome == "TIME" and not complete_horizon:
         outcome = "CENSORED"
     exit_fill = exit_price * (
@@ -448,6 +468,7 @@ def simulate_super_risky_5m(
     max_hold_bars: int = 3,
     assumed_mmr: float | None = None,
     assumed_contract_max_leverage: int | None = None,
+    break_even_trigger_r: float | None = None,
 ) -> list[Trade]:
     """Research-only one-target super-risky scalper.
 
@@ -457,6 +478,8 @@ def simulate_super_risky_5m(
     """
     if fee_bps < 0 or slippage_bps < 0 or max_hold_bars != 3:
         raise ValueError("invalid super-risky research parameters")
+    if break_even_trigger_r is not None and not 0.1 <= break_even_trigger_r <= 2.0:
+        raise ValueError("break-even trigger must be between 0.1R and 2R")
     if len(c5) < 221:
         return []
     trades: list[Trade] = []
@@ -491,6 +514,7 @@ def simulate_super_risky_5m(
         details = _simulate_target_details(
             c5, i + 1, candidate.side, entry, candidate.stop, candidate.target,
             fee_bps=fee_bps, slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+            break_even_trigger_r=break_even_trigger_r,
         )
         window = c5[i + 1:i + 1 + max_hold_bars]
         before_exit = c5[i + 1:i + 1 + details["bars_to_exit"]]
@@ -504,8 +528,12 @@ def simulate_super_risky_5m(
             symbol=symbol,
             side=candidate.side,
             score=1,
-            setup_type=candidate.setup_type,
-            reasons=candidate.reasons + ("hypothetical 0.5% MMR sensitivity; not a verified venue tier",),
+            setup_type=(candidate.setup_type + f"_BE{break_even_trigger_r:g}R_RESEARCH"
+                        if break_even_trigger_r is not None else candidate.setup_type),
+            reasons=candidate.reasons + ("hypothetical 0.5% MMR sensitivity; not a verified venue tier",) + (
+                (f"paper-only break-even stop after a completed candle reaches +{break_even_trigger_r:g}R; effective next candle",)
+                if break_even_trigger_r is not None else ()
+            ),
             signal_time=c5[i].timestamp,
             entry_time=entry_bar.timestamp,
             entry=entry,
@@ -566,6 +594,7 @@ def super_risky_metrics(trades: list[Trade]) -> dict:
             "SL": sum(t.tp1_outcome == "SL" for t in ordered),
             "TIME": sum(t.tp1_outcome == "TIME" for t in ordered),
             "CENSORED": sum(t.tp1_outcome == "CENSORED" for t in ordered),
+            "BE": sum(t.tp1_outcome == "BE" for t in ordered),
         },
         "net_underlying_expectancy_pct": core["tp1_scenario"].get("net_expectancy_pct_per_trade"),
         "underlying_profit_factor": core["tp1_scenario"].get("profit_factor"),
