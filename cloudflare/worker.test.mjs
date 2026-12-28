@@ -129,7 +129,7 @@ test("start shows only one entry button and opens the home dashboard", async () 
     assert.equal(menu[0][0].text, "🚀 ورود به پنل Hamir Sniper");
     assert.equal(menu[0][0].web_app.url, "https://example.pages.dev/?startapp=home");
     assert.equal(calls[1].url.endsWith("/sendPhoto"), true);
-    assert.equal(calls[1].body.photo, "https://example.pages.dev/welcome-hero.png");
+    assert.equal(calls[1].body.photo, "https://example.pages.dev/welcome-hero.png?v=hamir-sniper-welcome-20261228");
     assert.match(calls[1].body.caption, /هر بار صفحه اصلی پنل نمایش داده می‌شود/);
     assert.equal(calls[1].body.reply_markup.is_persistent, true);
   } finally {
