@@ -153,7 +153,7 @@ async function handleMessage(env, message) {
       const image = new URL(env.WEBAPP_URL);
       image.search = "";
       image.hash = "";
-      image.pathname = image.pathname.replace(/\\/$/, "") + "/welcome-hero.png";
+      image.pathname = image.pathname.replace(/\/$/, "") + "/welcome-hero.png";
       welcomeImageUrl = image.toString();
     }
     if (webAppUrl) {
