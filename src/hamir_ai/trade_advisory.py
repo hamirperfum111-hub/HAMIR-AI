@@ -74,6 +74,22 @@ def build_trade_advice(trade: dict, current_price: float, candles) -> TradeAdvic
         )
         return TradeAdvice(code, "critical", message, f"{code}:{side}")
 
+    touched = [
+        index + 1 for index, target in enumerate(targets)
+        if direction * (current_price - target) >= 0
+    ]
+    newly_touched = [level for level in touched if level > stage]
+    if newly_touched:
+        level = max(newly_touched)
+        code = f"TP{level}_TOUCHED_LIVE"
+        message = (
+            f"🎯 مشاهده زنده {symbol} | تارگت {level} لمس شد\\n"
+            f"قیمت اجرایی فعلی: {current_price:.10g}. این لمس در پایش ۱۰ دقیقه‌ای دیده شد؛ "
+            "برای ثبت نتیجه قطعی، بسته‌شدن کندل و تأیید دفتر نتایج دنبال می‌شود. "
+            "حد ضرر را دورتر نبر؛ محافظت از سود مرحله‌ای را بررسی کن."
+        )
+        return TradeAdvice(code, "info", message, f"{code}:{side}")
+
     if broken:
         code = "STRUCTURE_INVALIDATED"
         message = (
