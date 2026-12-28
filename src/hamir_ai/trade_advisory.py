@@ -113,14 +113,26 @@ def build_trade_advice(trade: dict, current_price: float, candles) -> TradeAdvic
     newly_touched = [level for level in touched if level > stage]
     if newly_touched:
         level = max(newly_touched)
+        if level == 3 and momentum:
+            next_level = _next_liquidity_level(candles, side, current_price)
+            if next_level is not None and direction * (next_level - targets[2]) >= 0.25 * risk:
+                code = "TP3_TOUCHED_EXTENSION_REVIEW"
+                message = (
+                    f"🎯 TP3 لمس شد؛ نقدینگی بعدی {symbol}: {next_level:.10g}\\n"
+                    f"قیمت اجرایی: {current_price:.10g}. پیشنهاد مشروط: تمدید TP3 از "
+                    f"{targets[2]:.10g} به {next_level:.10g}، فقط پس از تثبیت کندل و تأیید تو. "
+                    "هیچ سطحی خودکار تغییر نمی‌کند."
+                )
+                return TradeAdvice(code, "info", message, f"{code}:{side}:{next_level:.8g}")
         code = f"TP{level}_TOUCHED_LIVE"
         message = (
             f"🎯 مشاهده زنده {symbol} | تارگت {level} لمس شد\\n"
             f"قیمت اجرایی فعلی: {current_price:.10g}. این لمس در پایش ۱۰ دقیقه‌ای دیده شد؛ "
             "برای ثبت نتیجه قطعی، بسته‌شدن کندل و تأیید دفتر نتایج دنبال می‌شود. "
-            "حد ضرر را دورتر نبر؛ محافظت از سود مرحله‌ای را بررسی کن."
+            + (f"برای محافظت از سود، انتقال SL به نقطه ورود {entry:.10g} را بررسی کن." if level >= 1 else "حد ضرر را دورتر نبر.")
         )
         return TradeAdvice(code, "info", message, f"{code}:{side}")
+
 
     if broken:
         code = "STRUCTURE_INVALIDATED"
@@ -130,19 +142,6 @@ def build_trade_advice(trade: dict, current_price: float, candles) -> TradeAdvic
             "ادامه مسیر تا تارگت‌ها دیگر تأیید قبلی را ندارد؛ حد ضرر و ادامه معامله را بازبینی کن."
         )
         return TradeAdvice(code, "warning", message, f"{code}:{side}")
-
-    if stage >= 2 and momentum and progress_r > target_r[2]:
-        next_level = _next_liquidity_level(candles, side, current_price)
-        if next_level is None or direction * (next_level - targets[2]) < 0.25 * risk:
-            return None
-        code = "TP3_EXTENSION_REVIEW"
-        message = (
-            f"📈 ادامه حرکت {symbol} | پیشنهاد تمدید TP3\\n"
-            f"مومنتوم هنوز هم‌جهت است. نزدیک‌ترین سقف/کف ساختاری بعدی: {next_level:.10g}. "
-            f"پیشنهاد مشروط: تغییر TP3 از {targets[2]:.10g} به {next_level:.10g}، "
-            "فقط پس از تثبیت کندل و تأیید تو. سطح به‌صورت خودکار تغییر نمی‌کند."
-        )
-        return TradeAdvice(code, "info", message, f"{code}:{stage}:{next_level:.8g}")
 
     if stage >= 1 and progress_r >= target_r[1] * 0.70 and momentum:
         next_level = _next_liquidity_level(candles, side, current_price)
