@@ -8,6 +8,8 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
+import httpx
+
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.config import settings
 from hamir_ai.exchange.client import TheTrueTradeClient
