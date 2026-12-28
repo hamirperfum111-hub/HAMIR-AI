@@ -624,3 +624,45 @@ def test_adaptive_research_rejects_conflicting_engine_directions(monkeypatch):
     diagnostics = []
     assert evaluate_adaptive_candidates_research(bars, [], [], diagnostics=diagnostics) == []
     assert "ADAPTIVE_ENGINE_DIRECTION_CONFLICT" in diagnostics
+
+
+def test_adaptive_shadow_includes_structure_break_retest_without_fvg_gate(monkeypatch):
+    from types import SimpleNamespace
+    from hamir_ai import strategy
+
+    candidate = strategy.SignalCandidate(
+        side="LONG",
+        score=86,
+        entry_reference=100.0,
+        stop=99.0,
+        targets=(102.0, 103.0, 104.0),
+        setup_type="STRUCTURE_BREAK_RETEST_RESEARCH",
+        reasons=("independent break and retest",),
+        timeframe="15m",
+    )
+    monkeypatch.setattr(
+        strategy, "classify_market_regime",
+        lambda *args, **kwargs: SimpleNamespace(
+            direction="LONG", label="TREND", source_timeframe="15m",
+        ),
+    )
+    monkeypatch.setattr(strategy, "evaluate_sweep_reclaim_research", lambda *a, **k: None)
+    monkeypatch.setattr(strategy, "evaluate_momentum_breakout_research", lambda *a, **k: None)
+    monkeypatch.setattr(strategy, "evaluate_sp2l_research", lambda *a, **k: None)
+
+    def structure_candidate(bars, bias, *, timeframe="15m", _prevalidated=False):
+        assert bias == "LONG"
+        return candidate if timeframe == "15m" else None
+
+    monkeypatch.setattr(
+        strategy, "evaluate_structure_pullback_research", structure_candidate,
+    )
+    diagnostics = []
+    results = strategy.evaluate_adaptive_candidates_research(
+        [object()], [object()], [object()], diagnostics=diagnostics,
+        _prevalidated=True,
+    )
+
+    assert results == [candidate]
+    assert "STRUCTURE_BREAK_RETEST_15M_EVALUATED" in diagnostics
+    assert "ADAPTIVE_VALID_CANDIDATES:1" in diagnostics
