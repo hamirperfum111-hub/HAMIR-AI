@@ -52,7 +52,7 @@ async def refresh_all_open_paper_trades(ledger: PaperLedger) -> int:
             try:
                 raw = await exchange.get_candles(symbol, resolution, start, now, 100)
                 closed = exchange.closed_candles(raw, resolution, now)
-                exchange.validate_candle_series(closed, resolution, minimum=2)
+                exchange.validate_candle_series(closed, resolution, minimum=1)
                 updated += ledger.process_candles(symbol, closed, timeframe=timeframe)
             except Exception:
                 log.exception("Could not independently refresh open paper trades for %s %s", symbol, timeframe)
