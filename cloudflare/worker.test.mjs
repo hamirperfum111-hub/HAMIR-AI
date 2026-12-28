@@ -957,3 +957,55 @@ test("authenticated Mini App can repeat scans after completion and clears stale 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("fast smart discovery ranks live perpetuals without dispatching a GitHub workflow", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    const target = new URL(String(url));
+    calls.push(target.pathname);
+    if (target.pathname === "/futures/markets") {
+      return new Response(JSON.stringify({ items: [{ ticker_id: "BTCUSDT" }, { ticker_id: "ETHUSDT" }] }), { status: 200 });
+    }
+    if (target.pathname === "/futures/markets/stats") {
+      return new Response(JSON.stringify({ items: [
+        { ticker_id: "BTCUSDT", quoteVolume: 2000 },
+        { ticker_id: "ETHUSDT", quoteVolume: 1000 },
+      ] }), { status: 200 });
+    }
+    if (target.pathname === "/futures/udf/history") {
+      const symbol = target.searchParams.get("symbol");
+      const now = Math.floor(Date.now() / 1000);
+      const last = Math.floor(now / 900) * 900 - 900;
+      const direction = symbol === "BTCUSDT" ? 1 : -1;
+      const t = [], o = [], h = [], l = [], close = [];
+      for (let i = 0; i < 26; i++) {
+        const price = 100 + direction * i;
+        t.push(last - (25 - i) * 900);
+        o.push(price - direction * 0.2);
+        h.push(price + 0.5);
+        l.push(price - 0.5);
+        close.push(price);
+      }
+      return new Response(JSON.stringify({ s: "ok", t, o, h, l, c: close }), { status: 200 });
+    }
+    throw new Error("unexpected upstream URL " + target.pathname);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://worker.example/api/discover", {
+      method: "POST",
+      headers: { "content-type": "application/json", Authorization: "tma " + signedInitData(12345) },
+      body: "{}",
+    }), env());
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.ok, true);
+    assert.equal(result.candidate.symbol, "BTCUSDT");
+    assert.equal(result.candidate.direction, "LONG");
+    assert.ok(result.candidate.score > 0);
+    assert.equal(calls.filter(path => path === "/futures/udf/history").length, 2);
+    assert.equal(calls.some(path => path.includes("api.github.com")), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
