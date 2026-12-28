@@ -508,6 +508,21 @@ def simulate_super_risky_5m(
             exit_price=details["exit_price"],
             mae_before_exit_pct=mae_exit,
             mfe_before_exit_pct=mfe_exit,
+            stop_reason=details["stop_reason"],
+            candle_context=[
+                {
+                    "timestamp": bar.timestamp,
+                    "role": "signal" if index == i else (
+                        "entry" if index == i + 1 else "post_entry"
+                    ),
+                    "open": bar.open, "high": bar.high, "low": bar.low,
+                    "close": bar.close, "volume": bar.volume,
+                }
+                for index, bar in enumerate(
+                    c5[max(0, i - 2):i + 1 + details["bars_to_exit"]],
+                    start=max(0, i - 2),
+                )
+            ],
             timeframe="5m",
             leverage=candidate.leverage,
             margin_roi_net_pct=net_margin_roi,

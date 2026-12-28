@@ -50,11 +50,17 @@ jobs:
         run: |
           mkdir -p reports
           python -m hamir_ai.backtest > reports/super-risky-validation.json
-      - name: Upload chronological validation report
+      - name: Automatically audit every stop and flag negative-edge setups
+        if: always() && hashFiles('reports/super-risky-validation.json') != ''
+        run: |
+          python -m hamir_ai.stop_audit \
+            --input reports/super-risky-validation.json \
+            --output reports/super-risky-stop-audit.json
+      - name: Upload chronological validation and stop-audit reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: hamir-super-risky-validation-${{ github.run_id }}
-          path: reports/super-risky-validation.json
+          path: reports/*.json
           if-no-files-found: warn
           retention-days: 30
