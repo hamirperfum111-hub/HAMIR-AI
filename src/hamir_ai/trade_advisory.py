@@ -45,6 +45,7 @@ def build_trade_advice(trade: dict, current_price: float, candles) -> TradeAdvic
     try:
         entry = float(trade["entry"])
         stop = float(trade["stop"])
+        targets = tuple(float(trade[f"tp{i}"]) for i in range(1, 4))
         stage = int(trade.get("target_stage") or 0)
     except (KeyError, TypeError, ValueError):
         return None
@@ -54,6 +55,9 @@ def build_trade_advice(trade: dict, current_price: float, candles) -> TradeAdvic
     if risk <= 0:
         return None
     direction = 1.0 if side == "LONG" else -1.0
+    target_r = tuple(direction * (target - entry) / risk for target in targets)
+    if not all(isfinite(value) and value > 0 for value in target_r) or not (target_r[0] < target_r[1] < target_r[2]):
+        return None
     progress_r = direction * (current_price - entry) / risk
     distance_to_stop_r = direction * (current_price - stop) / risk
     momentum = _aligned_momentum(candles, side)
@@ -79,7 +83,7 @@ def build_trade_advice(trade: dict, current_price: float, candles) -> TradeAdvic
         )
         return TradeAdvice(code, "warning", message, f"{code}:{side}")
 
-    if stage >= 2 and momentum and progress_r > 2.0:
+    if stage >= 2 and momentum and progress_r > target_r[2]:
         code = "TP3_EXTENSION_REVIEW"
         message = (
             f"📈 ادامه حرکت {symbol} | تارگت سوم در محدوده بررسی\n"
@@ -89,7 +93,7 @@ def build_trade_advice(trade: dict, current_price: float, candles) -> TradeAdvic
         )
         return TradeAdvice(code, "info", message, f"{code}:{stage}")
 
-    if stage >= 1 and progress_r >= 1.0 and momentum:
+    if stage >= 1 and progress_r >= target_r[1] * 0.70 and momentum:
         code = "TP2_SCENARIO_STRENGTHENED"
         message = (
             f"🧭 مشاوره زنده {symbol}\n"
@@ -99,7 +103,7 @@ def build_trade_advice(trade: dict, current_price: float, candles) -> TradeAdvic
         )
         return TradeAdvice(code, "info", message, f"{code}:{stage}:momentum")
 
-    if stage == 0 and progress_r >= 0.70 and momentum:
+    if stage == 0 and progress_r >= target_r[0] * 0.70 and momentum:
         code = "TP1_NEAR_CONTINUATION"
         message = (
             f"🧭 مشاوره زنده {symbol}\n"
@@ -109,7 +113,7 @@ def build_trade_advice(trade: dict, current_price: float, candles) -> TradeAdvic
         )
         return TradeAdvice(code, "info", message, f"{code}:{stage}:near-tp1")
 
-    if distance_to_stop_r <= 0.35 or (progress_r < 0.15 and not momentum):
+    if distance_to_stop_r <= 0.35 or (progress_r <= -0.15 and not momentum):
         code = "RISK_RISING"
         message = (
             f"⚠️ ریسک معامله {symbol} افزایش یافته است\n"
