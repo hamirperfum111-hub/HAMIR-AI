@@ -290,11 +290,11 @@ def _downtrend_5m_with_long_sweep(*, strong_trigger: bool):
     prior = candles[sweep_index - 14:sweep_index - 2]
     prior_low = min(bar.low for bar in prior)
     target_bar = sweep_index - 10
-    candles[target_bar] = candles[target_bar].model_copy(update={"high": prior_low + 1.5})
+    candles[target_bar] = candles[target_bar].model_copy(update={"high": prior_low + 1.0})
     candles[sweep_index] = Candle(
         timestamp=candles[sweep_index].timestamp,
         open=prior_low + 0.05, high=prior_low + 0.20,
-        low=prior_low - 0.50, close=prior_low + 0.10, volume=150,
+        low=prior_low - 0.20, close=prior_low + 0.10, volume=150,
     )
     for index in (-3, -2):
         candles[index] = Candle(
