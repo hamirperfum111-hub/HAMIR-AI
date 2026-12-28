@@ -489,7 +489,7 @@ async function requestSmartScan(){
   }
   toast('نماد '+top.symbol+' انتخاب شد؛ اکنون صدور سیگنال را بزن.');
  }catch(error){
-  if(String(error?.message||'').includes('smart_discovery_failed')||String(error?.message||'').includes('timeout')){
+  if(/smart_discovery_failed|timeout|timed out|market_data_/i.test(String(error?.message||''))){
    toast('کشف سریع در مهلت مقرر کامل نشد؛ مسیر کامل رتبه‌بندی اجرا می‌شود.');
    sendAction('discover',{mode:'smart',symbols:[]});
   }else{
