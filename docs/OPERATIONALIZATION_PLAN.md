@@ -107,3 +107,14 @@ The ledger synced 128 records (80 closed, 48 open). Super-Risky had 64 closed ou
 SP2L standalone historical-validation PR #133 merged, but its backtest workflow run #120 was cancelled; no historical SP2L result is yet verified. Super-Risky historical-validation run #84 was also cancelled. The channel identity check verified the bot and channel names/IDs, but Telegram returned “member list is inaccessible”; actual post permission remains unproven. The publisher step was skipped on this push run, and zero outcome/advice replies were sent. Gold official feeds were reachable but had no qualifying item; no news message was sent.
 
 Next required work: rerun/complete SP2L and Super-Risky historical validation with artifacts; inspect per-engine outcomes and stop causes; verify channel posting using a real approved informational/test event rather than a fabricated trading signal; and keep all public signal release gates closed until independent OOS and forward-paper criteria pass.
+
+
+
+
+## 28 December 2026 — eight-item execution status
+
+The eight remaining workstreams are tracked in the validation report. Implemented in code: private Mini App scan can request clearly marked PAPER ONLY candidates, and the reply distinguishes publishable signals from research candidates; the channel publisher helper now includes the independent Super-Risky gate. Implemented in workflow: long Super-Risky historical validation is no longer configured to cancel in-progress runs, and stop-audit validates the report JSON before parsing it.
+
+Current blockers: latest main scan produced zero primary candidates and zero adaptive candidates across the observed 60-symbol cycle; all three source-controlled engine approvals remain false; gold has no completed independent profitability approval; Super-Risky forward paper results are negative; Telegram post permission remains unproven by an actual successful send; channel outcome replies were zero in the last inspected cycle. A Super-Risky historical rerun is in progress (run 52261655396, job 161707155755 at last check). The cancelled SP2L historical run has no report and needs a fresh manual workflow dispatch or new qualifying source push from an authorized workflow runner; no SP2L result is claimed.
+
+Do not promote any engine or publish research-only candidates. Continue with per-engine chronological validation, stop-cause attribution, gold validation, and an approved real-message channel send once an engine independently clears its release criteria.
