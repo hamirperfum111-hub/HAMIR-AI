@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import time
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -159,10 +160,15 @@ async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message:
         return
     if settings.telegram_webapp_url:
+        # A fresh /start must always open the dashboard root, never a stale
+        # startapp/resume route or a previously selected analysis page.
+        parsed = urlsplit(settings.telegram_webapp_url.strip())
+        panel_url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path or "/", "", ""))
+        panel_url = panel_url if panel_url.endswith("/") else panel_url + "/"
         panel_keyboard = ReplyKeyboardMarkup(
             [[KeyboardButton(
                 "🚀 ورود به پنل Hamir Sniper",
-                web_app=WebAppInfo(url=settings.telegram_webapp_url),
+                web_app=WebAppInfo(url=panel_url),
             )]],
             resize_keyboard=True,
             is_persistent=True,
@@ -170,9 +176,18 @@ async def _start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         text = (
             "🚀 Hamir Sniper\n"
             "به پنل هوشمند تحلیل بازار خوش آمدی.\n"
-            "برای ورود، دکمه زیر را بزن؛ صفحه اصلی پنل نمایش داده می‌شود."
+            "برای ورود، دکمه زیر را بزن؛ هر بار صفحه اصلی پنل باز می‌شود."
         )
-        await update.message.reply_text(text, reply_markup=panel_keyboard)
+        hero_url = urljoin(panel_url, "welcome-hero.png")
+        try:
+            await update.message.reply_photo(
+                photo=hero_url,
+                caption=text,
+                reply_markup=panel_keyboard,
+            )
+        except Exception as exc:
+            log.warning("Welcome image could not be sent; falling back to text: %s", exc)
+            await update.message.reply_text(text, reply_markup=panel_keyboard)
     else:
         await update.message.reply_text(
             "🚀 Hamir Sniper\n"

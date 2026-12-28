@@ -26,6 +26,11 @@ jobs:
         uses: actions/configure-pages@v5
         with:
           enablement: true
+      - name: Generate Telegram welcome image
+        run: |
+          python3 -m pip install --quiet cairosvg
+          python3 -c "import cairosvg; cairosvg.svg2png(url='webapp/welcome-hero.svg', write_to='webapp/welcome-hero.png', output_width=1200, output_height=520)"
+          test -s webapp/welcome-hero.png
       - name: Upload Mini App
         uses: actions/upload-pages-artifact@v3
         with:

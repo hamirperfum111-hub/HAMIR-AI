@@ -142,33 +142,47 @@ async function handleMessage(env, message) {
     return;
   }
   if (command === "/start" || command === "/help") {
-    const webAppUrl = message.chat.type === "private" && env.WEBAPP_URL
-      ? env.WEBAPP_URL + "?startapp=home"
-      : "";
+    let webAppUrl = "";
+    let welcomeImageUrl = "";
+    if (message.chat.type === "private" && env.WEBAPP_URL) {
+      const root = new URL(env.WEBAPP_URL);
+      root.search = "";
+      root.hash = "";
+      root.searchParams.set("startapp", "home");
+      webAppUrl = root.toString();
+      const image = new URL(env.WEBAPP_URL);
+      image.search = "";
+      image.hash = "";
+      image.pathname = image.pathname.replace(/\/$/, "") + "/welcome-hero.png";
+      welcomeImageUrl = image.toString();
+    }
     if (webAppUrl) {
-      // Keep one obvious entry point; the Mini App opens on its home dashboard.
+      // Every /start entry opens the dashboard root, not a stale result route.
       try {
-        await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/setChatMenuButton`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            chat_id: chatId,
-            menu_button: { type: "web_app", text: "ورود به پنل", web_app: { url: webAppUrl } },
-          }),
+        await telegram(env, "setChatMenuButton", {
+          chat_id: chatId,
+          menu_button: { type: "web_app", text: "ورود به پنل", web_app: { url: webAppUrl } },
         });
       } catch (error) {
         console.error("setChatMenuButton failed", String(error?.message || error).slice(0, 180));
       }
-      await sendText(
-        env,
-        chatId,
-        "🚀 Hamir Sniper\nبه پنل هوشمند تحلیل بازار خوش آمدی.\nبرای ورود، دکمه زیر را بزن؛ صفحه اصلی پنل نمایش داده می‌شود.",
-        {
-          keyboard: [[{ text: "🚀 ورود به پنل Hamir Sniper", web_app: { url: webAppUrl } }]],
-          resize_keyboard: true,
-          is_persistent: true,
-        }
-      );
+      const text = "🚀 Hamir Sniper\nبه پنل هوشمند تحلیل بازار خوش آمدی.\nبرای ورود، دکمه زیر را بزن؛ هر بار صفحه اصلی پنل نمایش داده می‌شود.";
+      const keyboard = {
+        keyboard: [[{ text: "🚀 ورود به پنل Hamir Sniper", web_app: { url: webAppUrl } }]],
+        resize_keyboard: true,
+        is_persistent: true,
+      };
+      try {
+        await telegram(env, "sendPhoto", {
+          chat_id: chatId,
+          photo: welcomeImageUrl,
+          caption: text,
+          reply_markup: keyboard,
+        });
+      } catch (error) {
+        console.error("Telegram welcome photo failed; sending text fallback:", String(error?.message || error).slice(0, 180));
+        await sendText(env, chatId, text, keyboard);
+      }
     } else {
       await sendText(env, chatId, "🚀 Hamir Sniper\nپنل فقط از گفت‌وگوی خصوصی و پس از تنظیم نشانی Mini App قابل ورود است.");
     }
