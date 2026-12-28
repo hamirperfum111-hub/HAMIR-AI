@@ -71,24 +71,24 @@ def test_channel_crypto_signal_includes_compact_strategy_label():
     from hamir_ai.telegram_bot import _format_channel_signal
 
     raw = (
-        "BTCUSDT | LONG\\n"
-        "Entry (order book): 100\\nSL: 99\\n"
-        "TP1/2/3: 102 / 103 / 104\\n"
-        "Setup: LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST | TF: 15m\\n"
+        "BTCUSDT | LONG\n"
+        "Entry (order book): 100\nSL: 99\n"
+        "TP1/2/3: 102 / 103 / 104\n"
+        "Setup: LIQUIDITY_SWEEP_DISPLACEMENT_FVG_RETEST | TF: 15m\n"
         "Signal candle: 1800000000"
     )
     message = _format_channel_signal(raw)
     assert "Strategy: کت جادویی" in message
-    assert "Strategy: کت جادویی\\nSetup:" in message
+    assert "Strategy: کت جادویی\nSetup:" in message
 
 
 def test_channel_sp2l_signal_is_labeled_sp2l():
     from hamir_ai.telegram_bot import _format_channel_signal
 
     raw = (
-        "ETHUSDT | SHORT\\nEntry (order book): 100\\nSL: 101\\n"
-        "TP1/2/3: 98 / 97 / 96\\n"
-        "Setup: SP2L_SPIKE_PULLBACK_SECOND_LEG_15M\\n"
+        "ETHUSDT | SHORT\nEntry (order book): 100\nSL: 101\n"
+        "TP1/2/3: 98 / 97 / 96\n"
+        "Setup: SP2L_SPIKE_PULLBACK_SECOND_LEG_15M\n"
         "Signal candle: 1800000000"
     )
     assert "Strategy: SP2L" in _format_channel_signal(raw)
