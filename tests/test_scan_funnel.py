@@ -209,3 +209,58 @@ def test_loss_making_shadow_router_is_disabled_in_production_even_if_env_is_set(
     assert _shadow_router_enabled() is False
     monkeypatch.setenv("HAMIR_ENABLE_SHADOW_ROUTER", "true")
     assert _shadow_router_enabled() is False
+
+
+def test_magic_cat_v2_candidate_is_promoted_when_primary_strategy_has_no_setup():
+    from types import SimpleNamespace
+    from hamir_ai.telegram_bot import _promote_fallback_candidate
+
+    v2 = SimpleNamespace(
+        side="LONG", setup_type="SWEEP_RECLAIM", timeframe="15m",
+        entry_reference=100.0, stop=99.0, targets=(102.0, 103.0, 104.0),
+    )
+    adaptive = [v2, SimpleNamespace(
+        side="SHORT", setup_type="SP2L", timeframe="30m",
+        entry_reference=100.0, stop=101.0, targets=(98.0, 97.0, 96.0),
+    )]
+    diagnostics = []
+
+    selected, remaining = _promote_fallback_candidate(
+        None, v2, adaptive, diagnostics=diagnostics,
+    )
+
+    assert selected is v2
+    assert len(remaining) == 1
+    assert diagnostics == ["MAGIC_CAT_V2_PROMOTED_TO_PRIMARY_EXECUTION_VALIDATION"]
+
+
+def test_adaptive_candidate_is_promoted_when_primary_and_magic_cat_v2_are_empty():
+    from types import SimpleNamespace
+    from hamir_ai.telegram_bot import _promote_fallback_candidate
+
+    fallback = SimpleNamespace(
+        side="SHORT", setup_type="SP2L", timeframe="30m",
+        entry_reference=100.0, stop=101.0, targets=(98.0, 97.0, 96.0),
+    )
+    diagnostics = []
+
+    selected, remaining = _promote_fallback_candidate(
+        None, None, [fallback], diagnostics=diagnostics,
+    )
+
+    assert selected is fallback
+    assert remaining == []
+    assert diagnostics == ["MAGIC_CAT_ADAPTIVE_FALLBACK_PROMOTED_TO_EXECUTION_VALIDATION"]
+
+
+def test_primary_candidate_is_not_replaced_by_magic_cat_fallback():
+    from types import SimpleNamespace
+    from hamir_ai.telegram_bot import _promote_fallback_candidate
+
+    primary = SimpleNamespace(setup_type="PRIMARY")
+    v2 = SimpleNamespace(setup_type="V2")
+
+    selected, remaining = _promote_fallback_candidate(primary, v2, [])
+
+    assert selected is primary
+    assert remaining == []
