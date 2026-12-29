@@ -280,7 +280,7 @@ class PaperLedger:
                     direction = 1 if side == "LONG" else -1
                     fill = exit_price * (1 - slippage_bps_per_side / 10000 if side == "LONG" else 1 + slippage_bps_per_side / 10000)
                     net = direction * (fill - entry) / entry * 100 - 2 * fee_bps_per_side / 100
-                    stop_reason = ("NO_FOLLOW_THROUGH_EARLY_EXIT" if status == "EXIT" else
+                    stop_reason = ("NO_FOLLOW_THROUGH_EARLY_EXIT" if status == "TIME" and no_follow_through_bars else
                         "STOP_GAP" if gap else "SAME_BAR_AMBIGUITY" if collision else
                         "IMMEDIATE_ADVERSE_INVALIDATION" if status == "SL" and bars_held <= 1 and mfe < 0.25 else
                         "FAVORABLE_THEN_REVERSAL" if status == "SL" and mfe >= 0.5 else
