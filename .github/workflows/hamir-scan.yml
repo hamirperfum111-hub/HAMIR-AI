@@ -189,6 +189,7 @@ jobs:
           const token = process.env.TELEGRAM_BOT_TOKEN;
           const channelId = process.env.TELEGRAM_CHANNEL_ID;
           let ready = false;
+          let identityVerified = false;
           async function telegram(method, params = {}) {
             let lastError;
             for (let attempt = 0; attempt < 5; attempt++) {
@@ -202,6 +203,7 @@ jobs:
                 const data = await response.json();
                 if (response.ok && data.ok) return { response, data };
                 lastError = new Error(data.description || "Telegram HTTP " + response.status);
+                if (response.status >= 400 && response.status < 500 && response.status !== 429) throw lastError;
               } catch (error) {
                 lastError = error;
               }
@@ -232,6 +234,7 @@ jobs:
               }
               const channel = chat.data.result;
               console.log("Telegram destination verified: @" + (channel.username || "private-channel") + " (id " + channel.id + ", type " + channel.type + ").");
+              identityVerified = true;
               if (channel.type !== "channel" || (channel.username || "").toLowerCase() !== "hamir_ai_signal") {
                 throw new Error("Configured Telegram destination is not the expected @Hamir_Ai_signal channel.");
               }
@@ -258,10 +261,9 @@ jobs:
               } catch (membershipError) {
                 const reason = String(membershipError?.message || membershipError);
                 if (/member list is inaccessible/i.test(reason)) {
-                  // Telegram may deny both membership-inspection methods for a
-                  // channel even when the bot is an administrator. Keep the bot
-                  // and destination identity checks, then let the one-time harmless
-                  // sendMessage probe (or a real approved publication) verify rights.
+                  // Some channels deny both inspection methods. Identity is known,
+                  // but posting permission is NOT assumed; only a successful explicit
+                  // delivery probe can establish it for the current push.
                   try {
                     const admins = await telegram("getChatAdministrators", { chat_id: channel.id });
                     const admin = (admins.data.result || []).find(item => item.user?.id === bot.id);
@@ -272,13 +274,12 @@ jobs:
                     console.log("Telegram admin-list check: bot_found=" + String(Boolean(admin))
                       + ", status=" + String(adminStatus || "not_member")
                       + ", can_post_messages=" + String(canPost) + ".");
-                    if (!canPost) throw new Error("Telegram bot is not listed as a channel administrator with post permission.");
-                    ready = true;
+                    ready = Boolean(canPost);
                   } catch (adminError) {
                     const adminReason = String(adminError?.message || adminError);
                     if (/member list is inaccessible/i.test(adminReason)) {
-                      ready = true;
-                      console.log("Telegram membership inspection is inaccessible; identity verified. A one-time harmless sendMessage probe will verify delivery.");
+                      ready = false;
+                      console.log("Telegram membership inspection is inaccessible; identity verified but channel posting remains unverified.");
                     } else {
                       throw adminError;
                     }
@@ -292,6 +293,7 @@ jobs:
             }
           }
           appendFileSync(process.env.GITHUB_OUTPUT, "ready=" + String(ready) + "\n");
+          appendFileSync(process.env.GITHUB_OUTPUT, "identity_verified=" + String(identityVerified) + "\n");
           console.log(ready
             ? "Telegram destination is verified; real publication responses will confirm posting rights."
             : "Telegram news/signals remain skipped because bot or channel identity could not be verified.");
@@ -299,13 +301,15 @@ jobs:
 
       # [channel-test] Explicitly tagged commits send exactly one non-trading diagnostic message.
       - name: One-time Telegram channel delivery probe (informational only)
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[channel-test]') && steps.channel_posting.outputs.ready == 'true'
+        id: channel_probe
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[channel-test]') && steps.channel_posting.outputs.identity_verified == 'true'
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
         run: |
           node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
           const token = process.env.TELEGRAM_BOT_TOKEN;
           const channel = process.env.TELEGRAM_CHANNEL_ID;
           if (!token || !channel) throw new Error("Telegram bot token or channel ID is missing.");
@@ -324,11 +328,12 @@ jobs:
             throw new Error("Telegram channel send failed: " + (data.description || response.status));
           }
           console.log("Telegram channel test message delivered. message_id=" + data.result.message_id);
+          appendFileSync(process.env.GITHUB_OUTPUT, "delivery_verified=true\n");
           NODE
 
       - name: Publish official gold news independently
         # Also exercise initial enablement on deployments; persistent deduplication prevents repeat posts.
-        if: always() && steps.channel_posting.outputs.ready == 'true' && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '' && inputs.request_id == ''))
+        if: always() && (steps.channel_posting.outputs.ready == 'true' || steps.channel_probe.outputs.delivery_verified == 'true') && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '' && inputs.request_id == ''))
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
@@ -342,7 +347,7 @@ jobs:
           fi
 
       - name: Publish approved signals to Telegram channel
-        if: steps.channel_posting.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '' && inputs.request_id == ''))
+        if: (steps.channel_posting.outputs.ready == 'true' || steps.channel_probe.outputs.delivery_verified == 'true') && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '' && inputs.request_id == ''))
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
