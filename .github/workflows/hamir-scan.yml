@@ -307,12 +307,16 @@ jobs:
                       const proofFresh = proof && Number.isFinite(proof.verified_at)
                         && Date.now() - proof.verified_at >= 0
                         && Date.now() - proof.verified_at <= 7 * 24 * 60 * 60 * 1000;
-                      // Both Telegram membership inspection endpoints are unavailable.
-                      // Identity is already verified. Let the publisher attempt only
-                      // genuine independently-approved content; Telegram sendMessage
-                      // is the authoritative permission check. Forbidden fails visibly.
-                      ready = true;
-                      console.log("Membership inspection hidden; identity verified. Allowing genuine approved publisher attempt.");
+                      // Identity alone is not proof that the bot can post. Reuse
+                      // only a recent successful sendMessage proof for this exact bot
+                      // and channel; otherwise keep all channel publishers fail-closed.
+                      const proofMatches = proofFresh
+                        && String(proof.bot_id || "") === String(botInfo?.id || "")
+                        && String(proof.channel_id || "") === String(channelInfo?.id || "");
+                      ready = Boolean(proofMatches);
+                      console.log(ready
+                        ? "Membership inspection hidden; matching recent successful delivery proof found."
+                        : "Membership inspection hidden and no matching recent delivery proof exists; channel publishing remains blocked.");
                     } else {
                       throw adminError;
                     }
