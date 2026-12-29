@@ -85,3 +85,8 @@ For every setup family, run chronological train/validation/test splits, walk-for
 ## Channel delivery probe
 
 A one-time, non-trading Telegram connectivity probe is triggered by the tagged commit [channel-test]. This is only a delivery diagnostic and does not unlock any strategy engine.
+
+
+## Telegram delivery verification
+
+A tagged commit [channel-test] requests one non-trading diagnostic send. The probe must record Telegram message_id before channel delivery is marked verified; it does not unlock signal-engine release gates.
