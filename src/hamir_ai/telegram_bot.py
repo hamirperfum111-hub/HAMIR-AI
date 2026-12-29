@@ -38,21 +38,20 @@ _published_signal_keys: set[str] = set()
 _publisher_task: asyncio.Task | None = None
 
 
-def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | None):
-    """Validate a candidate against the live executable quote without moving structure levels."""
+def _rebase_candidate_to_orderbook_detailed(candidate, bid: float | None, ask: float | None):
+    """Return executable levels plus a precise fail-closed rejection reason."""
     if bid is None or ask is None or bid <= 0 or ask <= 0 or ask < bid:
-        return None
+        return None, "MISSING_OR_INVALID_TWO_SIDED_QUOTE"
     entry = ask if candidate.side == "LONG" else bid
     original_risk = (
         candidate.entry_reference - candidate.stop
         if candidate.side == "LONG"
         else candidate.stop - candidate.entry_reference
     )
-    # Reject a stale/chased setup. Structural stop and targets must remain where
-    # the price-action setup placed them; translating all levels with the quote
-    # would silently manufacture a new setup.
-    if original_risk <= 0 or abs(entry - candidate.entry_reference) > 0.20 * original_risk:
-        return None
+    if original_risk <= 0:
+        return None, "INVALID_ORIGINAL_STRUCTURAL_RISK"
+    if abs(entry - candidate.entry_reference) > 0.20 * original_risk:
+        return None, "ENTRY_DRIFT_OVER_0_20R"
     stop = candidate.stop
     targets = candidate.targets
     if candidate.side == "LONG":
@@ -63,24 +62,30 @@ def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | No
         valid = stop > entry > targets[0] > targets[1] > targets[2]
         risk = stop - entry
         rewards = [entry - target for target in targets]
-    if not valid or risk <= 0 or risk >= entry * 0.02:
-        return None
-    # Conservative estimated round-trip friction: 6 bps fees + 3 bps slippage
-    # on each side. Reject if TP1 no longer offers at least 1.2 net R.
-    # Include the full quoted spread for the round trip as well as
-    # conservative fees and slippage on both sides.
+    if not valid:
+        return None, "EXECUTABLE_ENTRY_STOP_TARGET_ORDER_INVALID"
+    if risk <= 0:
+        return None, "NON_POSITIVE_EXECUTABLE_RISK"
+    if risk >= entry * 0.02:
+        return None, "STRUCTURAL_STOP_DISTANCE_OVER_2_PERCENT"
     midpoint = (ask + bid) / 2
     spread_fraction = (ask - bid) / midpoint
     friction_pct = 2 * (6.0 + 3.0) / 10000 + spread_fraction
     risk_pct = risk / entry
     net_reward_pct = rewards[0] / entry - friction_pct
-    # Round-trip fees and slippage apply to both profitable exits and stop-outs.
-    # Include friction in the denominator as well as subtracting it from reward.
     effective_risk_pct = risk_pct + friction_pct
-    if risk_pct <= 0 or net_reward_pct / effective_risk_pct < 1.2:
-        return None
-    return entry, stop, targets
+    if risk_pct <= 0:
+        return None, "NON_POSITIVE_RISK_PERCENT"
+    net_rr = net_reward_pct / effective_risk_pct
+    if net_rr < 1.2:
+        return None, f"NET_RR_BELOW_1_2R:{net_rr:.3f}"
+    return (entry, stop, targets), None
 
+
+def _rebase_candidate_to_orderbook(candidate, bid: float | None, ask: float | None):
+    """Compatibility wrapper returning only executable levels."""
+    levels, _ = _rebase_candidate_to_orderbook_detailed(candidate, bid, ask)
+    return levels
 
 
 def _crypto_targets_within_bands(entry: float, side: str, targets) -> bool:
@@ -950,16 +955,26 @@ async def _scan_market_with_http_client(
         candidate_options = gold_candidates if is_gold else [candidate]
         rebased = None
         selected_candidate = None
+        entry_rejection_reasons = []
         for candidate_option in candidate_options:
-            trial = _rebase_candidate_to_orderbook(candidate_option, fresh_bid, fresh_ask)
+            trial, rejection_reason = _rebase_candidate_to_orderbook_detailed(
+                candidate_option, fresh_bid, fresh_ask,
+            )
             if trial is not None:
                 candidate = candidate_option
                 selected_candidate = candidate_option
                 rebased = trial
                 break
+            entry_rejection_reasons.append(rejection_reason or "UNKNOWN_ENTRY_REJECTION")
         if rebased is None:
             funnel["entry_rejections"] = funnel.get("entry_rejections", 0) + 1
-            rejection_counts["STALE_OR_INVALID_EXECUTABLE_ENTRY"] = rejection_counts.get("STALE_OR_INVALID_EXECUTABLE_ENTRY", 0) + 1
+            reason = (
+                entry_rejection_reasons[-1]
+                if entry_rejection_reasons else "NO_CANDIDATE_OPTIONS"
+            )
+            rejection_counts[f"EXECUTABLE_ENTRY_REJECTED:{reason}"] = (
+                rejection_counts.get(f"EXECUTABLE_ENTRY_REJECTED:{reason}", 0) + 1
+            )
             return None
         candidate = selected_candidate or candidate
         entry, stop, targets = rebased
