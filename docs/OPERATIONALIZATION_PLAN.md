@@ -142,3 +142,12 @@ SP2L 120-day strategy backtest and Super-Risky historical validation are still q
 ## Channel connectivity verification trigger — 2026-12-29
 
 A single harmless Telegram delivery probe is requested by this tagged documentation commit. It contains no trading recommendation, entry, stop, target, or execution instruction. The publisher must remain fail-closed for unapproved engines.
+
+
+## 2026-12-29 root-cause fixes
+
+- Fast smart discovery now loads up to 60 liquid USDT perpetuals from the market catalogue and checks 15m candles for a bounded top-20 shortlist. It returns the best-ranked directional symbol plus the top-five shortlist and coverage counts. This is a discovery ranking only; the selected symbol still goes through the full independent signal analysis and executable quote checks.
+- Discovery's direction dead-zone was reduced for ranking only. This does not relax entry, stop, target, spread, or release validation.
+- The Mini App chart bug was a null-signal dereference: market-only chart calls intentionally passed signal=null, but the SVG footer still read signal.symbol. The footer now uses optional access. The authenticated Worker candle API smoke test and Mini App integration regression test passed.
+- Magic Cat's shadow research router now evaluates the independent trend-pullback setup as a fifth family alongside sweep-reclaim, momentum breakout, SP2L, and structure-break/retest. It remains research/paper-only pending the running historical backtest and forward validation; it does not bypass the live engine approval.
+- The latest under-20s benchmark completed: crypto 60-symbol scan 16.567s, gold 2-symbol scan 1.282s, and Super-Risky 60-symbol scan 6.865s. The crypto scan found 8 adaptive shadow candidates and recorded 1 paper candidate; it did not produce an approved live signal.
