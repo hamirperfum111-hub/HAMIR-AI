@@ -86,9 +86,20 @@ def evaluate_sp2l_v2_research(
     risk = entry - stop if side == "LONG" else stop - entry
     if risk <= 0 or risk >= entry * 0.015:
         return None
-    targets = _bounded_magic_cat_targets(
-        entry, side, _structure_targets(candles, side, entry, risk),
+    structural_targets = _structure_targets(candles, side, entry, risk)
+    # A missing nearby swing target must not erase an otherwise valid research
+    # setup. Use conservative R-multiple fallback levels, still bounded by the
+    # shared target validator; production promotion requires OOS validation.
+    fallback_targets = (
+        [entry + risk * multiple for multiple in (1.5, 2.0, 3.0)]
+        if side == "LONG"
+        else [entry - risk * multiple for multiple in (1.5, 2.0, 3.0)]
     )
+    targets = _bounded_magic_cat_targets(
+        entry, side, structural_targets or fallback_targets,
+    )
+    if targets is None:
+        targets = _bounded_magic_cat_targets(entry, side, fallback_targets)
     if targets is None:
         return None
     rr = [abs(level - entry) / risk for level in targets]
