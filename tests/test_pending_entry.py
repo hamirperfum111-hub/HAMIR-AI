@@ -55,12 +55,12 @@ def test_stale_quote_does_not_confirm_fill():
     assert updated.reason == "STALE_EXECUTABLE_QUOTE"
 
 
-def test_stop_hit_before_entry_cancels_pending_limit():
+def test_gap_through_entry_and_stop_is_ambiguous_and_not_filled():
     updated = advance_pending_entry(
-        short_order(), CandleRange(200, 15.7, 16.1, 15.5, 15.9), now=260
+        short_order(), CandleRange(200, 16.1, 16.3, 15.7, 16.2), now=260
     )
     assert updated.status == "CANCELLED_INVALIDATION"
-    assert updated.reason == "STRUCTURE_INVALIDATED_BEFORE_ENTRY"
+    assert updated.reason == "ENTRY_STOP_ORDER_AMBIGUOUS_WITHIN_BAR"
 
 
 def test_same_bar_entry_and_stop_is_ambiguous_and_not_filled():
