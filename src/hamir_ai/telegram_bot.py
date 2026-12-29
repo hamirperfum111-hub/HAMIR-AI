@@ -24,6 +24,7 @@ from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import best_executable_quotes, orderbook_is_fresh
 from hamir_ai.asset_selection import rank_contracts, rank_discovery_contracts
 from hamir_ai.strategy import evaluate_adaptive_candidates_research, evaluate_hsltc, evaluate_regime_router_research
+from hamir_ai.magic_cat_v2 import evaluate_magic_cat_v2_research
 from hamir_ai.market_structure import analyze_structure, format_manual_structure
 from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m, evaluate_gold_breakout_retest_research, choose_gold_entry_instruction
 from hamir_ai.paper_ledger import PaperLedger
@@ -730,6 +731,32 @@ async def _scan_market_with_http_client(
                 c15, c30, c60, diagnostics=adaptive_diagnostics,
             )
         )
+        # Add the Magic Cat V2 research selector to the real Telegram scan
+        # candidate pool. It is still subject to the same live quote, freshness,
+        # spread, net-RR and engine release gates below; this does not approve
+        # live publishing or turn a paper candidate into a live signal.
+        magic_cat_v2_diagnostics: list[str] = []
+        magic_cat_v2_candidate = (
+            None if is_gold else evaluate_magic_cat_v2_research(
+                c15, c30, c60, diagnostics=magic_cat_v2_diagnostics,
+            )
+        )
+        if magic_cat_v2_candidate is not None:
+            v2_key = (
+                magic_cat_v2_candidate.side,
+                magic_cat_v2_candidate.setup_type,
+                magic_cat_v2_candidate.timeframe,
+                magic_cat_v2_candidate.entry_reference,
+                magic_cat_v2_candidate.stop,
+                tuple(magic_cat_v2_candidate.targets),
+            )
+            existing_keys = {
+                (item.side, item.setup_type, item.timeframe, item.entry_reference, item.stop, tuple(item.targets))
+                for item in adaptive_candidates
+            }
+            if v2_key not in existing_keys:
+                adaptive_candidates.append(magic_cat_v2_candidate)
+        _record_rejection_counts(rejection_counts, magic_cat_v2_diagnostics)
         adaptive_candidates = sorted(
             adaptive_candidates,
             key=lambda item: (float(item.score), 1 if item.timeframe == "15m" else 0, item.setup_type),
