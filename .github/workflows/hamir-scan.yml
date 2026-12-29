@@ -203,7 +203,8 @@ jobs:
                 const data = await response.json();
                 if (response.ok && data.ok) return { response, data };
                 lastError = new Error(data.description || "Telegram HTTP " + response.status);
-                if (response.status >= 400 && response.status < 500 && response.status !== 429) throw lastError;
+                if ((response.status >= 400 && response.status < 500 && response.status !== 429)
+                    || /member list is inaccessible/i.test(lastError.message)) throw lastError;
               } catch (error) {
                 lastError = error;
               }
