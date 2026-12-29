@@ -484,7 +484,7 @@ async function requestSmartScan(){
   selected.clear();selected.add(base);renderCoins();openPage('analysis');
   const home=document.getElementById('analysisLatest');
   if(home){
-   home.innerHTML='<div class="listrow"><b>✦ انتخاب هوشمند تکمیل شد</b><span class="gold">نماد منتخب</span></div><div class="notice glass"><b>'+escapeHtml(top.symbol)+'</b> · '+escapeHtml(top.direction)+'<br>امتیاز اولویت '+fa(top.score)+'/۱۰۰ · پوشش داده '+escapeHtml(top.coverage)+'<br>کادر رنگی دور نماد در فهرست بالا فعال شد. رتبه‌بندی به‌تنهایی سیگنال ورود نیست.</div><div class="signal-chart" id="smartCandidateChart">در حال دریافت نمودار واقعی '+escapeHtml(top.symbol)+'...</div><button class="btn full" onclick="requestScan()">⚡ صدور سیگنال برای '+escapeHtml(top.symbol)+'</button>';
+   home.innerHTML='<div class="listrow"><b>✦ انتخاب هوشمند تکمیل شد</b><span class="gold">نماد منتخب</span></div><div class="notice glass"><b>'+escapeHtml(top.symbol)+'</b> · '+escapeHtml(top.direction)+'<br>امتیاز اولویت '+fa(top.score)+'/۱۰۰ · پوشش داده '+escapeHtml(top.coverage)+'<br>بررسی '+fa(top.universe_count||0)+' نماد؛ تحلیل کندلی '+fa(top.history_checked||0)+' نماد<br>کادر رنگی دور بهترین نماد در فهرست بالا فعال شد. رتبه‌بندی به‌تنهایی سیگنال ورود نیست.</div><div class="signal-chart" id="smartCandidateChart">در حال دریافت نمودار واقعی '+escapeHtml(top.symbol)+'...</div><button class="btn full" onclick="requestScan()">⚡ صدور سیگنال برای '+escapeHtml(top.symbol)+'</button>';
    loadCandidateCandles(top.symbol,'smartCandidateChart','15');
   }
   toast('نماد '+top.symbol+' انتخاب شد؛ اکنون صدور سیگنال را بزن.');
