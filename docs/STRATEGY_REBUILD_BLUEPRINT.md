@@ -80,3 +80,8 @@ For every setup family, run chronological train/validation/test splits, walk-for
 5. Charts render historical candles and all relevant entry/SL/TP or pending-zone levels.
 6. Telegram delivery has a successful message_id recorded for a genuine approved signal; identity verification alone is not delivery proof.
 7. No trading execution API or exchange write permission is introduced.
+
+
+## Channel delivery probe
+
+A one-time, non-trading Telegram connectivity probe is triggered by the tagged commit [channel-test]. This is only a delivery diagnostic and does not unlock any strategy engine.
