@@ -393,8 +393,11 @@ async function quickDiscoverMarkets(env) {
   };
   const returns=valid.map(x=>x.return6h), impulses=valid.map(x=>x.impulse), volumes=valid.map(x=>x.volume);
   const ranked=valid.map(item=>{
-    const side=item.persistence>0.04 || (Math.abs(item.persistence)<=0.04 && item.return6h>0.001)?"LONG":
-      item.persistence< -0.04 || (Math.abs(item.persistence)<=0.04 && item.return6h< -0.001)?"SHORT":"NEUTRAL";
+    // Discovery is a relative ranking stage, not a trade-entry gate.
+    // Use modest directional thresholds so a neutral regime on one symbol
+    // does not hide the strongest directional candidate in the wider universe.
+    const side=item.persistence>0.02 || (Math.abs(item.persistence)<=0.02 && item.return6h>0.0005)?"LONG":
+      item.persistence< -0.02 || (Math.abs(item.persistence)<=0.02 && item.return6h< -0.0005)?"SHORT":"NEUTRAL";
     const direction=side==="SHORT"?-1:1;
     const score=side==="NEUTRAL"?50:
       30*Math.max(0,direction*item.persistence)+
