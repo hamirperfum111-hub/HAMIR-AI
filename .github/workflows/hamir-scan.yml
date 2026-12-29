@@ -258,22 +258,31 @@ jobs:
               } catch (membershipError) {
                 const reason = String(membershipError?.message || membershipError);
                 if (/member list is inaccessible/i.test(reason)) {
-                  // Some Telegram channel responses reject getChatMember. Verify
-                  // the bot against the explicit administrator list before falling
-                  // back to a one-time non-trading delivery probe.
-                  const admins = await telegram("getChatAdministrators", { chat_id: channel.id });
-                  const admin = (admins.data.result || []).find(item => item.user?.id === bot.id);
-                  const adminStatus = admin?.status;
-                  const canPost = adminStatus === "creator" || (
-                    adminStatus === "administrator" && admin.can_post_messages === true
-                  );
-                  console.log("Telegram admin-list check: bot_found=" + String(Boolean(admin))
-                    + ", status=" + String(adminStatus || "not_member")
-                    + ", can_post_messages=" + String(canPost) + ".");
-                  if (!canPost) {
-                    throw new Error("Telegram bot is not listed as a channel administrator with post permission.");
+                  // Telegram may deny both membership-inspection methods for a
+                  // channel even when the bot is an administrator. Keep the bot
+                  // and destination identity checks, then let the one-time harmless
+                  // sendMessage probe (or a real approved publication) verify rights.
+                  try {
+                    const admins = await telegram("getChatAdministrators", { chat_id: channel.id });
+                    const admin = (admins.data.result || []).find(item => item.user?.id === bot.id);
+                    const adminStatus = admin?.status;
+                    const canPost = adminStatus === "creator" || (
+                      adminStatus === "administrator" && admin.can_post_messages === true
+                    );
+                    console.log("Telegram admin-list check: bot_found=" + String(Boolean(admin))
+                      + ", status=" + String(adminStatus || "not_member")
+                      + ", can_post_messages=" + String(canPost) + ".");
+                    if (!canPost) throw new Error("Telegram bot is not listed as a channel administrator with post permission.");
+                    ready = true;
+                  } catch (adminError) {
+                    const adminReason = String(adminError?.message || adminError);
+                    if (/member list is inaccessible/i.test(adminReason)) {
+                      ready = true;
+                      console.log("Telegram membership inspection is inaccessible; identity verified. A one-time harmless sendMessage probe will verify delivery.");
+                    } else {
+                      throw adminError;
+                    }
                   }
-                  ready = true;
                 } else {
                   throw membershipError;
                 }
