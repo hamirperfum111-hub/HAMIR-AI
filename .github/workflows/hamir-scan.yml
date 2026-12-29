@@ -348,7 +348,9 @@ jobs:
           TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
           TELEGRAM_PANEL_API_URL: https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
-          TELEGRAM_PUBLISH_ENABLED: ${{ secrets.TELEGRAM_PUBLISH_ENABLED }}
+          # Keep the publisher loop active; each engine remains independently
+          # fail-closed by source approval AND its runtime approval secret below.
+          TELEGRAM_PUBLISH_ENABLED: "true"
           TELEGRAM_NEWS_ENABLED: ${{ secrets.TELEGRAM_NEWS_ENABLED }}
           TRADING_ECONOMICS_API_KEY: ${{ secrets.TRADING_ECONOMICS_API_KEY }}
           TELEGRAM_STRATEGY_APPROVED: ${{ secrets.TELEGRAM_STRATEGY_APPROVED }}
