@@ -177,6 +177,14 @@ jobs:
           restore-keys: |
             hamir-sniper-published-signals-
 
+      - name: Restore verified Telegram channel posting permission
+        uses: actions/cache/restore@v4
+        with:
+          path: channel_permission_verified.json
+          key: hamir-sniper-channel-permission-${{ github.run_id }}
+          restore-keys: |
+            hamir-sniper-channel-permission-
+
       - name: Verify Telegram bot and channel identity
         id: channel_posting
         if: always()
@@ -185,7 +193,7 @@ jobs:
           TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
         run: |
           node --input-type=module <<'NODE'
-          import { appendFileSync } from "node:fs";
+          import { appendFileSync, readFileSync } from "node:fs";
           const token = process.env.TELEGRAM_BOT_TOKEN;
           const channelId = process.env.TELEGRAM_CHANNEL_ID;
           let ready = false;
@@ -287,10 +295,17 @@ jobs:
                   } catch (adminError) {
                     const adminReason = String(adminError?.message || adminError);
                     if (/member list is inaccessible/i.test(adminReason)) {
-                      // Membership cannot be verified. Keep publishing disabled;
-                      // the tagged sendMessage probe is authoritative and may fail.
-                      ready = false;
-                      console.log("Telegram membership inspection is inaccessible; channel posting remains unverified.");
+                      // If Telegram hides membership inspection, reuse only a
+                      // recent successful sendMessage proof for this exact bot
+                      // and channel. A failed or stale probe never opens the gate.
+                      let proof = null;
+                      try { proof = JSON.parse(readFileSync("channel_permission_verified.json", "utf8")); } catch {}
+                      const proofFresh = proof && Number.isFinite(proof.verified_at)
+                        && Date.now() - proof.verified_at >= 0
+                        && Date.now() - proof.verified_at <= 7 * 24 * 60 * 60 * 1000;
+                      ready = Boolean(proofFresh && String(proof.bot_id) === String(bot.id)
+                        && String(proof.channel_id) === String(channel.id));
+                      console.log("Telegram membership inspection hidden; cached direct-delivery proof valid=" + String(ready) + ".");
                     } else {
                       throw adminError;
                     }
@@ -305,6 +320,10 @@ jobs:
           }
           appendFileSync(process.env.GITHUB_OUTPUT, "ready=" + String(ready) + "\n");
           appendFileSync(process.env.GITHUB_OUTPUT, "identity_verified=" + String(identityVerified) + "\n");
+          if (typeof bot !== "undefined" && bot?.id && typeof channel !== "undefined" && channel?.id) {
+            appendFileSync(process.env.GITHUB_OUTPUT, "bot_id=" + String(bot.id) + "\n");
+            appendFileSync(process.env.GITHUB_OUTPUT, "channel_id=" + String(channel.id) + "\n");
+          }
           console.log(ready
             ? "Telegram destination is verified; real publication responses will confirm posting rights."
             : "Telegram news/signals remain skipped because bot or channel identity could not be verified.");
@@ -318,9 +337,11 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: "@Hamir_Ai_signal"
+          TELEGRAM_BOT_ID: ${{ steps.channel_posting.outputs.bot_id }}
+          TELEGRAM_CHAT_ID: ${{ steps.channel_posting.outputs.channel_id }}
         run: |
           node --input-type=module <<'NODE'
-          import { appendFileSync } from "node:fs";
+          import { appendFileSync, writeFileSync } from "node:fs";
           const token = process.env.TELEGRAM_BOT_TOKEN;
           const channel = process.env.TELEGRAM_CHANNEL_ID;
           if (!token || !channel) throw new Error("Telegram bot token or channel ID is missing.");
@@ -339,6 +360,12 @@ jobs:
             throw new Error("Telegram channel send failed: " + (data.description || response.status));
           }
           console.log("Telegram channel test message delivered. message_id=" + data.result.message_id);
+          writeFileSync("channel_permission_verified.json", JSON.stringify({
+            bot_id: String(process.env.TELEGRAM_BOT_ID || ""),
+            channel_id: String(process.env.TELEGRAM_CHAT_ID || ""),
+            verified_at: Date.now(),
+            message_id: data.result.message_id,
+          }));
           appendFileSync(process.env.GITHUB_OUTPUT, "delivery_verified=true\n");
           NODE
 
@@ -412,6 +439,13 @@ jobs:
           path: reports/latest-paper-report.json
           if-no-files-found: ignore
           retention-days: 30
+
+      - name: Save verified Telegram channel posting permission
+        if: always() && hashFiles('channel_permission_verified.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: channel_permission_verified.json
+          key: hamir-sniper-channel-permission-${{ github.run_id }}
 
       - name: Save signal deduplication state
         if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.chat_id == '' && inputs.request_id == ''))
