@@ -198,6 +198,8 @@ jobs:
           const channelId = process.env.TELEGRAM_CHANNEL_ID;
           let ready = false;
           let identityVerified = false;
+          let botInfo = null;
+          let channelInfo = null;
           async function telegram(method, params = {}) {
             let lastError;
             for (let attempt = 0; attempt < 5; attempt++) {
@@ -241,6 +243,7 @@ jobs:
                 throw new Error("getMe failed: " + (me.data.description || me.response.status));
               }
               const bot = me.data.result;
+              botInfo = bot;
               console.log("Telegram bot identity verified: @" + bot.username + " (id " + bot.id + ").");
               if ((bot.username || "").toLowerCase() !== "gold_signal_hai_bot") {
                 throw new Error("Configured TELEGRAM_BOT_TOKEN does not belong to @Gold_signal_Hai_Bot.");
@@ -250,6 +253,7 @@ jobs:
                 throw new Error("getChat failed for " + channelId + ": " + (chat.data.description || chat.response.status));
               }
               const channel = chat.data.result;
+              channelInfo = channel;
               console.log("Telegram destination verified: @" + (channel.username || "private-channel") + " (id " + channel.id + ", type " + channel.type + ").");
               if (channel.type !== "channel" || (channel.username || "").toLowerCase() !== "hamir_ai_signal") {
                 throw new Error("Configured Telegram destination is not the expected @Hamir_Ai_signal channel.");
@@ -320,9 +324,9 @@ jobs:
           }
           appendFileSync(process.env.GITHUB_OUTPUT, "ready=" + String(ready) + "\n");
           appendFileSync(process.env.GITHUB_OUTPUT, "identity_verified=" + String(identityVerified) + "\n");
-          if (typeof bot !== "undefined" && bot?.id && typeof channel !== "undefined" && channel?.id) {
-            appendFileSync(process.env.GITHUB_OUTPUT, "bot_id=" + String(bot.id) + "\n");
-            appendFileSync(process.env.GITHUB_OUTPUT, "channel_id=" + String(channel.id) + "\n");
+          if (botInfo?.id && channelInfo?.id) {
+            appendFileSync(process.env.GITHUB_OUTPUT, "bot_id=" + String(botInfo.id) + "\n");
+            appendFileSync(process.env.GITHUB_OUTPUT, "channel_id=" + String(channelInfo.id) + "\n");
           }
           console.log(ready
             ? "Telegram destination is verified; real publication responses will confirm posting rights."
