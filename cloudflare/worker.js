@@ -658,7 +658,7 @@ async function handlePanelApi(request, env, url) {
     }
     const signals = payload && payload.signals;
     if (!Array.isArray(signals) || signals.length > 10000) return panelJson({ ok: false, error: "invalid_signals" }, 400);
-    let synced = 0;
+    const statements = [];
     for (const item of signals) {
       const valid = item && typeof item.signal_id === "string" && item.signal_id.length <= 160
         && typeof item.symbol === "string" && item.symbol.length <= 32
@@ -681,7 +681,7 @@ async function handlePanelApi(request, env, url) {
       const exitPrice = legacyTimeExit ? null : (item.exit_price ?? null);
       const netReturn = legacyTimeExit ? null : (item.net_return_pct ?? null);
       const sql = "INSERT INTO paper_signals (signal_id,symbol,side,setup_type,signal_time,entry,stop,tp1,tp2,tp3,status,exit_time,exit_price,net_return_pct,bars_held,last_processed_time,stop_gap,same_bar_collision,max_favorable_r,max_adverse_r,stop_reason,target_stage,target_stage_time,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(signal_id) DO UPDATE SET status=excluded.status,exit_time=excluded.exit_time,exit_price=excluded.exit_price,net_return_pct=excluded.net_return_pct,bars_held=excluded.bars_held,stop_gap=excluded.stop_gap,same_bar_collision=excluded.same_bar_collision,max_favorable_r=excluded.max_favorable_r,max_adverse_r=excluded.max_adverse_r,stop_reason=excluded.stop_reason,target_stage=excluded.target_stage,target_stage_time=excluded.target_stage_time,updated_at=excluded.updated_at";
-      await env.UPDATES.prepare(sql).bind(
+      statements.push(env.UPDATES.prepare(sql).bind(
         item.signal_id, item.symbol, item.side, String(item.setup_type || "UNKNOWN"),
         Math.trunc(item.signal_time), item.entry, item.stop, item.tp1, item.tp2, item.tp3,
         status, exitTime, exitPrice, netReturn,
@@ -689,10 +689,14 @@ async function handlePanelApi(request, env, url) {
         item.stop_gap ? 1 : 0,
         item.same_bar_collision ? 1 : 0, Number(item.max_favorable_r || 0),
         Number(item.max_adverse_r || 0), item.stop_reason ?? null, targetStage, targetStageTime, Date.now()
-      ).run();
-      synced++;
+      ));
     }
-    return panelJson({ ok: true, synced });
+    // D1 batch avoids one network round trip per record. Validate the entire
+    // payload first, then commit in bounded chunks to keep requests predictable.
+    for (let offset = 0; offset < statements.length; offset += 50) {
+      await env.UPDATES.batch(statements.slice(offset, offset + 50));
+    }
+    return panelJson({ ok: true, synced: statements.length });
   }
   if (url.pathname === "/api/admin-user" && request.method === "POST") {
     const authorization = request.headers.get("Authorization") || "";
