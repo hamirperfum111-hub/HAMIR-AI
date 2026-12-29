@@ -968,13 +968,19 @@ test("fast smart discovery ranks live perpetuals without dispatching a GitHub wo
     const target = new URL(String(url));
     calls.push(target.pathname);
     if (target.pathname === "/futures/markets") {
-      return new Response(JSON.stringify({ items: [{ ticker_id: "BTCUSDT" }, { ticker_id: "ETHUSDT" }] }), { status: 200 });
+      const items = [{ ticker_id: "BTCUSDT" }, { ticker_id: "ETHUSDT" }];
+      for (let index = 2; index < 60; index++) items.push({ ticker_id: "COIN" + index + "USDT" });
+      return new Response(JSON.stringify({ items }), { status: 200 });
     }
     if (target.pathname === "/futures/markets/stats") {
-      return new Response(JSON.stringify({ items: [
+      const items = [
         { ticker_id: "BTCUSDT", quoteVolume: 2000 },
         { ticker_id: "ETHUSDT", quoteVolume: 1000 },
-      ] }), { status: 200 });
+      ];
+      for (let index = 2; index < 60; index++) {
+        items.push({ ticker_id: "COIN" + index + "USDT", quoteVolume: 1000 - index });
+      }
+      return new Response(JSON.stringify({ items }), { status: 200 });
     }
     if (target.pathname === "/futures/udf/history") {
       const symbol = target.searchParams.get("symbol");
@@ -1009,10 +1015,10 @@ test("fast smart discovery ranks live perpetuals without dispatching a GitHub wo
     assert.equal(result.candidate.symbol, "BTCUSDT");
     assert.equal(result.candidate.direction, "LONG");
     assert.ok(result.candidate.score > 0);
-    assert.equal(result.candidate.universe_count, 2);
-    assert.equal(result.candidate.history_checked, 2);
+    assert.equal(result.candidate.universe_count, 60);
+    assert.equal(result.candidate.history_checked, 20);
     assert.equal(result.candidate.shortlist[0].symbol, "BTCUSDT");
-    assert.equal(calls.filter(path => path === "/futures/udf/history").length, 2);
+    assert.equal(calls.filter(path => path === "/futures/udf/history").length, 20);
     assert.equal(calls.some(path => path.includes("api.github.com")), false);
   } finally {
     globalThis.fetch = originalFetch;
