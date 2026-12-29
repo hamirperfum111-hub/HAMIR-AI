@@ -599,6 +599,8 @@ def test_adaptive_research_evaluates_independent_engines_without_short_circuit(m
     assert calls.count("sweep") == 2
     assert calls.count("momentum") == 2
     assert calls.count("sp2l") == 2
+    assert "TREND_PULLBACK_15M_EVALUATED" in diagnostics
+    assert "TREND_PULLBACK_30M_EVALUATED" in diagnostics
     assert "ADAPTIVE_VALID_CANDIDATES:6" in diagnostics
 
 
