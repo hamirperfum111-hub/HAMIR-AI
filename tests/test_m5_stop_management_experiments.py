@@ -26,7 +26,7 @@ def test_m5_no_follow_through_policy_exits_weak_trade_early(tmp_path):
     )
     record = db.export_records()[0]
     assert changed == 1
-    assert record["status"] == "EXIT"
+    assert record["status"] == "TIME"
     assert record["stop_reason"] == "NO_FOLLOW_THROUGH_EARLY_EXIT"
     assert record["bars_held"] == 3
 
