@@ -234,10 +234,10 @@ jobs:
               }
               const channel = chat.data.result;
               console.log("Telegram destination verified: @" + (channel.username || "private-channel") + " (id " + channel.id + ", type " + channel.type + ").");
-              identityVerified = true;
               if (channel.type !== "channel" || (channel.username || "").toLowerCase() !== "hamir_ai_signal") {
                 throw new Error("Configured Telegram destination is not the expected @Hamir_Ai_signal channel.");
               }
+              identityVerified = true;
               // Verify membership when Telegram exposes it. Some channels return
               // "member list is inaccessible" even when an admin bot can post; in that
               // case retain identity verification and let Telegram's response to a
