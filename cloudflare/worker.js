@@ -353,10 +353,13 @@ async function quickDiscoverMarkets(env) {
     return { symbol, volume };
   }).filter(item => /^[A-Z0-9]{2,24}USDT$/.test(item.symbol) &&
     !["XAUUSDT","PAXGUSDT"].includes(item.symbol) && Number.isFinite(item.volume) && item.volume > 0)
-    .sort((a,b) => b.volume-a.volume).slice(0,8);
+    .sort((a,b) => b.volume-a.volume).slice(0,60);
   if (!universe.length) throw new Error("no_eligible_usdt_perpetuals");
+  // Rank the 60-symbol liquid universe first, then inspect the top 20 by closed candles.
+  // This keeps the fast path bounded without treating eight symbols as the whole market.
+  const historyUniverse = universe.slice(0,20);
   const now = Math.floor(Date.now()/1000);
-  const candles = await Promise.allSettled(universe.map(async item => {
+  const candles = await Promise.allSettled(historyUniverse.map(async item => {
     const interval = 900, countback = 26;
     const payload = await get("/futures/udf/history", {
       symbol:item.symbol, resolution:"15", from:String(now-interval*countback),
@@ -400,7 +403,15 @@ async function quickDiscoverMarkets(env) {
       25*percentile(item.volume,volumes)/100;
     return {symbol:item.symbol,direction:side,score:Number(score.toFixed(1)),coverage:"100%"};
   }).sort((a,b)=>b.score-a.score || a.symbol.localeCompare(b.symbol));
-  return ranked[0];
+  const shortlist = ranked.slice(0,5).map(item => ({
+    symbol:item.symbol, direction:item.direction, score:item.score, coverage:item.coverage,
+  }));
+  return {
+    ...ranked[0],
+    universe_count: universe.length,
+    history_checked: historyUniverse.length,
+    shortlist,
+  };
 }
 
 async function handlePanelApi(request, env, url) {
