@@ -1413,11 +1413,13 @@ def evaluate_adaptive_candidates_research(
                 continue
             candidates.append(candidate)
 
+    # Opposite directions from independent setup families are not a reason
+    # to erase every candidate. The caller performs deterministic arbitration
+    # (score, then fresher timeframe) and executable-quote validation per
+    # candidate. Preserve the candidates and expose the conflict diagnostically.
     directions = {candidate.side for candidate in candidates}
-    if len(directions) > 1:
-        if diagnostics is not None:
-            diagnostics.append("ADAPTIVE_ENGINE_DIRECTION_CONFLICT")
-        return []
+    if len(directions) > 1 and diagnostics is not None:
+        diagnostics.append("ADAPTIVE_ENGINE_DIRECTION_CONFLICT_REQUIRES_ARBITRATION")
     if diagnostics is not None:
         diagnostics.append(f"ADAPTIVE_VALID_CANDIDATES:{len(candidates)}")
         if not candidates:
