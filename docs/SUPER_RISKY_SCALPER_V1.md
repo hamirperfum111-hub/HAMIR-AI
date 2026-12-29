@@ -49,3 +49,8 @@ For the requested 12%–25% *margin* return band, the approximate net underlying
 ## December 27, 2026 risk metadata correction
 
 TheTrueTrade /futures/markets metadata exposes maintenanceMarginRate, maxLeverage, defaultLeverage and notional-based leverageTiers. Hamir Sniper now normalizes these fields and includes them in the research report. The raw MMR unit and the user's intended position notional are not yet independently verified, so the 5m engine withholds leverage and margin-ROI estimates by default. It still detects and tests the technical setup independently. The earlier hypothetical 0.5% MMR / 50x assumption is not treated as venue fact.
+
+
+## Pump-hunt research separation — 2026-12-29
+
+The requested channel-only pump-hunt engine must not be conflated with the existing Super-Risky sweep/reclaim scalper. Its research baseline is the independent 5m impulse/volume-expansion detector, evaluated against a 15m directional context. The 5m branch is currently research-only and historical evidence from the earlier small sample was negative; this commit requests a fresh 120-day read-only TheTrueTrade run with the 5m research branch enabled. No pump-hunt signal is eligible for channel publication until the full cost-aware walk-forward and paper-forward release criteria are met. The intended production surface is the Telegram channel only, not the user panel.
