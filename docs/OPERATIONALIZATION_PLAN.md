@@ -137,3 +137,8 @@ SP2L 120-day strategy backtest and Super-Risky historical validation are still q
 - Telegram membership inspection may return "member list is inaccessible" for this channel. The workflow now checks the administrator list and, when Telegram denies both inspection methods, runs a one-time harmless delivery probe on an explicitly tagged push. Only a successful Telegram send proves the channel can receive messages.
 - Smart discovery uses public read-only market requests when no API credentials are configured; if only one credential is present, it fails clearly as misconfigured. It does not need trading permissions and never places orders.
 - The panel, Worker, and chart endpoints remain read-only. Signal issuance remains a separate explicit user action after the smart shortlist is shown.
+
+
+## Channel connectivity verification trigger — 2026-12-29
+
+A single harmless Telegram delivery probe is requested by this tagged documentation commit. It contains no trading recommendation, entry, stop, target, or execution instruction. The publisher must remain fail-closed for unapproved engines.
