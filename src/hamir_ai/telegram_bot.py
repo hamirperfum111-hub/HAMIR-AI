@@ -625,6 +625,7 @@ async def _scan_market_with_http_client(
     adaptive_shadow_candidates: list[str] = []
     gold_shadow_rejections: dict[str, int] = {}
     gold_shadow_candidates: list[str] = []
+    manual_structure_reports: dict[str, str] = {}
 
     async def evaluate(contract):
         paper_only_text = None
@@ -651,6 +652,21 @@ async def _scan_market_with_http_client(
             # independently enforces its own 200-hour history requirement.
             hourly_minimum = 3 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 200
             client.validate_candle_series(c60, "60", minimum=hourly_minimum)
+        # A manually selected coin gets an explicit structure map before setup
+        # arbitration: confirmed swing levels, recent range extremes and
+        # multi-timeframe HH/HL or LH/LL context.
+        if requested is not None and not is_gold:
+            snapshots = [
+                snapshot for snapshot in (
+                    analyze_structure(c15, "15m"),
+                    analyze_structure(c30, "30m") if c30 else None,
+                    analyze_structure(c60, "1h") if c60 else None,
+                ) if snapshot is not None
+            ]
+            if snapshots:
+                manual_structure_reports[contract.market_symbol] = format_manual_structure(
+                    contract.market_symbol, snapshots,
+                )
         if not _decision_candle_is_fresh(c15, now):
             funnel["stale_candles"] = funnel.get("stale_candles", 0) + 1
             rejection_counts["STALE_15M_DECISION_CANDLE"] = rejection_counts.get(
@@ -1138,6 +1154,10 @@ async def _scan_market_with_http_client(
         f" | خطاهای کندل/تحلیل: {errors}"
         "\nدفتر سفارش فقط پس از کشف ستاپ واقعی و برای اعتبارسنجی قیمت اجرایی دریافت شد."
     )
+    if manual_structure_reports:
+        summary += "\n\n" + "\n\n".join(
+            manual_structure_reports[symbol] for symbol in sorted(manual_structure_reports)
+        )
     if evaluation_failures:
         summary += "\nخطای تحلیل: " + " | ".join(
             f"{symbol}: {error}" for symbol, error in evaluation_failures[:3]
