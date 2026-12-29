@@ -24,6 +24,8 @@ from hamir_ai.exchange.client import TheTrueTradeClient
 from hamir_ai.scanner import best_executable_quotes, orderbook_is_fresh
 from hamir_ai.asset_selection import rank_contracts, rank_discovery_contracts
 from hamir_ai.strategy import evaluate_adaptive_candidates_research, evaluate_hsltc, evaluate_regime_router_research
+from hamir_ai.magic_cat_v2 import evaluate_magic_cat_v2_research
+from hamir_ai.market_structure import analyze_structure, format_manual_structure
 from hamir_ai.gold_strategy import evaluate_gold_15m, evaluate_gold_30m, evaluate_gold_breakout_retest_research, choose_gold_entry_instruction
 from hamir_ai.paper_ledger import PaperLedger
 from hamir_ai.gold_context import session_context
@@ -91,6 +93,37 @@ def _crypto_targets_within_bands(entry: float, side: str, targets) -> bool:
     if side == "LONG":
         return entry < values[0] < values[1] < values[2]
     return entry > values[0] > values[1] > values[2]
+
+
+def _promote_fallback_candidate(primary, magic_cat_v2_candidate, adaptive_candidates, diagnostics=None):
+    """Promote a research candidate to the normal execution-validation path.
+
+    This does not authorize publication: every returned candidate still passes
+    executable quote, freshness, spread, target-order and engine release gates.
+    """
+    remaining = list(adaptive_candidates)
+    if primary is not None:
+        return primary, remaining
+    selected = magic_cat_v2_candidate
+    reason = "MAGIC_CAT_V2_PROMOTED_TO_PRIMARY_EXECUTION_VALIDATION"
+    if selected is None and remaining:
+        selected = remaining.pop(0)
+        reason = "MAGIC_CAT_ADAPTIVE_FALLBACK_PROMOTED_TO_EXECUTION_VALIDATION"
+    if selected is not None:
+        remaining = [
+            item for item in remaining
+            if not (
+                item.side == selected.side
+                and item.setup_type == selected.setup_type
+                and item.timeframe == selected.timeframe
+                and item.entry_reference == selected.entry_reference
+                and item.stop == selected.stop
+                and tuple(item.targets) == tuple(selected.targets)
+            )
+        ]
+        if diagnostics is not None:
+            diagnostics.append(reason)
+    return selected, remaining
 
 
 def _strategy_approved() -> bool:
@@ -624,6 +657,7 @@ async def _scan_market_with_http_client(
     adaptive_shadow_candidates: list[str] = []
     gold_shadow_rejections: dict[str, int] = {}
     gold_shadow_candidates: list[str] = []
+    manual_structure_reports: dict[str, str] = {}
 
     async def evaluate(contract):
         paper_only_text = None
@@ -650,6 +684,22 @@ async def _scan_market_with_http_client(
             # independently enforces its own 200-hour history requirement.
             hourly_minimum = 3 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 200
             client.validate_candle_series(c60, "60", minimum=hourly_minimum)
+        is_gold = contract.market_symbol in {"XAUUSDT", "PAXGUSDT"}
+        # A manually selected coin gets an explicit structure map before setup
+        # arbitration: confirmed swing levels, recent range extremes and
+        # multi-timeframe HH/HL or LH/LL context.
+        if requested is not None and not is_gold:
+            snapshots = [
+                snapshot for snapshot in (
+                    analyze_structure(c15, "15m"),
+                    analyze_structure(c30, "30m") if c30 else None,
+                    analyze_structure(c60, "1h") if c60 else None,
+                ) if snapshot is not None
+            ]
+            if snapshots:
+                manual_structure_reports[contract.market_symbol] = format_manual_structure(
+                    contract.market_symbol, snapshots,
+                )
         if not _decision_candle_is_fresh(c15, now):
             funnel["stale_candles"] = funnel.get("stale_candles", 0) + 1
             rejection_counts["STALE_15M_DECISION_CANDLE"] = rejection_counts.get(
@@ -664,7 +714,6 @@ async def _scan_market_with_http_client(
             ledger.process_candles(contract.market_symbol, c30, timeframe="30m")
         diagnostics: list[str] = []
         macro = None
-        is_gold = contract.market_symbol in {"XAUUSDT", "PAXGUSDT"}
         if is_gold:
             if gold_calendar_failed:
                 rejection_counts["GOLD_MACRO_CALENDAR_UNAVAILABLE"] = rejection_counts.get("GOLD_MACRO_CALENDAR_UNAVAILABLE", 0) + 1
@@ -704,6 +753,54 @@ async def _scan_market_with_http_client(
             candidate = gold_candidates[0] if gold_candidates else None
         else:
             candidate = evaluate_hsltc(c15, c30, c60, diagnostics=diagnostics)
+        # Evaluate independent Magic Cat families on every crypto symbol, not
+        # only when the primary engine returns None. They remain research-only
+        # unless their own release approval is explicitly enabled.
+        adaptive_diagnostics: list[str] = []
+        adaptive_candidates = (
+            [] if is_gold else evaluate_adaptive_candidates_research(
+                c15, c30, c60, diagnostics=adaptive_diagnostics,
+            )
+        )
+        # Add the Magic Cat V2 research selector to the real Telegram scan
+        # candidate pool. It is still subject to the same live quote, freshness,
+        # spread, net-RR and engine release gates below; this does not approve
+        # live publishing or turn a paper candidate into a live signal.
+        magic_cat_v2_diagnostics: list[str] = []
+        magic_cat_v2_candidate = (
+            None if is_gold else evaluate_magic_cat_v2_research(
+                c15, c30, c60, diagnostics=magic_cat_v2_diagnostics,
+            )
+        )
+        if magic_cat_v2_candidate is not None:
+            v2_key = (
+                magic_cat_v2_candidate.side,
+                magic_cat_v2_candidate.setup_type,
+                magic_cat_v2_candidate.timeframe,
+                magic_cat_v2_candidate.entry_reference,
+                magic_cat_v2_candidate.stop,
+                tuple(magic_cat_v2_candidate.targets),
+            )
+            existing_keys = {
+                (item.side, item.setup_type, item.timeframe, item.entry_reference, item.stop, tuple(item.targets))
+                for item in adaptive_candidates
+            }
+            if v2_key not in existing_keys:
+                adaptive_candidates.append(magic_cat_v2_candidate)
+        _record_rejection_counts(rejection_counts, magic_cat_v2_diagnostics)
+        adaptive_candidates = sorted(
+            adaptive_candidates,
+            key=lambda item: (float(item.score), 1 if item.timeframe == "15m" else 0, item.setup_type),
+            reverse=True,
+        )
+        # Critical fallback: the previous flow returned early whenever the
+        # primary HSLTC evaluator found nothing, so valid independent Magic Cat
+        # candidates never reached executable quote validation. Promote the V2
+        # selector's candidate first, then the remaining adaptive candidates.
+        candidate, adaptive_candidates = _promote_fallback_candidate(
+            candidate, magic_cat_v2_candidate, adaptive_candidates,
+            diagnostics=adaptive_diagnostics,
+        )
         if candidate is None:
             funnel["strategy_rejections"] = funnel.get("strategy_rejections", 0) + 1
             _record_rejection_counts(rejection_counts, diagnostics)
@@ -765,22 +862,11 @@ async def _scan_market_with_http_client(
                 # Independently evaluate Sweep-Reclaim, Momentum Breakout and
                 # SP2L as a paper-only research family. This deliberately does
                 # not replace the live HSLTC candidate or bypass release gates.
-                adaptive_diagnostics: list[str] = []
-                adaptive_candidates = evaluate_adaptive_candidates_research(
-                    c15, c30, c60, diagnostics=adaptive_diagnostics,
-                )
                 if adaptive_candidates:
-                    # One best research candidate per symbol per scan keeps
-                    # quote load bounded while preserving family labels for
-                    # forward outcome comparison.
-                    adaptive_candidate = max(
-                        adaptive_candidates,
-                        key=lambda item: (
-                            float(item.score),
-                            1 if item.timeframe == "15m" else 0,
-                            item.setup_type,
-                        ),
-                    )
+                    # Keep every independent family in priority order. A failed
+                    # executable entry for the first setup must not hide a
+                    # different valid setup on the same asset.
+                    adaptive_candidate = adaptive_candidates[0]
                     funnel["adaptive_shadow_candidates"] = funnel.get("adaptive_shadow_candidates", 0) + 1
                     adaptive_shadow_candidates.append(
                         f"{contract.market_symbol}:{adaptive_candidate.side}/"
@@ -947,21 +1033,43 @@ async def _scan_market_with_http_client(
             rejection_counts["FINAL_SPREAD_TOO_WIDE"] = rejection_counts.get("FINAL_SPREAD_TOO_WIDE", 0) + 1
             return None
         funnel["spread_eligible"] = funnel.get("spread_eligible", 0) + 1
-        candidate_options = gold_candidates if is_gold else [candidate]
+        candidate_options = (
+            gold_candidates if is_gold else
+            ([candidate] if candidate is not None else []) + adaptive_candidates
+        )
         rebased = None
         selected_candidate = None
+        entry_time = None
         for candidate_option in candidate_options:
             trial = _rebase_candidate_to_orderbook(candidate_option, fresh_bid, fresh_ask)
-            if trial is not None:
-                candidate = candidate_option
-                selected_candidate = candidate_option
-                rebased = trial
-                break
-        if rebased is None:
+            if trial is None:
+                continue
+            trial_entry_time = _candidate_entry_boundary(candidate_option, c15, c30)
+            trial_max_age = 20 * 60 if candidate_option.timeframe == "15m" else 35 * 60
+            if not 0 <= int(now) - trial_entry_time <= trial_max_age:
+                rejection_counts["STALE_CANDIDATE_TIMEFRAME_CANDLE"] = rejection_counts.get(
+                    "STALE_CANDIDATE_TIMEFRAME_CANDLE", 0
+                ) + 1
+                continue
+            trial_entry, _, trial_targets = trial
+            if not is_gold and not _crypto_targets_within_bands(
+                trial_entry, candidate_option.side, trial_targets,
+            ):
+                rejection_counts["FINAL_EXECUTABLE_TARGET_ORDER_INVALID"] = rejection_counts.get(
+                    "FINAL_EXECUTABLE_TARGET_ORDER_INVALID", 0
+                ) + 1
+                continue
+            selected_candidate = candidate_option
+            rebased = trial
+            entry_time = trial_entry_time
+            break
+        if rebased is None or selected_candidate is None:
             funnel["entry_rejections"] = funnel.get("entry_rejections", 0) + 1
-            rejection_counts["STALE_OR_INVALID_EXECUTABLE_ENTRY"] = rejection_counts.get("STALE_OR_INVALID_EXECUTABLE_ENTRY", 0) + 1
+            rejection_counts["ALL_CANDIDATE_OPTIONS_FAILED_EXECUTABLE_VALIDATION"] = (
+                rejection_counts.get("ALL_CANDIDATE_OPTIONS_FAILED_EXECUTABLE_VALIDATION", 0) + 1
+            )
             return None
-        candidate = selected_candidate or candidate
+        candidate = selected_candidate
         entry, stop, targets = rebased
         if not is_gold and not _crypto_targets_within_bands(entry, candidate.side, targets):
             funnel["entry_rejections"] = funnel.get("entry_rejections", 0) + 1
@@ -985,13 +1093,7 @@ async def _scan_market_with_http_client(
                 return None
         # Anchor paper evaluation after the latest closed 15m candle used by
         # the live decision, even when the underlying setup is 30m.
-        paper_entry_time = _candidate_entry_boundary(candidate, c15, c30)
-        candidate_max_age = 20 * 60 if candidate.timeframe == "15m" else 35 * 60
-        candidate_age = int(now) - paper_entry_time
-        if not 0 <= candidate_age <= candidate_max_age:
-            funnel["stale_candles"] = funnel.get("stale_candles", 0) + 1
-            rejection_counts["STALE_CANDIDATE_TIMEFRAME_CANDLE"] = rejection_counts.get("STALE_CANDIDATE_TIMEFRAME_CANDLE", 0) + 1
-            return None
+        paper_entry_time = entry_time if entry_time is not None else _candidate_entry_boundary(candidate, c15, c30)
         signal_candle_time = _signal_candle_label(paper_entry_time)
         inserted = ledger.record_signal(
             symbol=contract.market_symbol,
@@ -1118,6 +1220,10 @@ async def _scan_market_with_http_client(
         f" | خطاهای کندل/تحلیل: {errors}"
         "\nدفتر سفارش فقط پس از کشف ستاپ واقعی و برای اعتبارسنجی قیمت اجرایی دریافت شد."
     )
+    if manual_structure_reports:
+        summary += "\n\n" + "\n\n".join(
+            manual_structure_reports[symbol] for symbol in sorted(manual_structure_reports)
+        )
     if evaluation_failures:
         summary += "\nخطای تحلیل: " + " | ".join(
             f"{symbol}: {error}" for symbol, error in evaluation_failures[:3]
@@ -1334,7 +1440,11 @@ async def _scan_super_risky_market_with_http_client(
                 candles = client.closed_candles(raw, "5", now)
                 client.validate_candle_series(candles, "5", minimum=220)
                 # Advance already-open 5m paper positions before looking for a new setup.
-                ledger.process_candles(contract.market_symbol, candles, timeframe="5m")
+                ledger.process_candles(
+                    contract.market_symbol, candles, timeframe="5m",
+                    no_follow_through_bars=3, no_follow_through_mfe_r=0.25,
+                    protect_profit_after_r=0.75,
+                )
                 candidate = evaluate_super_risky_5m(
                     candles,
                     asof_timestamp=now,

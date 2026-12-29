@@ -688,3 +688,26 @@ def test_report_includes_each_stop_case_and_negative_setup_release_action(tmp_pa
     action = next(x for x in report["strategy_health_actions"] if x["setup_type"] == "M5_EMA200_SWEEP_RECLAIM")
     assert action["closed"] == 35
     assert action["automatic_release_action"] == "HOLD_OUT_OF_LIVE_RELEASE_NEGATIVE_EXPECTANCY"
+
+
+def test_zero_target_setup_is_quarantined_after_ten_closed_losses(tmp_path):
+    db = ledger(tmp_path / "early-quarantine.sqlite3")
+    for i in range(12):
+        signal_time = 900 + i * 900
+        db.record_signal(
+            symbol="TESTUSDT", side="SHORT", setup_type="MAGIC_CAT_SHADOW_BAD_RETEST_15M",
+            signal_time=signal_time, entry=100, stop=101,
+            targets=(98, 97, 96), timeframe="15m",
+        )
+        db.process_candles(
+            "TESTUSDT",
+            [candle(signal_time + 900, 100, 101.2, 99.9, 100.2)],
+            timeframe="15m",
+        )
+    action = next(
+        item for item in db.report()["strategy_health_actions"]
+        if item["setup_type"] == "MAGIC_CAT_SHADOW_BAD_RETEST_15M"
+    )
+    assert action["closed"] == 12
+    assert action["targets"] == 0
+    assert action["automatic_release_action"] == "HOLD_OUT_OF_LIVE_RELEASE_NEGATIVE_EXPECTANCY"
