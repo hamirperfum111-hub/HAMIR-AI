@@ -209,3 +209,33 @@ def test_loss_making_shadow_router_is_disabled_in_production_even_if_env_is_set(
     assert _shadow_router_enabled() is False
     monkeypatch.setenv("HAMIR_ENABLE_SHADOW_ROUTER", "true")
     assert _shadow_router_enabled() is False
+
+
+def test_detailed_entry_validation_reports_precise_rejection_reason():
+    from types import SimpleNamespace
+    from hamir_ai.telegram_bot import _rebase_candidate_to_orderbook_detailed
+
+    candidate = SimpleNamespace(
+        side="LONG", entry_reference=100.0, stop=99.0,
+        targets=(101.8, 102.2, 103.0),
+    )
+    levels, reason = _rebase_candidate_to_orderbook_detailed(candidate, 100.0, 100.01)
+    assert levels is not None
+    assert reason is None
+
+    levels, reason = _rebase_candidate_to_orderbook_detailed(candidate, 100.3, 100.31)
+    assert levels is None
+    assert reason == "ENTRY_DRIFT_OVER_0_20R"
+
+
+def test_detailed_entry_validation_reports_net_rr_failure():
+    from types import SimpleNamespace
+    from hamir_ai.telegram_bot import _rebase_candidate_to_orderbook_detailed
+
+    candidate = SimpleNamespace(
+        side="LONG", entry_reference=100.0, stop=99.0,
+        targets=(100.5, 101.0, 102.0),
+    )
+    levels, reason = _rebase_candidate_to_orderbook_detailed(candidate, 100.0, 100.01)
+    assert levels is None
+    assert reason.startswith("NET_RR_BELOW_1_2R:")
