@@ -302,17 +302,24 @@ async function verifyTelegramInitData(initData, botToken) {
 
 async function quickDiscoverMarkets(env) {
   const base = String(env.T3_API_BASE_URL || "https://apiv2.thetruetrade.io").replace(/\/+$/, "");
-  if (!env.T3_API_KEY || !env.T3_API_SECRET) throw new Error("market_data_auth_not_configured");
+  if (Boolean(env.T3_API_KEY) !== Boolean(env.T3_API_SECRET)) {
+    throw new Error("market_data_auth_misconfigured");
+  }
   async function get(path, params = {}) {
     const query = new URLSearchParams(params).toString();
     const uri = path + (query ? "?" + query : "");
-    const timestamp = String(Date.now());
-    const signature = hex(await hmacSha256(
-      new TextEncoder().encode(env.T3_API_SECRET), timestamp + "GET" + uri,
-    ));
+    const headers = { Accept: "application/json" };
+    if (env.T3_API_KEY && env.T3_API_SECRET) {
+      const timestamp = String(Date.now());
+      const signature = hex(await hmacSha256(
+        new TextEncoder().encode(env.T3_API_SECRET), timestamp + "GET" + uri,
+      ));
+      headers["X-API-Key"] = env.T3_API_KEY;
+      headers["X-Timestamp"] = timestamp;
+      headers["X-Signature"] = signature;
+    }
     const response = await fetch(base + uri, {
-      headers: { Accept: "application/json", "X-API-Key": env.T3_API_KEY,
-        "X-Timestamp": timestamp, "X-Signature": signature },
+      headers,
       signal: AbortSignal.timeout(4300),
     });
     if (!response.ok) throw new Error("market_data_http_" + response.status);
