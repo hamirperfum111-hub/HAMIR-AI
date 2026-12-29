@@ -1009,6 +1009,9 @@ test("fast smart discovery ranks live perpetuals without dispatching a GitHub wo
     assert.equal(result.candidate.symbol, "BTCUSDT");
     assert.equal(result.candidate.direction, "LONG");
     assert.ok(result.candidate.score > 0);
+    assert.equal(result.candidate.universe_count, 2);
+    assert.equal(result.candidate.history_checked, 2);
+    assert.equal(result.candidate.shortlist[0].symbol, "BTCUSDT");
     assert.equal(calls.filter(path => path === "/futures/udf/history").length, 2);
     assert.equal(calls.some(path => path.includes("api.github.com")), false);
   } finally {
