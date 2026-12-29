@@ -156,3 +156,8 @@ A single harmless Telegram delivery probe is requested by this tagged documentat
 ## Telegram delivery recheck
 
 A one-time, non-trading channel connectivity probe is requested by this tagged commit. It contains no market recommendation, entry, stop, target, or trade instruction. A successful send is the only confirmation of current channel posting access when Telegram hides membership inspection.
+
+
+## Telegram permission check latency correction
+
+- Telegram's membership-list denial is deterministic, but the workflow previously caught and retried it several times. The membership check now stops retrying deterministic 4xx and 'member list is inaccessible' responses immediately, then proceeds to the administrator-list check and the explicitly tagged, one-time non-trading delivery probe. The probe result is the deciding evidence when Telegram hides membership inspection.
