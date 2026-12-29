@@ -97,6 +97,8 @@ def confirm_pending_fill(
     """Confirm a simulated fill only from a fresh, executable two-sided quote."""
     if order.status != "TOUCHED_UNCONFIRMED":
         return order
+    if now >= order.expires_at:
+        return replace(order, status="EXPIRED", reason="ENTRY_WINDOW_EXPIRED_BEFORE_FILL_CONFIRMATION")
     if not all(isfinite(float(v)) for v in (bid, ask, max_spread_pct)) or bid <= 0 or ask <= bid:
         return replace(order, status="CANCELLED_INVALIDATION", reason="INVALID_EXECUTABLE_QUOTE")
     if quote_timestamp > now or now - quote_timestamp > max_quote_age_seconds:
@@ -108,8 +110,12 @@ def confirm_pending_fill(
         if ask > order.entry:
             return replace(order, status="CANCELLED_INVALIDATION", reason="LIMIT_PRICE_NOT_EXECUTABLE")
         fill = min(order.entry, ask)
+        if fill <= order.stop:
+            return replace(order, status="CANCELLED_INVALIDATION", reason="QUOTE_ALREADY_BEYOND_STOP")
     else:
         if bid < order.entry:
             return replace(order, status="CANCELLED_INVALIDATION", reason="LIMIT_PRICE_NOT_EXECUTABLE")
         fill = max(order.entry, bid)
+        if fill >= order.stop:
+            return replace(order, status="CANCELLED_INVALIDATION", reason="QUOTE_ALREADY_BEYOND_STOP")
     return replace(order, status="FILLED_SIMULATED", fill_price=fill, reason="FRESH_QUOTE_CONFIRMED")
