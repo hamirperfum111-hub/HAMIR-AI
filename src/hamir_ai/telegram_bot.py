@@ -762,6 +762,27 @@ async def _scan_market_with_http_client(
             key=lambda item: (float(item.score), 1 if item.timeframe == "15m" else 0, item.setup_type),
             reverse=True,
         )
+        # Critical fallback: the previous flow returned early whenever the
+        # primary HSLTC evaluator found nothing, so valid independent Magic Cat
+        # candidates never reached executable quote validation. Promote the V2
+        # selector's candidate first, then the remaining adaptive candidates.
+        if candidate is None and magic_cat_v2_candidate is not None:
+            candidate = magic_cat_v2_candidate
+            adaptive_candidates = [
+                item for item in adaptive_candidates
+                if not (
+                    item.side == candidate.side
+                    and item.setup_type == candidate.setup_type
+                    and item.timeframe == candidate.timeframe
+                    and item.entry_reference == candidate.entry_reference
+                    and item.stop == candidate.stop
+                    and tuple(item.targets) == tuple(candidate.targets)
+                )
+            ]
+            adaptive_diagnostics.append("MAGIC_CAT_V2_PROMOTED_TO_PRIMARY_EXECUTION_VALIDATION")
+        elif candidate is None and adaptive_candidates:
+            candidate = adaptive_candidates.pop(0)
+            adaptive_diagnostics.append("MAGIC_CAT_ADAPTIVE_FALLBACK_PROMOTED_TO_EXECUTION_VALIDATION")
         if candidate is None:
             funnel["strategy_rejections"] = funnel.get("strategy_rejections", 0) + 1
             _record_rejection_counts(rejection_counts, diagnostics)
