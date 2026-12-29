@@ -15,7 +15,7 @@ from hamir_ai.strategy import (
 )
 
 
-def _candidate_quality(candidate: SignalCandidate) -> tuple[float, float, float, bool]:
+def _candidate_quality(candidate: SignalCandidate) -> tuple[float, float, bool]:
     """Rank valid candidates by reward/risk quality, then setup score and freshness."""
     risk = (
         candidate.entry_reference - candidate.stop
@@ -27,7 +27,6 @@ def _candidate_quality(candidate: SignalCandidate) -> tuple[float, float, float,
     return (
         min(tp1_r, 3.0) * 20.0 + min(tp3_r, 6.0) * 3.0,
         float(candidate.score),
-        float(candidate.timeframe == "15m"),
         candidate.timeframe == "15m",
     )
 
