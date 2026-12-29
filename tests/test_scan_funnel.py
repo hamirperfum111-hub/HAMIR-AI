@@ -217,7 +217,7 @@ def test_detailed_entry_validation_reports_precise_rejection_reason():
 
     candidate = SimpleNamespace(
         side="LONG", entry_reference=100.0, stop=99.0,
-        targets=(101.5, 102.0, 103.0),
+        targets=(101.8, 102.2, 103.0),
     )
     levels, reason = _rebase_candidate_to_orderbook_detailed(candidate, 100.0, 100.01)
     assert levels is not None
