@@ -207,6 +207,14 @@ jobs:
                     || /member list is inaccessible/i.test(lastError.message)) throw lastError;
               } catch (error) {
                 lastError = error;
+                const reason = String(error?.message || error);
+                // Membership-list denial is deterministic, not transient. Do not
+                // waste 15 seconds retrying it; proceed immediately to the admin
+                // list and, if needed, the tagged one-time delivery probe.
+                if (/member list is inaccessible/i.test(reason)
+                    || /Telegram HTTP 4(?!29)/i.test(reason)) {
+                  throw error;
+                }
               }
               if (attempt < 4) {
                 const waitMs = Math.min(1000 * (2 ** attempt), 8000);
