@@ -616,8 +616,10 @@ def test_adaptive_research_rejects_conflicting_engine_directions(monkeypatch):
     monkeypatch.setattr("hamir_ai.strategy.evaluate_sp2l_research", lambda *args, **kwargs: None)
 
     diagnostics = []
-    assert evaluate_adaptive_candidates_research(bars, [], [], diagnostics=diagnostics) == []
-    assert "ADAPTIVE_ENGINE_DIRECTION_CONFLICT" in diagnostics
+    candidates = evaluate_adaptive_candidates_research(bars, [], [], diagnostics=diagnostics)
+    assert candidates == [long_candidate, short_candidate]
+    assert "ADAPTIVE_ENGINE_DIRECTION_CONFLICT_REQUIRES_ARBITRATION" in diagnostics
+    assert "ADAPTIVE_VALID_CANDIDATES:2" in diagnostics
 
 
 def test_adaptive_shadow_includes_structure_break_retest_without_fvg_gate(monkeypatch):
