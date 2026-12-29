@@ -71,6 +71,9 @@ class FakeD1 {
       },
     };
   }
+  async batch(statements) {
+    return Promise.all(statements.map(statement => statement.run()));
+  }
 }
 
 function env() {
