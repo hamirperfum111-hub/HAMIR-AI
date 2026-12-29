@@ -1366,10 +1366,14 @@ def evaluate_adaptive_candidates_research(
         candles_15m, candles_30m, candles_1h, _prevalidated=_prevalidated,
     )
     candidates: list[SignalCandidate] = []
+    # Imported lazily to keep the SP2L V2 research module isolated from the
+    # core strategy module while making it visible to the paper-only funnel.
+    from hamir_ai.sp2l_v2 import evaluate_sp2l_v2_research
     engines = (
         ("SWEEP_RECLAIM", evaluate_sweep_reclaim_research),
         ("MOMENTUM_BREAKOUT", evaluate_momentum_breakout_research),
         ("SP2L", evaluate_sp2l_research),
+        ("SP2L_V2", evaluate_sp2l_v2_research),
         ("STRUCTURE_BREAK_RETEST", evaluate_structure_pullback_research),
         ("TREND_PULLBACK", evaluate_trend_pullback_research),
     )
