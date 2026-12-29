@@ -589,7 +589,14 @@ class PaperLedger:
         for row in setup_health_rows:
             closed_count = int(row["closed"] or 0)
             expectancy = float(row["expectancy"] or 0)
-            if closed_count >= 30 and expectancy < 0:
+            stops = int(row["stops"] or 0)
+            targets = int(row["targets"] or 0)
+            # A setup with at least 10 closed trades, zero targets and
+            # negative net expectancy is already showing a repeatable failure
+            # pattern. Do not hide it behind the generic 30-trade sample rule.
+            if expectancy < 0 and (
+                closed_count >= 30 or (closed_count >= 10 and targets == 0 and stops == closed_count)
+            ):
                 action = "HOLD_OUT_OF_LIVE_RELEASE_NEGATIVE_EXPECTANCY"
             elif closed_count < 30:
                 action = "KEEP_PAPER_INSUFFICIENT_SAMPLE"
@@ -597,8 +604,8 @@ class PaperLedger:
                 action = "ELIGIBLE_FOR_FURTHER_OOS_REVIEW_NOT_AUTO_PROMOTED"
             strategy_health_actions.append({
                 "setup_type": row["setup_type"], "closed": closed_count,
-                "stops": int(row["stops"] or 0),
-                "targets": int(row["targets"] or 0),
+                "stops": stops,
+                "targets": targets,
                 "net_expectancy_pct_per_trade": round(expectancy, 5),
                 "automatic_release_action": action,
             })
