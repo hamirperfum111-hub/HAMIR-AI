@@ -129,3 +129,11 @@ Confirmed: panel deployment succeeded; 378 Python tests and JavaScript syntax va
 Critical channel blocker is now proven rather than assumed: Telegram sendMessage returned “Forbidden: bot is not a member of the channel chat.” The configured bot and channel identities are correct, but the bot is not a channel member. A channel owner/admin must add @Gold_signal_Hai_Bot as an administrator and grant Post Messages. The workflow now checks the administrator list and fails closed unless that permission is verifiable. No trading signal has been fabricated or posted.
 
 SP2L 120-day strategy backtest and Super-Risky historical validation are still queued/running; do not mark either complete until the report artifacts exist and are reviewed. Keep all source-controlled engine approvals closed pending cost-aware out-of-sample and forward-paper evidence.
+
+
+## 2026-12-29 operational gate update
+
+- The channel publisher loop is enabled in the scheduled workflow. This does not release a strategy: the source-controlled crypto, gold, and Super-Risky engine approvals remain false, and each also requires its separate runtime approval secret.
+- Telegram membership inspection may return "member list is inaccessible" for this channel. The workflow now checks the administrator list and, when Telegram denies both inspection methods, runs a one-time harmless delivery probe on an explicitly tagged push. Only a successful Telegram send proves the channel can receive messages.
+- Smart discovery uses public read-only market requests when no API credentials are configured; if only one credential is present, it fails clearly as misconfigured. It does not need trading permissions and never places orders.
+- The panel, Worker, and chart endpoints remain read-only. Signal issuance remains a separate explicit user action after the smart shortlist is shown.
