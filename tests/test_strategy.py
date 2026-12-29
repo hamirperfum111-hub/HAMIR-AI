@@ -689,3 +689,30 @@ def test_adaptive_best_research_abstains_when_no_candidate(monkeypatch):
         lambda *args, **kwargs: [],
     )
     assert strategy.evaluate_adaptive_best_research([], [], [], _prevalidated=True) is None
+
+
+
+def test_adaptive_research_routes_sp2l_v2_into_paper_funnel(monkeypatch):
+    from hamir_ai import strategy
+    from hamir_ai import sp2l_v2
+
+    bars = make_candles([(100, 100.2, 99.8, 100.05)] * 230)
+    candidate = strategy.SignalCandidate(
+        side="LONG", score=84, entry_reference=100.0, stop=99.0,
+        targets=(102.0, 103.0, 104.0), setup_type="SP2L_V2_TEST",
+        reasons=("test",), timeframe="15m",
+    )
+    monkeypatch.setattr(
+        strategy, "classify_market_regime",
+        lambda *args, **kwargs: strategy.MarketRegime(label="TRANSITION"),
+    )
+    monkeypatch.setattr(
+        sp2l_v2, "evaluate_sp2l_v2_research",
+        lambda *args, **kwargs: candidate,
+    )
+    diagnostics = []
+    results = strategy.evaluate_adaptive_candidates_research(
+        bars, [], [], diagnostics=diagnostics,
+    )
+    assert candidate in results
+    assert "SP2L_V2_15M_EVALUATED" in diagnostics
