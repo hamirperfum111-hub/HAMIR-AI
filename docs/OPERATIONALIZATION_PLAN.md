@@ -161,3 +161,10 @@ A one-time, non-trading channel connectivity probe is requested by this tagged c
 ## Telegram permission check latency correction
 
 - Telegram's membership-list denial is deterministic, but the workflow previously caught and retried it several times. The membership check now stops retrying deterministic 4xx and 'member list is inaccessible' responses immediately, then proceeds to the administrator-list check and the explicitly tagged, one-time non-trading delivery probe. The probe result is the deciding evidence when Telegram hides membership inspection.
+
+
+## Telegram channel probe result — 2026-12-29
+
+- The one-time direct sendMessage probe was executed against the verified destination @Hamir_Ai_signal using the verified @Gold_signal_Hai_Bot token. Telegram returned the explicit error: `Forbidden: bot is not a member of the channel chat`.
+- The probe step uses continue-on-error so diagnostics do not interrupt market analysis; its outcome must be checked, not its final conclusion. The workflow now checks the step outcome and remains fail-closed when the probe fails.
+- Current external action required: add @Gold_signal_Hai_Bot to @Hamir_Ai_signal as an administrator with Post Messages permission. A previous membership state does not override Telegram's current API response.
