@@ -94,6 +94,9 @@ def test_deployed_mini_app_has_real_candlestick_chart_and_refresh():
     assert "/api/candles?symbol=" in html
     assert "resolution='+encodeURIComponent(resolution)+'&countback=80" in html
     assert "async function loadCandidateCandles(symbol,targetId,resolution='15')" in html
+    # Market-only charts call candleSvg with signal=null; the chart footer must
+    # therefore use optional access instead of dereferencing signal.symbol.
+    assert "escapeHtml(signal?.symbol||'بازار')" in html
     assert "https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev/api/discover" in html
     assert "signal:AbortSignal.timeout(5500)" in html
     assert "selected.clear();selected.add(base);renderCoins();openPage('analysis')" in html
