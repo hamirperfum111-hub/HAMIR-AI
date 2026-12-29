@@ -15,7 +15,7 @@ def test_sp2l_v2_requires_pressure_gap_and_second_leg():
         (100.02, 100.18, 100.02, 100.17),  # directional spike
         (100.19, 100.22, 100.18, 100.21),  # gap completion
         (100.20, 100.21, 100.12, 100.14),  # first pullback
-        (100.15, 100.25, 100.14, 100.24),  # second-leg break
+        (100.15, 100.25, 100.14, 100.22),  # second-leg break
     ]
     candidate = evaluate_sp2l_v2_research(_bars(rows))
     assert candidate is not None
