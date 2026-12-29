@@ -372,16 +372,16 @@ jobs:
           let delivered;
           if (formatTest) {
             delivered = await send(
-              "🧪 HAMIR SNIPER | سیگنال آزمایشی قالب\\n━━━━━━━━━━━━━━\\nنماد: TEST/USDT\\nجهت: LONG 🟢\\nتایم‌فریم: 15m\\nاستراتژی: MAGIC CAT (DEMO)\\nورود: X\\nحد ضرر: Y\\nTP1: X+1\\nTP2: X+2\\nTP3: X+3\\n⛔ تمام مقادیر X و Y ساختگی‌اند؛ این پیام سیگنال واقعی یا توصیه معاملاتی نیست.",
+              "🧪 HAMIR SNIPER | سیگنال آزمایشی قالب\n━━━━━━━━━━━━━━\nنماد: TEST/USDT\nجهت: LONG 🟢\nتایم‌فریم: 15m\nاستراتژی: MAGIC CAT (DEMO)\nورود: X\nحد ضرر: Y\nTP1: X+1\nTP2: X+2\nTP3: X+3\n⛔ تمام مقادیر X و Y ساختگی‌اند؛ این پیام سیگنال واقعی یا توصیه معاملاتی نیست.",
               null
             );
             const outcome = await send(
-              "🏁 HAMIR SNIPER | نتیجه سیگنال آزمایشی\\n━━━━━━━━━━━━━━\\nنماد: TEST/USDT\\nنتیجه نمایشی: TP2 ✅\\nورود/حدضرر/اهداف: مقادیر ساختگی X و Y\\nهیچ معامله‌ای انجام نشده؛ این پیام فقط برای بررسی قالب نتیجه است.",
+              "🏁 HAMIR SNIPER | نتیجه سیگنال آزمایشی\n━━━━━━━━━━━━━━\nنماد: TEST/USDT\nنتیجه نمایشی: TP2 ✅\nورود/حدضرر/اهداف: مقادیر ساختگی X و Y\nهیچ معامله‌ای انجام نشده؛ این پیام فقط برای بررسی قالب نتیجه است.",
               delivered.message_id
             );
             console.log("Signal format sample and reply delivered. signal_message_id=" + delivered.message_id + " outcome_message_id=" + outcome.message_id);
           } else {
-            delivered = await send("🛠 Hamir Sniper | آزمون اتصال کانال\\nاین پیام فقط برای بررسی دسترسی ارسال ربات است و سیگنال معاملاتی نیست.", null);
+            delivered = await send("🛠 Hamir Sniper | آزمون اتصال کانال\nاین پیام فقط برای بررسی دسترسی ارسال ربات است و سیگنال معاملاتی نیست.", null);
             console.log("Telegram channel test message delivered. message_id=" + delivered.message_id);
           }
           writeFileSync("channel_permission_verified.json", JSON.stringify({
@@ -390,7 +390,7 @@ jobs:
             verified_at: Date.now(),
             message_id: delivered.message_id,
           }));
-          appendFileSync(process.env.GITHUB_OUTPUT, "delivery_verified=true\\n");
+          appendFileSync(process.env.GITHUB_OUTPUT, "delivery_verified=true\n");
           NODE
 
       - name: Publish official gold news independently
