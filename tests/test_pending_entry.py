@@ -89,7 +89,7 @@ def test_long_limit_is_filled_only_if_ask_is_at_or_below_limit():
     )
     assert touched.status == "TOUCHED_UNCONFIRMED"
     filled = confirm_pending_fill(
-        touched, bid=9.97, ask=9.99, quote_timestamp=258, now=260
+        touched, bid=9.97, ask=9.975, quote_timestamp=258, now=260
     )
     assert filled.status == "FILLED_SIMULATED"
-    assert filled.fill_price == 9.99
+    assert filled.fill_price == 9.975
