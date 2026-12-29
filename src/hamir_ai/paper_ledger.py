@@ -78,7 +78,7 @@ class PaperLedger:
                 if column not in existing:
                     db.execute(statement)
             # Reopen legacy fixed-bar time exits; the new lifecycle has no pre-TP1 timeout.
-            db.execute("UPDATE paper_trades SET status='OPEN',exit_time=NULL,exit_price=NULL,net_return_pct=NULL,target_stage=0,target_stage_time=NULL WHERE status='TIME'")
+            db.execute("UPDATE paper_trades SET status='OPEN',exit_time=NULL,exit_price=NULL,net_return_pct=NULL,target_stage=0,target_stage_time=NULL WHERE status='TIME' AND stop_reason IS NULL")
             # Recover timeframe for previously persisted candidates whose setup
             # labels already carried the explicit timeframe suffix.
             db.execute(
@@ -255,7 +255,7 @@ class PaperLedger:
                     if (status is None and no_follow_through_bars
                             and bars_held >= no_follow_through_bars and stage == 0
                             and mfe < no_follow_through_mfe_r):
-                        status, exit_price = "EXIT", float(bar.close)
+                        status, exit_price = "TIME", float(bar.close)
                     if status is None:
                         next_stop = stop
                         if protect_profit_after_r is not None:
