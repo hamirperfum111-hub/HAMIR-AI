@@ -652,6 +652,7 @@ async def _scan_market_with_http_client(
             # independently enforces its own 200-hour history requirement.
             hourly_minimum = 3 if contract.market_symbol in {"XAUUSDT", "PAXGUSDT"} else 200
             client.validate_candle_series(c60, "60", minimum=hourly_minimum)
+        is_gold = contract.market_symbol in {"XAUUSDT", "PAXGUSDT"}
         # A manually selected coin gets an explicit structure map before setup
         # arbitration: confirmed swing levels, recent range extremes and
         # multi-timeframe HH/HL or LH/LL context.
@@ -681,7 +682,6 @@ async def _scan_market_with_http_client(
             ledger.process_candles(contract.market_symbol, c30, timeframe="30m")
         diagnostics: list[str] = []
         macro = None
-        is_gold = contract.market_symbol in {"XAUUSDT", "PAXGUSDT"}
         if is_gold:
             if gold_calendar_failed:
                 rejection_counts["GOLD_MACRO_CALENDAR_UNAVAILABLE"] = rejection_counts.get("GOLD_MACRO_CALENDAR_UNAVAILABLE", 0) + 1
