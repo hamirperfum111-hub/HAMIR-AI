@@ -992,11 +992,14 @@ test("fast smart discovery ranks live perpetuals without dispatching a GitHub wo
     throw new Error("unexpected upstream URL " + target.pathname);
   };
   try {
+    const publicMarketEnv = env();
+    delete publicMarketEnv.T3_API_KEY;
+    delete publicMarketEnv.T3_API_SECRET;
     const response = await worker.fetch(new Request("https://worker.example/api/discover", {
       method: "POST",
       headers: { "content-type": "application/json", Authorization: "tma " + signedInitData(12345) },
       body: "{}",
-    }), env());
+    }), publicMarketEnv);
     assert.equal(response.status, 200);
     const result = await response.json();
     assert.equal(result.ok, true);
