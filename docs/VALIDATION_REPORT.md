@@ -143,3 +143,18 @@ Release decision remains NOT APPROVED. Keep all public trading-signal engine gat
 - Live candlestick panels are now present in crypto analysis, gold, and 5m high-risk modules. Chart retrieval remains read-only and uses TheTrueTrade UDF history.
 - Cloudflare integration tests: 42 passed. Panel integration tests: 378 passed.
 - A one-time non-trading Telegram channel delivery probe is requested by this commit; its result must be checked before declaring channel delivery operational.
+
+
+## 2026-12-29 strategy release gate review
+
+Historical artifacts completed and were inspected. No research engine is eligible for live release:
+
+- Primary liquidity-sweep/displacement/FVG-retest baseline: 28 trades; net expectancy -0.1633% per trade; profit factor 0.548; 0 TP1 hits and 27 timeouts under the recorded TP1 scenario. This is insufficient and negative.
+- SP2L 15m research: 329 trades; net expectancy -0.1320%; profit factor 0.691; 36.47% win rate. SP2L 30m: 206 trades; net expectancy -0.1811%; profit factor 0.523. Both remain research-only.
+- Gold 15m research: PAXG 7 trades, net expectancy -0.0864%, PF 0.449; XAU 9 trades, net expectancy -0.1562%, PF 0.293. Gold remains paper-only.
+- Super-Risky 5m: 1,179 trades; net underlying expectancy -0.1732%; PF/CI evidence remains negative; 270 SL, 20 TP and 889 time exits. It remains locked.
+- Main strategy artifact contains 28 trades and no data errors, but only 2 baseline forward-paper closes are present in the latest ledger. No release decision can be based on that tiny live-forward sample.
+
+Channel review: latest workflow verified bot identity and destination identity but Telegram's getChatMember response said the member list was inaccessible. A stricter getChatAdministrators fallback was added; a new push-triggered diagnostic probe will test actual post permission. The normal publisher also reported that signal/news publishing was disabled by repository secret configuration in the inspected run. Do not treat identity verification as proof of message delivery.
+
+Release policy remains fail-closed. No threshold was relaxed and no engine was promoted merely to increase signal count.
