@@ -180,15 +180,23 @@ class PaperLedger:
     def process_candles(self, symbol: str, candles: Iterable[object], *,
                         timeframe: str = "15m",
                         fee_bps_per_side: float = 6.0,
-                        slippage_bps_per_side: float = 3.0) -> int:
-        """Track TP1, TP2 and TP3; no timeout applies before TP1.
+                        slippage_bps_per_side: float = 3.0,
+                        no_follow_through_bars: int = 0,
+                        no_follow_through_mfe_r: float = 0.25,
+                        protect_profit_after_r: float | None = None) -> int:
+        """Track targets and optional paper-only M5 stop-management experiments.
 
-        TP2 has two hours after TP1; TP3 has two hours after TP2.
-        If the next target is not reached in that window, close at the
-        last achieved target. Stop wins same-candle collisions.
+        TP2 has two hours after TP1; TP3 has two hours after TP2. Optional
+        early-failure and break-even protection are disabled by default and
+        must be explicitly enabled by a research caller. Stop wins same-bar
+        collisions; a newly tightened stop applies only to later candles.
         """
         if timeframe not in {"5m", "15m", "30m"}:
             raise ValueError("unsupported paper timeframe")
+        if no_follow_through_bars < 0 or no_follow_through_mfe_r < 0:
+            raise ValueError("invalid no-follow-through policy")
+        if protect_profit_after_r is not None and protect_profit_after_r <= 0:
+            raise ValueError("profit-protection trigger must be positive")
         updated = 0
         ordered = sorted(candles, key=lambda c: int(c.timestamp))
         with self._connect() as db:
@@ -244,18 +252,36 @@ class PaperLedger:
                             stage_time = ts
                             if stage == 3:
                                 status, exit_price = "TP", float(trade["tp3"])
+                    if (status is None and no_follow_through_bars
+                            and bars_held >= no_follow_through_bars and stage == 0
+                            and mfe < no_follow_through_mfe_r):
+                        status, exit_price = "EXIT", float(bar.close)
                     if status is None:
-                        db.execute("""UPDATE paper_trades SET bars_held=?,last_processed_time=?,
+                        next_stop = stop
+                        if protect_profit_after_r is not None:
+                            favorable_close_r = (
+                                (float(bar.close) - entry) / risk if side == "LONG"
+                                else (entry - float(bar.close)) / risk
+                            )
+                            if favorable_close_r >= protect_profit_after_r:
+                                cost_buffer = (2 * fee_bps_per_side + 2 * slippage_bps_per_side) / 10000
+                                protected = entry * (1 + cost_buffer if side == "LONG" else 1 - cost_buffer)
+                                if side == "LONG" and protected < float(bar.close):
+                                    next_stop = max(stop, protected)
+                                elif side == "SHORT" and protected > float(bar.close):
+                                    next_stop = min(stop, protected)
+                        db.execute("""UPDATE paper_trades SET stop=?,bars_held=?,last_processed_time=?,
                             max_favorable_r=?,max_adverse_r=?,target_stage=?,target_stage_time=? WHERE id=?""",
-                            (bars_held, ts, mfe, mae, stage, stage_time, trade["id"]))
-                        trade.update(bars_held=bars_held, last_processed_time=ts,
+                            (next_stop, bars_held, ts, mfe, mae, stage, stage_time, trade["id"]))
+                        trade.update(stop=next_stop, bars_held=bars_held, last_processed_time=ts,
                                      max_favorable_r=mfe, max_adverse_r=mae,
                                      target_stage=stage, target_stage_time=stage_time)
                         continue
                     direction = 1 if side == "LONG" else -1
                     fill = exit_price * (1 - slippage_bps_per_side / 10000 if side == "LONG" else 1 + slippage_bps_per_side / 10000)
                     net = direction * (fill - entry) / entry * 100 - 2 * fee_bps_per_side / 100
-                    stop_reason = ("STOP_GAP" if gap else "SAME_BAR_AMBIGUITY" if collision else
+                    stop_reason = ("NO_FOLLOW_THROUGH_EARLY_EXIT" if status == "EXIT" else
+                        "STOP_GAP" if gap else "SAME_BAR_AMBIGUITY" if collision else
                         "IMMEDIATE_ADVERSE_INVALIDATION" if status == "SL" and bars_held <= 1 and mfe < 0.25 else
                         "FAVORABLE_THEN_REVERSAL" if status == "SL" and mfe >= 0.5 else
                         "NO_FOLLOW_THROUGH" if status == "SL" else None)
