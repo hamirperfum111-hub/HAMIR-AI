@@ -95,6 +95,37 @@ def _crypto_targets_within_bands(entry: float, side: str, targets) -> bool:
     return entry > values[0] > values[1] > values[2]
 
 
+def _promote_fallback_candidate(primary, magic_cat_v2_candidate, adaptive_candidates, diagnostics=None):
+    """Promote a research candidate to the normal execution-validation path.
+
+    This does not authorize publication: every returned candidate still passes
+    executable quote, freshness, spread, target-order and engine release gates.
+    """
+    remaining = list(adaptive_candidates)
+    if primary is not None:
+        return primary, remaining
+    selected = magic_cat_v2_candidate
+    reason = "MAGIC_CAT_V2_PROMOTED_TO_PRIMARY_EXECUTION_VALIDATION"
+    if selected is None and remaining:
+        selected = remaining.pop(0)
+        reason = "MAGIC_CAT_ADAPTIVE_FALLBACK_PROMOTED_TO_EXECUTION_VALIDATION"
+    if selected is not None:
+        remaining = [
+            item for item in remaining
+            if not (
+                item.side == selected.side
+                and item.setup_type == selected.setup_type
+                and item.timeframe == selected.timeframe
+                and item.entry_reference == selected.entry_reference
+                and item.stop == selected.stop
+                and tuple(item.targets) == tuple(selected.targets)
+            )
+        ]
+        if diagnostics is not None:
+            diagnostics.append(reason)
+    return selected, remaining
+
+
 def _strategy_approved() -> bool:
     """Separate release gate; defaults closed even if channel publishing is enabled."""
     return engine_release_approved("crypto")
@@ -766,23 +797,10 @@ async def _scan_market_with_http_client(
         # primary HSLTC evaluator found nothing, so valid independent Magic Cat
         # candidates never reached executable quote validation. Promote the V2
         # selector's candidate first, then the remaining adaptive candidates.
-        if candidate is None and magic_cat_v2_candidate is not None:
-            candidate = magic_cat_v2_candidate
-            adaptive_candidates = [
-                item for item in adaptive_candidates
-                if not (
-                    item.side == candidate.side
-                    and item.setup_type == candidate.setup_type
-                    and item.timeframe == candidate.timeframe
-                    and item.entry_reference == candidate.entry_reference
-                    and item.stop == candidate.stop
-                    and tuple(item.targets) == tuple(candidate.targets)
-                )
-            ]
-            adaptive_diagnostics.append("MAGIC_CAT_V2_PROMOTED_TO_PRIMARY_EXECUTION_VALIDATION")
-        elif candidate is None and adaptive_candidates:
-            candidate = adaptive_candidates.pop(0)
-            adaptive_diagnostics.append("MAGIC_CAT_ADAPTIVE_FALLBACK_PROMOTED_TO_EXECUTION_VALIDATION")
+        candidate, adaptive_candidates = _promote_fallback_candidate(
+            candidate, magic_cat_v2_candidate, adaptive_candidates,
+            diagnostics=adaptive_diagnostics,
+        )
         if candidate is None:
             funnel["strategy_rejections"] = funnel.get("strategy_rejections", 0) + 1
             _record_rejection_counts(rejection_counts, diagnostics)
