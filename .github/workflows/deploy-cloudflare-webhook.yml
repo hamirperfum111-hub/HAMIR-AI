@@ -389,6 +389,52 @@ jobs:
           console.log("Authenticated candle API passed:", data.candles.length, "closed 15m candles; gaps:", data.gap_count);
           NODE
 
+      - name: Smoke-test fast 60-market smart discovery
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_IDS: ${{ secrets.TELEGRAM_ADMIN_IDS }}
+          WORKER_URL: https://hamir-sniper-telegram-webhook.hamirperfum111.workers.dev
+        run: |
+          node --input-type=module <<'NODE'
+          import { createHmac } from "node:crypto";
+          const token = process.env.TELEGRAM_BOT_TOKEN;
+          const adminId = (process.env.TELEGRAM_ADMIN_IDS || "").split(/[\\s,]+/).filter(Boolean)[0];
+          if (!token || !adminId) throw new Error("Telegram bot token/admin ID is required for discovery smoke test.");
+          const params = new URLSearchParams({
+            auth_date: String(Math.floor(Date.now() / 1000)),
+            user: JSON.stringify({ id: Number(adminId), first_name: "Discovery smoke test" }),
+          });
+          const check = [...params.entries()].sort(([a], [b]) => a.localeCompare(b))
+            .map(([key, value]) => key + "=" + value).join("\\n");
+          const secret = createHmac("sha256", "WebAppData").update(token).digest();
+          const hash = createHmac("sha256", secret).update(check).digest("hex");
+          params.set("hash", hash);
+          const started = Date.now();
+          const response = await fetch(process.env.WORKER_URL + "/api/discover", {
+            method: "POST",
+            headers: { Authorization: "tma " + params.toString(), "content-type": "application/json" },
+            body: "{}",
+            signal: AbortSignal.timeout(6000),
+          });
+          const data = await response.json();
+          const elapsed = Date.now() - started;
+          if (!response.ok || !data.ok || !data.candidate) {
+            throw new Error("Smart discovery smoke test failed: " + (data.detail || data.error || response.status));
+          }
+          if (elapsed > 5500) throw new Error("Smart discovery exceeded the Mini App 5.5-second response budget: " + elapsed + "ms");
+          if (!Number.isFinite(data.candidate.universe_count) || data.candidate.universe_count < 1
+              || !Array.isArray(data.candidate.shortlist) || !data.candidate.shortlist.length) {
+            throw new Error("Smart discovery did not return universe coverage and a shortlist.");
+          }
+          console.log("Fast smart discovery passed:", JSON.stringify({
+            elapsed_ms: elapsed,
+            universe_count: data.candidate.universe_count,
+            history_checked: data.candidate.history_checked,
+            best_symbol: data.candidate.symbol,
+            shortlist_count: data.candidate.shortlist.length,
+          }));
+          NODE
+
       - name: Smoke-test GitHub Actions dispatch credential
         env:
           GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
