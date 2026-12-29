@@ -1359,7 +1359,8 @@ def evaluate_adaptive_candidates_research(
 
     Returns every structurally valid candidate for later live-quote, friction,
     and conflict checks. This function does not publish signals and does not
-    use indicator voting or the unvalidated legacy trend-pullback family.
+    use indicator voting. Trend pullback is evaluated as a separate research
+    family, not a directional vote or a live-release shortcut.
     """
     regime = classify_market_regime(
         candles_15m, candles_30m, candles_1h, _prevalidated=_prevalidated,
@@ -1370,6 +1371,7 @@ def evaluate_adaptive_candidates_research(
         ("MOMENTUM_BREAKOUT", evaluate_momentum_breakout_research),
         ("SP2L", evaluate_sp2l_research),
         ("STRUCTURE_BREAK_RETEST", evaluate_structure_pullback_research),
+        ("TREND_PULLBACK", evaluate_trend_pullback_research),
     )
     timeframes = (("15m", candles_15m), ("30m", candles_30m))
     for engine_name, evaluator in engines:
@@ -1384,7 +1386,7 @@ def evaluate_adaptive_candidates_research(
                 )
             elif engine_name == "MOMENTUM_BREAKOUT":
                 candidate = evaluator(bars, timeframe=timeframe, _prevalidated=_prevalidated)
-            elif engine_name == "STRUCTURE_BREAK_RETEST":
+            elif engine_name in {"STRUCTURE_BREAK_RETEST", "TREND_PULLBACK"}:
                 if regime.direction in {"LONG", "SHORT"}:
                     candidate = evaluator(
                         bars, regime.direction, timeframe=timeframe,
@@ -1392,7 +1394,7 @@ def evaluate_adaptive_candidates_research(
                     )
                 else:
                     candidate = None
-                    engine_diagnostics.append("STRUCTURE_BREAK_RETEST_NEUTRAL_CONTEXT")
+                    engine_diagnostics.append(f"{engine_name}_NEUTRAL_CONTEXT")
             else:
                 candidate = evaluator(bars, timeframe=timeframe, _prevalidated=_prevalidated)
 
